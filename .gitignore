@@ -1,0 +1,11 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+.vite/
+.asset-sources/
+releases/
+.vercel/
+.env
+.env.*
+!.env.example

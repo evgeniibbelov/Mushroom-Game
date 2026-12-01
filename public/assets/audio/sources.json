@@ -1,0 +1,806 @@
+[
+  {
+    "kind": "red-deer",
+    "title": "File:Hirsch roehrt.ogg",
+    "source": "https://commons.wikimedia.org/wiki/File:Hirsch_roehrt.ogg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/9/95/Hirsch_roehrt.ogg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+    "metadata": {
+      "DateTime": {
+        "value": "2013-02-02 09:53:46",
+        "source": "mediawiki-metadata",
+        "hidden": ""
+      },
+      "ObjectName": {
+        "value": "Hirsch roehrt",
+        "source": "mediawiki-metadata"
+      },
+      "CommonsMetadataExtension": {
+        "value": 1.2,
+        "source": "extension",
+        "hidden": ""
+      },
+      "Categories": {
+        "value": "Cervus elaphus|Self-published work|Audio files of Cervidae",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "Assessments": {
+        "value": "",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "ImageDescription": {
+        "value": "Hirsch (<i><a href=\"//commons.wikimedia.org/wiki/Cervus_elaphus\" title=\"Cervus elaphus\">Cervus elaphus</a></i>) röhrt.",
+        "source": "commons-desc-page"
+      },
+      "DateTimeOriginal": {
+        "value": "2 February 2013, 10:53:14",
+        "source": "commons-desc-page"
+      },
+      "Credit": {
+        "value": "<span class=\"int-own-work\" lang=\"en\">Own work</span>",
+        "source": "commons-desc-page"
+      },
+      "Artist": {
+        "value": "<a href=\"//commons.wikimedia.org/w/index.php?title=User:Jugr%C3%BC&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:Jugrü (page does not exist)\">Jugrü</a>",
+        "source": "commons-desc-page"
+      },
+      "LicenseShortName": {
+        "value": "CC BY-SA 3.0",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "UsageTerms": {
+        "value": "Creative Commons Attribution-Share Alike 3.0",
+        "source": "commons-desc-page"
+      },
+      "AttributionRequired": {
+        "value": "true",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "LicenseUrl": {
+        "value": "https://creativecommons.org/licenses/by-sa/3.0",
+        "source": "commons-desc-page"
+      },
+      "Copyrighted": {
+        "value": "True",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "Restrictions": {
+        "value": "",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "License": {
+        "value": "cc-by-sa-3.0",
+        "source": "commons-templates",
+        "hidden": ""
+      }
+    },
+    "changes": "Runtime excerpt, peak normalization and edge fades; source file unmodified."
+  },
+  {
+    "kind": "roe-deer",
+    "title": "File:Male roe deer growl.ogg",
+    "source": "https://commons.wikimedia.org/wiki/File:Male_roe_deer_growl.ogg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/c/c8/Male_roe_deer_growl.ogg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+    "metadata": {
+      "DateTime": {
+        "value": "2015-05-26 15:56:19",
+        "source": "mediawiki-metadata",
+        "hidden": ""
+      },
+      "ObjectName": {
+        "value": "Male roe deer growl",
+        "source": "mediawiki-metadata"
+      },
+      "CommonsMetadataExtension": {
+        "value": 1.2,
+        "source": "extension",
+        "hidden": ""
+      },
+      "Categories": {
+        "value": "Capreolus capreolus|Audio files of animal sounds|Self-published work",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "Assessments": {
+        "value": "",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "ImageDescription": {
+        "value": "Male european roe deer growl",
+        "source": "commons-desc-page"
+      },
+      "DateTimeOriginal": {
+        "value": "2015-05-24",
+        "source": "commons-desc-page"
+      },
+      "Credit": {
+        "value": "<span class=\"int-own-work\" lang=\"en\">Own work</span>",
+        "source": "commons-desc-page"
+      },
+      "Artist": {
+        "value": "<a href=\"//commons.wikimedia.org/wiki/User:1bumer\" title=\"User:1bumer\">1bumer</a>",
+        "source": "commons-desc-page"
+      },
+      "LicenseShortName": {
+        "value": "CC BY-SA 4.0",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "UsageTerms": {
+        "value": "Creative Commons Attribution-Share Alike 4.0",
+        "source": "commons-desc-page"
+      },
+      "AttributionRequired": {
+        "value": "true",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "LicenseUrl": {
+        "value": "https://creativecommons.org/licenses/by-sa/4.0",
+        "source": "commons-desc-page"
+      },
+      "Copyrighted": {
+        "value": "True",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "Restrictions": {
+        "value": "",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "License": {
+        "value": "cc-by-sa-4.0",
+        "source": "commons-templates",
+        "hidden": ""
+      }
+    },
+    "changes": "Runtime excerpt, peak normalization and edge fades; source file unmodified."
+  },
+  {
+    "kind": "bear",
+    "title": "File:Yellowstone sound library - Grizzly Bears Roar - 001.mp3",
+    "source": "https://commons.wikimedia.org/wiki/File:Yellowstone_sound_library_-_Grizzly_Bears_Roar_-_001.mp3",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/e/ef/Yellowstone_sound_library_-_Grizzly_Bears_Roar_-_001.mp3?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+    "metadata": {
+      "DateTime": {
+        "value": "2019-01-15 19:31:39",
+        "source": "mediawiki-metadata",
+        "hidden": ""
+      },
+      "ObjectName": {
+        "value": "Yellowstone sound library - Grizzly Bears Roar - 001",
+        "source": "mediawiki-metadata"
+      },
+      "CommonsMetadataExtension": {
+        "value": 1.2,
+        "source": "extension",
+        "hidden": ""
+      },
+      "Categories": {
+        "value": "PD US Government|CC-PD-Mark|Ursus arctos in Yellowstone National Park|Yellowstone sound library|Audio files of Ursus arctos",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "Assessments": {
+        "value": "",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "ImageDescription": {
+        "value": "Two grizzly bears feed on a bison carcass, pausing to roar at each other.",
+        "source": "commons-desc-page"
+      },
+      "DateTimeOriginal": {
+        "value": "2016-06-26",
+        "source": "commons-desc-page"
+      },
+      "Credit": {
+        "value": "<a rel=\"nofollow\" class=\"external free\" href=\"https://www.nps.gov/yell/learn/photosmultimedia/grizzlysounds.htm\">https://www.nps.gov/yell/learn/photosmultimedia/grizzlysounds.htm</a>",
+        "source": "commons-desc-page"
+      },
+      "Artist": {
+        "value": "NPS &amp; MSU Acoustic Atlas / Jennifer Jerrett",
+        "source": "commons-desc-page"
+      },
+      "LicenseShortName": {
+        "value": "Public domain",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "UsageTerms": {
+        "value": "Public domain",
+        "source": "commons-desc-page"
+      },
+      "AttributionRequired": {
+        "value": "false",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "Copyrighted": {
+        "value": "False",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "Restrictions": {
+        "value": "",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "License": {
+        "value": "pd",
+        "source": "commons-templates",
+        "hidden": ""
+      }
+    },
+    "changes": "Runtime excerpt, peak normalization and edge fades; source file unmodified."
+  },
+  {
+    "kind": "wolf",
+    "title": "File:Wolf howls.ogg",
+    "source": "https://commons.wikimedia.org/wiki/File:Wolf_howls.ogg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/8/87/Wolf_howls.ogg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+    "metadata": {
+      "DateTime": {
+        "value": "2005-07-01 05:11:53",
+        "source": "mediawiki-metadata",
+        "hidden": ""
+      },
+      "ObjectName": {
+        "value": "Wolf howls",
+        "source": "mediawiki-metadata"
+      },
+      "CommonsMetadataExtension": {
+        "value": 1.2,
+        "source": "extension",
+        "hidden": ""
+      },
+      "Categories": {
+        "value": "Files with no machine-readable author|Files with no machine-readable source|PD US FWS|Media missing infobox template|Audio files of Canis lupus|Audio files of animal sounds from the United States Fish and Wildlife Service|Howling wolves",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "Assessments": {
+        "value": "",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "LicenseShortName": {
+        "value": "Public domain",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "UsageTerms": {
+        "value": "Public domain",
+        "source": "commons-desc-page"
+      },
+      "AttributionRequired": {
+        "value": "false",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "Copyrighted": {
+        "value": "False",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "Restrictions": {
+        "value": "",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "License": {
+        "value": "pd",
+        "source": "commons-templates",
+        "hidden": ""
+      }
+    },
+    "changes": "Runtime excerpt, peak normalization and edge fades; source file unmodified."
+  },
+  {
+    "kind": "blackbird",
+    "title": "File:Turdus merula 2.ogg",
+    "source": "https://commons.wikimedia.org/wiki/File:Turdus_merula_2.ogg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/7/7c/Turdus_merula_2.ogg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+    "metadata": {
+      "DateTime": {
+        "value": "2007-07-22 19:40:32",
+        "source": "mediawiki-metadata",
+        "hidden": ""
+      },
+      "ObjectName": {
+        "value": "Turdus merula 2",
+        "source": "mediawiki-metadata"
+      },
+      "CommonsMetadataExtension": {
+        "value": 1.2,
+        "source": "extension",
+        "hidden": ""
+      },
+      "Categories": {
+        "value": "Featured sounds on Wikipedia, English|Self-published work|PD-self|Passeriformes in Finland|Audio files of Finland|May 2007 in Finland|Audio files of Turdus merula|Files with Assessments template missing SDC Commons no value quality assessment",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "Assessments": {
+        "value": "",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "ImageDescription": {
+        "value": "A <a href=\"https://en.wikipedia.org/wiki/Common_Blackbird\" class=\"extiw\" title=\"w:Common Blackbird\">Common Blackbird</a> (<i>Turdus merula</i>) singing in a forest in Southern Finland.",
+        "source": "commons-desc-page"
+      },
+      "DateTimeOriginal": {
+        "value": "2007-05-21",
+        "source": "commons-desc-page"
+      },
+      "Credit": {
+        "value": "Own recording, recorded using a home-made \"parabolic microphone\" (salad bowl) and a Sony MZ-N710 Minidisc walkman. Car noise reduced afterwards.",
+        "source": "commons-desc-page"
+      },
+      "Artist": {
+        "value": "Oona Räisänen (<a href=\"https://en.wikipedia.org/wiki/User:Mysid\" class=\"extiw\" title=\"w:User:Mysid\">Mysid</a>)",
+        "source": "commons-desc-page"
+      },
+      "LicenseShortName": {
+        "value": "Public domain",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "UsageTerms": {
+        "value": "Public domain",
+        "source": "commons-desc-page"
+      },
+      "AttributionRequired": {
+        "value": "false",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "Copyrighted": {
+        "value": "False",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "Restrictions": {
+        "value": "",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "License": {
+        "value": "pd",
+        "source": "commons-templates",
+        "hidden": ""
+      }
+    },
+    "changes": "Runtime excerpt, peak normalization and edge fades; source file unmodified."
+  },
+  {
+    "kind": "robin",
+    "title": "File:Erithacus rubecula - European Robin XC473253.mp3",
+    "source": "https://commons.wikimedia.org/wiki/File:Erithacus_rubecula_-_European_Robin_XC473253.mp3",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/7/7a/Erithacus_rubecula_-_European_Robin_XC473253.mp3?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+    "metadata": {
+      "DateTime": {
+        "value": "2019-10-19 15:52:29",
+        "source": "mediawiki-metadata",
+        "hidden": ""
+      },
+      "ObjectName": {
+        "value": "Erithacus rubecula - European Robin XC473253",
+        "source": "mediawiki-metadata"
+      },
+      "CommonsMetadataExtension": {
+        "value": 1.2,
+        "source": "extension",
+        "hidden": ""
+      },
+      "Categories": {
+        "value": "Xeno-canto|Audio files of Erithacus rubecula|Sound files uploaded by Fæ",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "Assessments": {
+        "value": "",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "GPSLatitude": {
+        "value": "44.459300",
+        "source": "commons-desc-page"
+      },
+      "GPSLongitude": {
+        "value": "4.434100",
+        "source": "commons-desc-page"
+      },
+      "GPSMapDatum": {
+        "value": "WGS-84",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "ImageDescription": {
+        "value": ":Bird singing from the brush in a mixed-tree low forest.\n<dl><dd>Distance: &lt;5m</dd>\n<dd>Edits: -6dB high-pass filter at 1200Hz</dd>\n<dd>Equipment: Sennheiser ME66/K6, Rycote Windjammer, Tascam DR-05</dd>\n<dd>bird-seen:yes</dd>\n<dd>playback-used:no</dd>\n<dd><b>Common name:</b> European Robin</dd>\n<dd><b>Type:</b> song</dd>\n<dd><b>Genus:</b> Erithacus</dd>\n<dd><b>Species:</b> rubecula</dd>\n<dd><b>Location:</b> Lagorce, Ardèche, Auvergne-Rhône-Alpes</dd>\n<dd><b>Country:</b> France</dd>\n<dd><b>Elevation:</b> 280 m</dd></dl>",
+        "source": "commons-desc-page"
+      },
+      "DateTimeOriginal": {
+        "value": "2019-05-10 13:30",
+        "source": "commons-desc-page"
+      },
+      "Credit": {
+        "value": "<dl><dd>Metadata: <a rel=\"nofollow\" class=\"external free\" href=\"https://www.xeno-canto.org/473253\">https://www.xeno-canto.org/473253</a></dd>\n<dd>Audio file: <a rel=\"nofollow\" class=\"external free\" href=\"https://www.xeno-canto.org/473253/download\">https://www.xeno-canto.org/473253/download</a></dd></dl>",
+        "source": "commons-desc-page"
+      },
+      "Artist": {
+        "value": "Marie-Lan Taÿ Pamart",
+        "source": "commons-desc-page"
+      },
+      "LicenseShortName": {
+        "value": "CC BY-SA 4.0",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "UsageTerms": {
+        "value": "Creative Commons Attribution-Share Alike 4.0",
+        "source": "commons-desc-page"
+      },
+      "AttributionRequired": {
+        "value": "true",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "LicenseUrl": {
+        "value": "https://creativecommons.org/licenses/by-sa/4.0",
+        "source": "commons-desc-page"
+      },
+      "Copyrighted": {
+        "value": "True",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "Restrictions": {
+        "value": "",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "License": {
+        "value": "cc-by-sa-4.0",
+        "source": "commons-templates",
+        "hidden": ""
+      }
+    },
+    "changes": "Runtime excerpt, peak normalization and edge fades; source file unmodified."
+  },
+  {
+    "kind": "great-tit",
+    "title": "File:Parus major - Great Tit XC129643.ogg",
+    "source": "https://commons.wikimedia.org/wiki/File:Parus_major_-_Great_Tit_XC129643.ogg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/c/cd/Parus_major_-_Great_Tit_XC129643.ogg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+    "metadata": {
+      "DateTime": {
+        "value": "2013-07-23 22:00:15",
+        "source": "mediawiki-metadata",
+        "hidden": ""
+      },
+      "ObjectName": {
+        "value": "Parus major - Great Tit XC129643",
+        "source": "mediawiki-metadata"
+      },
+      "CommonsMetadataExtension": {
+        "value": 1.2,
+        "source": "extension",
+        "hidden": ""
+      },
+      "Categories": {
+        "value": "Xeno-canto|Audio files of Parus major|Sound files uploaded by Fæ",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "Assessments": {
+        "value": "",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "GPSLatitude": {
+        "value": "51.695500",
+        "source": "commons-desc-page"
+      },
+      "GPSLongitude": {
+        "value": "-3.080600",
+        "source": "commons-desc-page"
+      },
+      "GPSMapDatum": {
+        "value": "WGS-84",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "ImageDescription": {
+        "value": "<p class=\"unspecified\">None given\n</p><dl><dd><b>Common name:</b> Great Tit</dd>\n<dd><b>Type:</b> song</dd>\n<dd><b>Genus:</b> Parus</dd>\n<dd><b>Species:</b> major</dd>\n<dd><b>Location:</b> Pen Tranch, Torfaen, Wales</dd>\n<dd><b>Elevation:</b> 280 m</dd></dl>",
+        "source": "commons-desc-page"
+      },
+      "DateTimeOriginal": {
+        "value": "2013-05-15 14:00",
+        "source": "commons-desc-page"
+      },
+      "Credit": {
+        "value": "<ul><li><b>Metadata:</b> <a rel=\"nofollow\" class=\"external free\" href=\"https://xeno-canto.org/129643\">https://xeno-canto.org/129643</a></li>\n<li><b>Audio file:</b> <a rel=\"nofollow\" class=\"external free\" href=\"http://www.xeno-canto.org/download.php?XC=129643\">http://www.xeno-canto.org/download.php?XC=129643</a></li></ul>",
+        "source": "commons-desc-page"
+      },
+      "Artist": {
+        "value": "Gavin Vella",
+        "source": "commons-desc-page"
+      },
+      "LicenseShortName": {
+        "value": "CC BY-SA 3.0",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "UsageTerms": {
+        "value": "Creative Commons Attribution-Share Alike 3.0",
+        "source": "commons-desc-page"
+      },
+      "AttributionRequired": {
+        "value": "true",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "LicenseUrl": {
+        "value": "https://creativecommons.org/licenses/by-sa/3.0",
+        "source": "commons-desc-page"
+      },
+      "Copyrighted": {
+        "value": "True",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "Restrictions": {
+        "value": "",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "License": {
+        "value": "cc-by-sa-3.0",
+        "source": "commons-templates",
+        "hidden": ""
+      }
+    },
+    "changes": "Runtime excerpt, peak normalization and edge fades; source file unmodified."
+  },
+  {
+    "kind": "jay",
+    "title": "File:Garrulus glandarius - Eurasian Jay XC493584.mp3",
+    "source": "https://commons.wikimedia.org/wiki/File:Garrulus_glandarius_-_Eurasian_Jay_XC493584.mp3",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/2/24/Garrulus_glandarius_-_Eurasian_Jay_XC493584.mp3?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+    "metadata": {
+      "DateTime": {
+        "value": "2019-10-19 14:20:02",
+        "source": "mediawiki-metadata",
+        "hidden": ""
+      },
+      "ObjectName": {
+        "value": "Garrulus glandarius - Eurasian Jay XC493584",
+        "source": "mediawiki-metadata"
+      },
+      "CommonsMetadataExtension": {
+        "value": 1.2,
+        "source": "extension",
+        "hidden": ""
+      },
+      "Categories": {
+        "value": "Garrulus glandarius glandarius|Xeno-canto|Garrulus glandarius in France|Files with coordinates missing SDC location of creation|Audio files of Garrulus glandarius|Sound files uploaded by Fæ",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "Assessments": {
+        "value": "",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "GPSLatitude": {
+        "value": "46.187700",
+        "source": "commons-desc-page"
+      },
+      "GPSLongitude": {
+        "value": "2.909300",
+        "source": "commons-desc-page"
+      },
+      "GPSMapDatum": {
+        "value": "WGS-84",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "ImageDescription": {
+        "value": ":Bird calling from the underbrush in a small mixed deciduous-coniferous forest, several other jays in the area.\n<dl><dd>Distance: &gt;5m</dd>\n<dd>Equipment: Tascam DR-100mkIII + Sennheiser ME66/K6 + Rycote Super Softie</dd>\n<dd>Edits: -6dB high-pass filter at 500Hz</dd>\n<dd>bird-seen:no</dd>\n<dd>playback-used:no</dd>\n<dd><b>Common name:</b> Eurasian Jay</dd>\n<dd><b>Type:</b> call</dd>\n<dd><b>Genus:</b> Garrulus</dd>\n<dd><b>Species:</b> glandarius</dd>\n<dd><b>Location:</b> Durmignat, Puy-de-Dôme, Auvergne-Rhône-Alpes</dd>\n<dd><b>Country:</b> France</dd>\n<dd><b>Elevation:</b> 500 m</dd></dl>",
+        "source": "commons-desc-page"
+      },
+      "DateTimeOriginal": {
+        "value": "2019-08-21 20:00",
+        "source": "commons-desc-page"
+      },
+      "Credit": {
+        "value": "<dl><dd>Metadata: <a rel=\"nofollow\" class=\"external free\" href=\"https://www.xeno-canto.org/493584\">https://www.xeno-canto.org/493584</a></dd>\n<dd>Audio file: <a rel=\"nofollow\" class=\"external free\" href=\"https://www.xeno-canto.org/493584/download\">https://www.xeno-canto.org/493584/download</a></dd></dl>",
+        "source": "commons-desc-page"
+      },
+      "Artist": {
+        "value": "Marie-Lan Taÿ Pamart",
+        "source": "commons-desc-page"
+      },
+      "LicenseShortName": {
+        "value": "CC BY-SA 4.0",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "UsageTerms": {
+        "value": "Creative Commons Attribution-Share Alike 4.0",
+        "source": "commons-desc-page"
+      },
+      "AttributionRequired": {
+        "value": "true",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "LicenseUrl": {
+        "value": "https://creativecommons.org/licenses/by-sa/4.0",
+        "source": "commons-desc-page"
+      },
+      "Copyrighted": {
+        "value": "True",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "Restrictions": {
+        "value": "",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "License": {
+        "value": "cc-by-sa-4.0",
+        "source": "commons-templates",
+        "hidden": ""
+      }
+    },
+    "changes": "Runtime excerpt, peak normalization and edge fades; source file unmodified."
+  },
+  {
+    "kind": "woodpecker",
+    "title": "File:Dendrocopos major - Great Spotted Woodpecker XC542957.mp3",
+    "source": "https://commons.wikimedia.org/wiki/File:Dendrocopos_major_-_Great_Spotted_Woodpecker_XC542957.mp3",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/7/7b/Dendrocopos_major_-_Great_Spotted_Woodpecker_XC542957.mp3?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+    "metadata": {
+      "DateTime": {
+        "value": "2020-04-28 11:06:13",
+        "source": "mediawiki-metadata",
+        "hidden": ""
+      },
+      "ObjectName": {
+        "value": "Dendrocopos major - Great Spotted Woodpecker XC542957",
+        "source": "mediawiki-metadata"
+      },
+      "CommonsMetadataExtension": {
+        "value": 1.2,
+        "source": "extension",
+        "hidden": ""
+      },
+      "Categories": {
+        "value": "Xeno-canto|Audio files of Dendrocopos major|Sound files uploaded by Fæ",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "Assessments": {
+        "value": "",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "GPSLatitude": {
+        "value": "46.533900",
+        "source": "commons-desc-page"
+      },
+      "GPSLongitude": {
+        "value": "0.270700",
+        "source": "commons-desc-page"
+      },
+      "GPSMapDatum": {
+        "value": "WGS-84",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "ImageDescription": {
+        "value": ":Zoom SGH-6 + Zoom F1\n<dl><dd>bird-seen:yes</dd>\n<dd><b>Common name:</b> Great Spotted Woodpecker</dd>\n<dd><b>Type:</b> call</dd>\n<dd><b>Genus:</b> Dendrocopos</dd>\n<dd><b>Species:</b> major</dd>\n<dd><b>Location:</b> Fontaine-le-Comte, Vienne, Nouvelle-Aquitaine</dd>\n<dd><b>Country:</b> France</dd>\n<dd><b>Elevation:</b> 140 m</dd></dl>",
+        "source": "commons-desc-page"
+      },
+      "DateTimeOriginal": {
+        "value": "2020-04-07 18:38",
+        "source": "commons-desc-page"
+      },
+      "Credit": {
+        "value": "<dl><dd>Metadata: <a rel=\"nofollow\" class=\"external free\" href=\"https://www.xeno-canto.org/542957\">https://www.xeno-canto.org/542957</a></dd>\n<dd>Audio file: <a rel=\"nofollow\" class=\"external free\" href=\"https://www.xeno-canto.org/542957/download\">https://www.xeno-canto.org/542957/download</a></dd></dl>",
+        "source": "commons-desc-page"
+      },
+      "Artist": {
+        "value": "Benoît Van Hecke",
+        "source": "commons-desc-page"
+      },
+      "LicenseShortName": {
+        "value": "CC BY-SA 4.0",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "UsageTerms": {
+        "value": "Creative Commons Attribution-Share Alike 4.0",
+        "source": "commons-desc-page"
+      },
+      "AttributionRequired": {
+        "value": "true",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "LicenseUrl": {
+        "value": "https://creativecommons.org/licenses/by-sa/4.0",
+        "source": "commons-desc-page"
+      },
+      "Copyrighted": {
+        "value": "True",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "Restrictions": {
+        "value": "",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "License": {
+        "value": "cc-by-sa-4.0",
+        "source": "commons-templates",
+        "hidden": ""
+      }
+    },
+    "changes": "Runtime excerpt, peak normalization and edge fades; source file unmodified."
+  },
+  {
+    "kind": "squirrel",
+    "title": "SquirrelFussingOct13th2015.WAV",
+    "artist": "kvgarlic",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "source": "https://freesound.org/people/kvgarlic/sounds/324917/",
+    "url": "https://cdn.freesound.org/previews/324/324917_1050391-hq.mp3",
+    "note": "Field-recorded fox squirrel used as a game audio proxy for the red squirrel model.",
+    "changes": "MP3 preview; runtime excerpt, peak normalization and edge fades."
+  },
+  {
+    "kind": "wild-boar",
+    "title": "wild boar squeak field recording with tascam dr-70d & Rode NTG4+",
+    "artist": "Garuda1982",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "source": "https://freesound.org/people/Garuda1982/sounds/425241/",
+    "url": "https://cdn.freesound.org/previews/425/425241_2061858-hq.mp3",
+    "changes": "MP3 preview; runtime excerpt, peak normalization and edge fades."
+  },
+  {
+    "kind": "hare",
+    "title": "Rabbit 3",
+    "artist": "quetzalcontla",
+    "license": "CC-BY-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://freesound.org/people/quetzalcontla/sounds/397312/",
+    "url": "https://cdn.freesound.org/previews/397/397312_241103-hq.mp3",
+    "note": "Real rabbit growl used as a hare audio proxy; not an authenticated European-hare recording.",
+    "changes": "MP3 preview; runtime excerpt, peak normalization and edge fades."
+  },
+  {
+    "kind": "rodent",
+    "title": "Rats Gnawing, Scratching, Squeaking and Scuttling",
+    "artist": "iainmccurdy",
+    "license": "CC-BY-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://freesound.org/people/iainmccurdy/sounds/640245/",
+    "url": "https://cdn.freesound.org/previews/640/640245_3655844-hq.mp3",
+    "changes": "MP3 preview; runtime excerpt, peak normalization and edge fades."
+  }
+]

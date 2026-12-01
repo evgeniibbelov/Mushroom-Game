@@ -12,6 +12,7 @@ const walk = directory => readdirSync(directory, { withFileTypes: true }).flatMa
 for (const file of walk('public/assets/trees').filter(path => path.endsWith('.glb'))) {
   const before = statSync(file).size;
   const document = await io.read(file);
+  if (document.getRoot().listExtensionsUsed().some(extension => extension.extensionName === 'EXT_meshopt_compression')) { console.log(`${file}: already compressed`); continue; }
   await document.transform(reorder({ encoder: MeshoptEncoder }), ...(process.argv.includes('--quantize') ? [quantize({ pattern: /^(NORMAL|TANGENT|COLOR_0)$/, quantizeNormal: 10 })] : []));
   document.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE });
   await io.write(file, document);

@@ -73,6 +73,8 @@ for (const [name, config] of Object.entries(species)) {
   // ez-tree presets are cartoonishly stocky: thin the wood and use smaller, more numerous leaves.
   for (const level of Object.keys(json.branch.radius)) json.branch.radius[level] *= level === '0' ? 0.55 : 0.4;
   json.leaves.size *= config.leafScale ?? 0.55; json.leaves.count = Math.round(json.leaves.count * (config.leafCount ?? 1.6));
+  // Random per-section bending makes the trunk kink at sharp angles; keep it straight and gently curved.
+  for (const level of ['0', '1']) json.branch.gnarliness[level] *= level === '0' ? 0.25 : 0.6;
   const { bark, leaves } = json;
   const image = async (file, mime) => document.createTexture(file).setImage(new Uint8Array(await readFile(file))).setMimeType(mime);
   const barkFile = kind => join(lib, `assets/bark/${bark.type}_${kind}_1k.jpg`);

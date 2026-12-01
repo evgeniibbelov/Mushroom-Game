@@ -17,15 +17,13 @@ interface SpeciesSpec {
   adultHeight: number;
   youngHeight: number;
   climbable: boolean;
-  /** Grow a few small surface roots around the trunk foot (adults only). */
-  roots?: boolean;
 }
 
 export const treeSpecs: Record<TreeSpecies, SpeciesSpec> = {
-  spruce: { url: '/assets/trees/spruce/spruce.glb', adultNodes: ['a', 'b'], youngNodes: ['young'], adultHeight: 18, youngHeight: 3.4, climbable: false, roots: true },
-  pine: { url: '/assets/trees/pine/pine.glb', youngUrl: '/assets/trees/pine/pine-young.glb', adultNodes: ['a', 'b', 'c'], youngNodes: ['a', 'b', 'c'], adultHeight: 16, youngHeight: 2.8, climbable: false, roots: true },
+  spruce: { url: '/assets/trees/spruce/spruce.glb', adultNodes: ['a', 'b'], youngNodes: ['young'], adultHeight: 18, youngHeight: 3.4, climbable: false },
+  pine: { url: '/assets/trees/pine/pine.glb', youngUrl: '/assets/trees/pine/pine-young.glb', adultNodes: ['a', 'b', 'c'], youngNodes: ['a', 'b', 'c'], adultHeight: 16, youngHeight: 2.8, climbable: false },
   birch: { url: '/assets/trees/birch/birch.glb', adultNodes: ['a', 'b'], youngNodes: ['young'], adultHeight: 13, youngHeight: 4, climbable: true },
-  oak: { url: '/assets/trees/oak/oak.glb', adultNodes: ['a', 'b'], youngNodes: ['young'], adultHeight: 14, youngHeight: 4.2, climbable: true, roots: true },
+  oak: { url: '/assets/trees/oak/oak.glb', adultNodes: ['a', 'b'], youngNodes: ['young'], adultHeight: 14, youngHeight: 4.2, climbable: true },
   beech: { url: '/assets/trees/beech/beech.glb', adultNodes: ['a', 'b'], youngNodes: ['young'], adultHeight: 17, youngHeight: 4.6, climbable: true },
 };
 
@@ -70,7 +68,7 @@ function collect(root: THREE.Object3D, name: string): TreePart[] {
 }
 
 /** Move the base to the origin, centre on the trunk and scale to the nominal height. */
-function normalise(parts: TreePart[], targetHeight: number, roots: boolean): { height: number; baseRadius: number } {
+function normalise(parts: TreePart[], targetHeight: number): { height: number; baseRadius: number } {
   const box = new THREE.Box3();
   for (const part of parts) { part.geometry.computeBoundingBox(); box.union(part.geometry.boundingBox!); }
   const rawHeight = box.max.y - box.min.y, scale = targetHeight / rawHeight;
@@ -87,19 +85,6 @@ function normalise(parts: TreePart[], targetHeight: number, roots: boolean): { h
   // Sink the whole tree a little so no trunk ever hangs above uneven ground.
   const sink = Math.max(0.12, trunkRadius * 0.35);
   for (const part of parts) { part.geometry.translate(0, -sink, 0); part.geometry.computeBoundingBox(); part.geometry.computeBoundingSphere(); }
-  const wood = parts.find(part => isWood(part.material));
-  if (roots && wood) {
-    // Roots grow around the actual trunk foot, even when a leaning trunk starts off the model's centre line.
-    const foot = new THREE.Vector2(); let samples = 0;
-    for (const part of parts) {
-      if (!isWood(part.material)) continue;
-      const position = part.geometry.getAttribute('position');
-      for (let index = 0; index < position.count; index++) if (position.getY(index) < 0.05 - sink + targetHeight * 0.004) { foot.x += position.getX(index); foot.y += position.getZ(index); samples++; }
-    }
-    const geometry = createRoots(trunkRadius, sink, targetHeight);
-    if (samples) geometry.translate(foot.x / samples, 0, foot.y / samples);
-    parts.push({ geometry, material: wood.material });
-  }
   return { height: targetHeight, baseRadius: Math.max(0.1, trunkRadius * 1.1) };
 }
 
@@ -135,48 +120,6 @@ function reshapeBase(parts: TreePart[], height: number): number {
     position.needsUpdate = true; part.geometry.computeVertexNormals();
   }
   return trunk;
-}
-
-/**
- * Five or six small roots that leave the trunk, arch low over the ground and sink back into it.
- * Their size follows the measured trunk radius, so they never outgrow the tree.
- */
-function createRoots(trunk: number, ground: number, height: number): THREE.BufferGeometry {
-  const positions: number[] = [], uvs: number[] = [], indices: number[] = [];
-  const count = 6, rings = 8, around = 6;
-  let state = Math.round(trunk * 1000) + Math.round(height * 10);
-  const random = () => { state = (state * 1664525 + 1013904223) >>> 0; return state / 4294967296; };
-  for (let root = 0; root < count; root++) {
-    const angle = (root + (random() - 0.5) * 0.7) / count * Math.PI * 2, reach = trunk * (1.7 + random() * 0.8), thickness = trunk * (0.28 + random() * 0.14);
-    const direction = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle)), side = new THREE.Vector3(-direction.z, 0, direction.x);
-    const curve = new THREE.CatmullRomCurve3([
-      direction.clone().multiplyScalar(trunk * 0.5).setY(ground + trunk * 0.55),
-      direction.clone().multiplyScalar(trunk * 1.0).setY(ground + trunk * 0.22),
-      direction.clone().multiplyScalar(reach * 0.75).addScaledVector(side, (random() - 0.5) * trunk * 0.3).setY(ground + trunk * 0.03),
-      direction.clone().multiplyScalar(reach).setY(ground - trunk * 0.2),
-    ]);
-    const first = positions.length / 3;
-    for (let ring = 0; ring <= rings; ring++) {
-      const t = ring / rings, centre = curve.getPoint(t), tangent = curve.getTangent(t);
-      const normal = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize(), binormal = new THREE.Vector3().crossVectors(tangent, normal).normalize();
-      const radius = thickness * (1 - t * 0.7);
-      for (let step = 0; step <= around; step++) {
-        const turn = step / around * Math.PI * 2;
-        const point = centre.clone().addScaledVector(normal, Math.cos(turn) * radius).addScaledVector(binormal, Math.sin(turn) * radius * 0.6);
-        positions.push(point.x, point.y, point.z); uvs.push(step / around, t);
-      }
-    }
-    for (let ring = 0; ring < rings; ring++) for (let step = 0; step < around; step++) {
-      const a = first + ring * (around + 1) + step, b = a + around + 1;
-      indices.push(a, b, a + 1, a + 1, b, b + 1);
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals(); geometry.computeBoundingBox(); geometry.computeBoundingSphere();
-  return geometry;
 }
 
 /**
@@ -224,7 +167,7 @@ export async function loadTreeModels(loader: GLTFLoader): Promise<TreeModel[]> {
     const spec = treeSpecs[species];
     const [adults, youngs] = await Promise.all([loader.loadAsync(spec.url), spec.youngUrl ? loader.loadAsync(spec.youngUrl) : undefined]);
     const build = (scene: THREE.Object3D, name: string, young: boolean) => {
-      const parts = collect(scene, name), size = normalise(parts, young ? spec.youngHeight : spec.adultHeight, !young && !!spec.roots);
+      const parts = collect(scene, name), size = normalise(parts, young ? spec.youngHeight : spec.adultHeight);
       models.push({ species, young, parts, ...size, ...(!young && spec.climbable ? branchSpots(parts, size.height) : {}) });
     };
     for (const name of spec.adultNodes) build(adults.scene, name, false);

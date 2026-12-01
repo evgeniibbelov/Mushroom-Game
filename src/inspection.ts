@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { createMushroom } from './models';
+import { biteMushroom, createMushroom } from './models';
+import { grazedByDeer } from './mushrooms';
 import { MushroomCollection, species } from './mushrooms';
 import type { Decision, Finding } from './mushrooms';
 import { groundHeight, worldLimit } from './world';
 import type { ForestAssets, ForestWorld } from './world';
 import { HandRig } from './hand';
+import { createCollider, planGrip, tightenCluster } from './stem';
 
 type Mode = 'walking' | 'reaching' | 'examining' | 'releasing';
 interface FallingMushroom { id: number; body: RAPIER.RigidBody; time: number }
@@ -14,6 +16,7 @@ const reachSeconds = 1.2, releaseSeconds = 0.75;
 const approachStart = new THREE.Vector3(0.34, -0.42, -0.42);
 // Thickness of the stem where it is gripped, by cap family.
 const stemRadius = { bolete: 0.032, funnel: 0.014, russula: 0.034, frond: 0.03, puffball: 0.03 };
+const heldScale = 0.55;
 
 export class InspectionController {
   readonly meshes = new Map<number, THREE.Group>();
@@ -46,9 +49,22 @@ export class InspectionController {
     this.camera = camera;
     this.decisionCallback = onDecision;
     this.collection = new MushroomCollection(world.spawns());
+    world.mushroomHost = {
+      sites: () => this.collection.specimens.filter(specimen => this.isNibbleable(specimen.id)).map(specimen => ({ id: specimen.id, position: this.meshes.get(specimen.id)!.position.clone() })),
+      site: id => this.isNibbleable(id) ? this.meshes.get(id)!.position.clone() : undefined,
+      bite: (id, amount) => {
+        const specimen = this.collection.specimens[id], mesh = this.meshes.get(id);
+        if (!specimen || !mesh) return;
+        specimen.fullWeightGrams ??= specimen.weightGrams;
+        specimen.eaten = Math.min(1, (specimen.eaten ?? 0) + amount);
+        specimen.weightGrams = Math.max(5, Math.round(specimen.fullWeightGrams * (1 - 0.55 * specimen.eaten)));
+        biteMushroom(mesh, specimen.eaten, id);
+      },
+    };
     for (const specimen of this.collection.specimens) {
       const mesh = createMushroom(specimen.kind);
-      mesh.scale.setScalar(0.7);
+      mesh.scale.setScalar(0.7 * specimen.scale);
+      mesh.rotation.y = specimen.yaw;
       mesh.position.copy(specimen.position);
       mesh.userData.specimenId = specimen.id;
       this.meshes.set(specimen.id, mesh);
@@ -58,11 +74,10 @@ export class InspectionController {
     const light = new THREE.DirectionalLight('#fff2d6', 3.2);
     light.position.set(-2, 4, 3);
     this.foreground.add(light);
+    if (assets.hand) this.rig.useModel(assets.hand);
     this.rig.group.rotation.set(0.7, 0.55, 0);
     this.handPose.add(this.rig.group);
     this.hand.add(this.handPose);
-    this.heldDisplay.position.set(0, -0.075, 0.01);
-    this.handPose.add(this.heldDisplay);
     this.hand.visible = false;
     this.foreground.add(this.hand);
     const basket = assets.basket.clone();
@@ -74,6 +89,12 @@ export class InspectionController {
     this.basketView.rotation.set(0.30, -0.18, -0.12);
     this.basketView.position.set(-0.38, -0.43, -0.65);
     this.foreground.add(this.basketView);
+  }
+
+  /** A mushroom lying in the forest that deer and elk could still nibble. */
+  private isNibbleable(id: number): boolean {
+    const specimen = this.collection.specimens[id];
+    return !!specimen && specimen.location === 'world' && (specimen.eaten ?? 0) < 0.98 && grazedByDeer(specimen.kind) && this.meshes.has(id) && !this.falling.some(item => item.id === id);
   }
 
   get inspecting(): boolean { return this.mode !== 'walking'; }
@@ -104,17 +125,27 @@ export class InspectionController {
     this.mode = 'reaching';
     this.progress = 0;
     this.rotation.set(0, 0);
-    this.handPose.rotation.set(0, 0, 0);
+    this.rig.setView(this.handPose, 0, 0, 0);
     this.zoom = 0.5;
     this.hand.visible = true;
     this.hand.position.copy(approachStart);
-    this.rig.setStemRadius(stemRadius[species[specimen.kind].shape as keyof typeof stemRadius] ?? 0.02);
-    this.rig.setGrip(0);
     this.heldDisplay.clear();
     const held = createMushroom(specimen.kind);
-    held.scale.setScalar(0.55);
+    if (specimen.eaten) biteMushroom(held, specimen.eaten, specimen.id);
+    // Each finger closes on the stem thickness at its own height; the hand also backs off from the cap.
+    if (species[specimen.kind].shape === 'honey') tightenCluster(held);
+    const fallback = stemRadius[species[specimen.kind].shape as keyof typeof stemRadius] ?? 0.02;
+    const plan = planGrip(held, this.rig.fingerOffsets, heldScale, fallback);
+    // The mushroom hangs along the hand's own grip axis so the fingers wrap the stem, not cut across it.
+    const size = this.rig.handSize;
+    held.scale.setScalar(heldScale / size);
+    this.rig.mount(this.heldDisplay, new THREE.Vector3(0, this.rig.gripCenter - plan.grip * heldScale / size, 0));
     held.position.y = 0;
     this.heldDisplay.add(held);
+    this.rig.group.updateMatrixWorld(true);
+    this.rig.setCollider(createCollider(held, this.rig.group));
+    this.rig.setStem(plan.radii, plan.thumbRadius);
+    this.rig.setGrip(0);
     this.heldDisplay.visible = false;
     this.target = null;
     return true;
@@ -236,7 +267,7 @@ export class InspectionController {
       this.hand.scale.setScalar(THREE.MathUtils.lerp(THREE.MathUtils.lerp(1, Math.min(1, Math.max(0.6, 1.1 / this.reachStart.length())), approach), 1, lift));
       this.rig.setGrip(0.05 + closing * 0.95);
       const pluck = THREE.MathUtils.smoothstep(p, 0.62, 0.8) * (1 - lift);
-      this.handPose.rotation.set((1 - approach) * -0.45 + pluck * 0.18, 0, pluck * 0.22);
+      this.rig.setView(this.handPose, (1 - approach) * -0.45 + pluck * 0.18, 0, pluck * 0.22);
       if (p >= 0.66 && !this.heldDisplay.visible) {
         this.heldDisplay.visible = true;
         const specimen = this.collection.held;
@@ -247,7 +278,7 @@ export class InspectionController {
       this.hand.position.copy(holdPosition);
       this.hand.scale.setScalar(1);
       this.hand.position.y += Math.sin(this.elapsed * 1.6) * 0.003;
-      this.handPose.rotation.set(this.rotation.x, this.rotation.y, 0);
+      this.rig.setView(this.handPose, this.rotation.x, this.rotation.y, 0);
       this.rig.setGrip(0.97 + Math.sin(this.elapsed * 1.3) * 0.02);
     } else if (this.mode === 'releasing') {
       this.progress = Math.min(1, this.progress + delta / releaseSeconds);
@@ -255,7 +286,7 @@ export class InspectionController {
       const keep = this.pendingDecision === 'keep';
       const destination = keep ? new THREE.Vector3(-0.27, -0.25, -0.7) : new THREE.Vector3(0.10, -0.35, -1.05);
       this.hand.position.lerpVectors(holdPosition, destination, THREE.MathUtils.smoothstep(p, 0, 0.8));
-      this.handPose.rotation.x = THREE.MathUtils.smoothstep(p, 0, 0.8) * 0.4;
+      this.rig.setView(this.handPose, THREE.MathUtils.smoothstep(p, 0, 0.8) * 0.4, this.rig.view.y, this.rig.view.z);
       this.rig.setGrip(1 - THREE.MathUtils.smoothstep(p, keep ? 0.55 : 0.4, keep ? 0.85 : 0.75));
       this.heldDisplay.visible = p < (keep ? 0.72 : 0.78);
       if (p >= 1) this.finishDecision();
@@ -271,7 +302,7 @@ export class InspectionController {
     this.meshes.clear();
     this.collection.reset(this.world.spawns());
     for (const specimen of this.collection.specimens) {
-      const mesh = createMushroom(specimen.kind); mesh.scale.setScalar(0.7); mesh.userData.specimenId = specimen.id;
+      const mesh = createMushroom(specimen.kind); mesh.scale.setScalar(0.7 * specimen.scale); mesh.userData.specimenId = specimen.id;
       this.meshes.set(specimen.id, mesh); this.world.scene.add(mesh);
     }
     this.mode = 'walking';
@@ -283,7 +314,7 @@ export class InspectionController {
     for (const specimen of this.collection.specimens) {
       const mesh = this.meshes.get(specimen.id)!;
       mesh.position.copy(specimen.position);
-      mesh.rotation.set(0, 0, 0);
+      mesh.rotation.set(0, specimen.yaw, 0);
       mesh.visible = true;
     }
     this.addBasketContents();

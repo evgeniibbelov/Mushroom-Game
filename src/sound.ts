@@ -1,14 +1,19 @@
-import { animalCallDuration, animalCallInterval, isBird } from './wildlife';
+import { animalCallDuration, animalCallInterval, isBird, isFox } from './wildlife';
 import type { AnimalKind } from './wildlife';
+import { synthSnakeHiss, synthTortoiseCall, synthTurtleCall } from './turtle-voice';
 
 export const animalRecordings = {
   hare: '/assets/audio/hare.mp3',
   'red-deer': '/assets/audio/red-deer.ogg',
+  elk: '/assets/audio/elk.ogg',
+  'elk-calf': '/assets/audio/elk.ogg',
   'roe-deer': '/assets/audio/roe-deer.ogg',
   'wild-boar': '/assets/audio/wild-boar.mp3',
   rodent: '/assets/audio/rodent.mp3',
   bear: '/assets/audio/bear.mp3',
   wolf: '/assets/audio/wolf.ogg',
+  'red-fox': '/assets/audio/fox.ogg',
+  'dark-fox': '/assets/audio/fox.ogg',
   blackbird: '/assets/audio/blackbird.ogg',
   robin: '/assets/audio/robin.mp3',
   'great-tit': '/assets/audio/great-tit.ogg',
@@ -17,7 +22,21 @@ export const animalRecordings = {
   squirrel: '/assets/audio/squirrel.mp3',
 };
 
-export function extractAnimalCall(context: BaseAudioContext, recording: AudioBuffer): AudioBuffer {
+/** Up to `count` distinct, non-overlapping loud windows of one recording, so repeated calls differ. */
+export function extractAnimalCalls(context: BaseAudioContext, recording: AudioBuffer, count = 4): AudioBuffer[] {
+  const clips: AudioBuffer[] = [];
+  const exclude: number[] = [];
+  for (let index = 0; index < count; index++) {
+    const clip = extractAnimalCall(context, recording, exclude);
+    if (!clip) break;
+    clips.push(clip.buffer); exclude.push(clip.start);
+  }
+  return clips.length ? clips : [extractAnimalCall(context, recording, [])!.buffer];
+}
+
+export function extractAnimalCall(context: BaseAudioContext, recording: AudioBuffer): AudioBuffer;
+export function extractAnimalCall(context: BaseAudioContext, recording: AudioBuffer, exclude: number[]): { buffer: AudioBuffer; start: number } | null;
+export function extractAnimalCall(context: BaseAudioContext, recording: AudioBuffer, exclude?: number[]): AudioBuffer | { buffer: AudioBuffer; start: number } | null {
   const blockSize = 512;
   const blocks = Math.ceil(recording.length / blockSize);
   const energy = new Float64Array(blocks + 1);
@@ -30,10 +49,14 @@ export function extractAnimalCall(context: BaseAudioContext, recording: AudioBuf
   }
   const windowBlocks = Math.min(blocks, Math.ceil(recording.sampleRate * animalCallDuration / blockSize));
   let bestBlock = 0, bestEnergy = -1;
+  let found = false;
   for (let block = 0; block <= blocks - windowBlocks; block++) {
+    if (exclude?.some(taken => Math.abs(taken - block * blockSize) < recording.sampleRate * animalCallDuration * 0.75)) continue;
+    found = true;
     const level = energy[block + windowBlocks] - energy[block];
     if (level > bestEnergy) { bestEnergy = level; bestBlock = block; }
   }
+  if (exclude && !found) return null;
   const start = bestBlock * blockSize;
   const length = Math.min(recording.length - start, Math.floor(recording.sampleRate * animalCallDuration));
   const clip = context.createBuffer(recording.numberOfChannels, length, recording.sampleRate);
@@ -46,7 +69,7 @@ export function extractAnimalCall(context: BaseAudioContext, recording: AudioBuf
     const source = recording.getChannelData(channel), target = clip.getChannelData(channel);
     for (let index = 0; index < length; index++) target[index] = source[start + index] * 0.85 / peak * Math.min(1, index / (recording.sampleRate * 0.02), (length - 1 - index) / (recording.sampleRate * 0.035));
   }
-  return clip;
+  return exclude ? { buffer: clip, start } : clip;
 }
 
 export class ForestAudio {
@@ -54,7 +77,7 @@ export class ForestAudio {
   private context: AudioContext | null = null;
   private master: GainNode | null = null;
   private animalMaster: GainNode | null = null;
-  private animalBuffers = new Map<AnimalKind, Promise<AudioBuffer | null>>();
+  private animalBuffers = new Map<AnimalKind, Promise<AudioBuffer[] | null>>();
   private animalSources = new Set<AudioBufferSourceNode>();
   private audioEpoch = 0;
   private playing = false;
@@ -84,10 +107,23 @@ export class ForestAudio {
         this.animalBuffers.set(kind as AnimalKind, fetch(url).then(response => {
           if (!response.ok) throw new Error(`Animal recording ${response.status}: ${url}`);
           return response.arrayBuffer();
-        }).then(bytes => context.decodeAudioData(bytes)).then(buffer => extractAnimalCall(context, buffer)).catch(error => {
+        }).then(bytes => context.decodeAudioData(bytes)).then(buffer => extractAnimalCalls(context, buffer)).catch(error => {
           console.warn('Animal recording unavailable', error); return null;
         }));
       }
+    }
+    // Piglets squeal with the boar recording, played higher.
+    if (!this.animalBuffers.has('boar-piglet') && this.animalBuffers.has('wild-boar')) this.animalBuffers.set('boar-piglet', this.animalBuffers.get('wild-boar')!);
+    if (!this.animalBuffers.has('tortoise')) {
+      // No recordings are bundled for the shelled animals: their voices are synthesised once here.
+      const context = new OfflineAudioContext(1, 1, 44100), clips = (synth: (rate: number, seed: number, seconds: number) => Float32Array) => [1, 2, 3, 4].map(seed => {
+        const samples = synth(44100, seed, animalCallDuration), buffer = context.createBuffer(1, samples.length, 44100); buffer.copyToChannel(samples as Float32Array<ArrayBuffer>, 0); return buffer;
+      });
+      this.animalBuffers.set('tortoise', Promise.resolve(clips(synthTortoiseCall)));
+      this.animalBuffers.set('pond-turtle', Promise.resolve(clips(synthTurtleCall)));
+      this.animalBuffers.set('grass-snake', Promise.resolve(clips((rate, seed, seconds) => synthSnakeHiss(rate, seed, seconds, 1))));
+      this.animalBuffers.set('smooth-snake', Promise.resolve(clips((rate, seed, seconds) => synthSnakeHiss(rate, seed, seconds, 0))));
+      this.animalBuffers.set('adder', Promise.resolve(clips((rate, seed, seconds) => synthSnakeHiss(rate, seed, seconds, 2))));
     }
     await Promise.all(this.animalBuffers.values());
   }
@@ -122,6 +158,11 @@ export class ForestAudio {
 
   footstep(): void { this.noise(0.12, 380, 0.6); }
   rustle(): void { this.noise(0.24, 1400, 0.28); }
+  /** Fish leaping: a short wet burst that fades with distance from the walker. */
+  splash(distance: number, strength: number): void {
+    const volume = Math.min(0.5, 0.9 * strength / (1 + distance * 0.35));
+    if (volume > 0.01) { this.noise(0.35, 2600, volume); this.noise(0.18, 900, volume * 0.6); }
+  }
 
   collection(edible: boolean): void {
     if (!this.enabled) return;
@@ -142,14 +183,15 @@ export class ForestAudio {
   animalCry(kind: AnimalKind, distance: number, repeats = 1): void {
     if (!this.enabled || !this.playing || distance > 60) return;
     const epoch = this.audioEpoch;
-    void this.animalBuffers.get(kind)?.then(buffer => {
-      if (!buffer || !this.enabled || !this.playing || epoch !== this.audioEpoch) return;
+    void this.animalBuffers.get(kind)?.then(clips => {
+      if (!clips || !this.enabled || !this.playing || epoch !== this.audioEpoch) return;
       const context = this.context!;
       const start = context.currentTime + (repeats > 1 ? 0.03 : 0);
       for (let call = 0; call < repeats; call++) {
         const source = context.createBufferSource(), gain = context.createGain();
-        source.buffer = buffer;
-        gain.gain.value = kind === 'bear' || kind === 'wolf' ? 1.3 : kind === 'squirrel' ? Math.max(0.8, 1.15 - distance / 150) : isBird(kind) ? Math.max(0.12, 0.5 * (1 - distance / 75)) : Math.max(0.55, 1 - distance / 90);
+        source.buffer = clips[Math.floor(Math.random() * clips.length)];
+        source.playbackRate.value = (0.94 + Math.random() * 0.12) * (kind === 'boar-piglet' ? 1.75 : kind === 'elk-calf' ? 1.55 : 1);
+        gain.gain.value = (0.8 + Math.random() * 0.4) * (kind === 'bear' || kind === 'wolf' ? 1.3 : isFox(kind) ? 1.25 : kind === 'squirrel' ? Math.max(0.8, 1.15 - distance / 150) : isBird(kind) ? Math.max(0.12, 0.5 * (1 - distance / 75)) : Math.max(0.55, 1 - distance / 90));
         source.connect(gain).connect(this.animalMaster!);
         this.animalSources.add(source);
         source.onended = () => { this.animalSources.delete(source); source.disconnect(); gain.disconnect(); };

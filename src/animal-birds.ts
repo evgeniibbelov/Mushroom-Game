@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { blend, color, loft, smooth, solid, st, tube } from './animal-models';
+import { blend, color, jawPivot, loft, smooth, solid, st, tube } from './animal-models';
 import type { Rig, Tint, V3 } from './animal-models';
 
 export interface BirdPalette { body: string; breast: string; wing: string; beak: string }
@@ -84,6 +84,7 @@ export function buildBird(rig: Rig, kind: BirdName, palette: BirdPalette): void 
   rig.add(animal, loft(crossSections, { radial: 16, steps: 5, shear: true, capStart: 0.7, capEnd: 0.8, color: upper, belly: kind === 'robin' ? '#d9d0bd' : palette.breast, tint: plumage(kind, palette) }), plume);
   const length = kind === 'woodpecker' ? 0.062 : kind === 'jay' ? 0.05 : kind === 'blackbird' ? 0.042 : kind === 'robin' ? 0.032 : 0.022;
   rig.add(animal, loft([st(0, 0.197, 0.145, 0.014, 0.013), st(0, 0.193, 0.145 + length * 0.55, 0.009, 0.01), st(0, 0.187, 0.145 + length, 0.0016, 0.002)], { radial: 8, steps: 3, capEnd: 0.4 }), beak);
+  jawPivot(rig, animal, 0, 0.187, 0.135, [st(0, 0, 0, 0.011, 0.006), st(0, -0.002, length * 0.6, 0.007, 0.005), st(0, -0.004, length * 1.05, 0.0013, 0.0015)], beak, undefined, 0.5);
   for (const side of [-1, 1]) {
     rig.eye(animal, side * 0.037, 0.203, 0.105, 0.0075, kind === 'jay' ? '#9db7c4' : undefined);
     if (kind === 'blackbird') rig.ellipsoid(animal, [side * 0.0365, 0.203, 0.105], [0.0105, 0.0105, 0.0105], solid('#d79a22', 0.5)).scale.set(0.0105, 0.0105, 0.0085);

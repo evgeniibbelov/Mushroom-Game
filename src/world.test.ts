@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ForestWorld, groundHeight, habitatAt, meadows, worldLimit, streamCenter, streamHalfWidth, pathHalfWidth, streamRocks, streamFlow, thickenTreeBase } from './world';
+import { ForestWorld, groundHeight, habitatAt, meadows, worldLimit, streamCenter, streamHalfWidth, streamDistance, pathHalfWidth, streamRocks, streamFlow, streamExtent, pondField, waterDepth, waterSurface, pond, thickenTreeBase, createTerrainGeometry } from './world';
 import type { AnimalKind, AnimalInstance } from './wildlife';
 import { TreeClimbSurface } from './tree-climbing';
 
@@ -25,7 +25,7 @@ describe('expanded woodland', () => {
   });
   it('keeps all ten squirrels on the actual tree mesh across scaled and rotated instances', async () => {
     const { NodeIO } = await import('@gltf-transform/core'), { ALL_EXTENSIONS } = await import('@gltf-transform/extensions');
-    const document = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read('public/assets/tree_small_02/tree.glb');
+    const document = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read('tests/fixtures/tree_small_02/tree.glb');
     const parts = new Map<string, THREE.BufferGeometry>();
     for (const primitive of document.getRoot().listMeshes().flatMap(mesh => mesh.listPrimitives())) {
       const name = primitive.getMaterial()!.getName(); if (!name.includes('trunk') && !name.includes('branches')) continue;
@@ -65,7 +65,7 @@ describe('expanded woodland', () => {
           expect(squirrel.mesh.position.distanceTo(bark)).toBeLessThan(0.24);
         }
       }
-      expect(climbed).toBe(true); expect(squirrel.squirrel?.state).toBe('perched'); expect(calls).toEqual([2]); world.physics.free();
+      expect(climbed).toBe(true); expect(squirrel.squirrel?.state).toBe('perched'); expect(calls).toEqual([3]); world.physics.free();
     }
   }, 30000);
   it('identifies only the visible animal under the centre finder and rejects targets behind trees', () => {
@@ -115,11 +115,11 @@ describe('expanded woodland', () => {
     const camera = new THREE.Vector3(0, 1.7, 26); world.wildlife.push(hare, second);
     world.update(0, camera); expect(world.discoveries.score).toBe(0);
     world.update(0.1, camera); expect(world.discoveries.score).toBe(0);
-    for (let frame = 0; frame < 300; frame++) world.update(1 / 60, camera);
+    for (let frame = 0; frame < 600; frame++) world.update(1 / 60, camera);
     expect(world.discoveries.score).toBe(10); expect(world.discoveries.counts.get('hare')).toBe(2);
     expect(hare.mesh.userData.discovered).toBe(true);
     hare.mesh.position.set(1, groundHeight(1, 26), 26); hare.mood = 'idle';
-    for (let frame = 0; frame < 300; frame++) world.update(1 / 60, camera);
+    for (let frame = 0; frame < 600; frame++) world.update(1 / 60, camera);
     expect(world.discoveries.score).toBe(10);
     world.resetWildlife(); expect(world.discoveries.score).toBe(0); expect(world.discoveries.counts.size).toBe(0);
     expect(hare.mesh.userData.discovered).toBeUndefined(); world.physics.free();
@@ -127,7 +127,7 @@ describe('expanded woodland', () => {
   it('preserves a full base cross-section in the actual optimized tree asset', async () => {
     const { NodeIO } = await import('@gltf-transform/core');
     const { ALL_EXTENSIONS } = await import('@gltf-transform/extensions');
-    const document = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read('public/assets/tree_small_02/tree.glb');
+    const document = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read('tests/fixtures/tree_small_02/tree.glb');
     const trunk = document.getRoot().listMeshes().flatMap(mesh => mesh.listPrimitives()).find(primitive => primitive.getMaterial()?.getName().includes('trunk'))!;
     const attribute = trunk.getAttribute('POSITION')!;
     const points = Array.from({ length: attribute.getCount() }, (_, index) => attribute.getElement(index, [0, 0, 0]));
@@ -147,7 +147,7 @@ describe('expanded woodland', () => {
     }
     expect(bottomRadius).toBeGreaterThan(0.13); expect(positions.array.length).toBe(original.length);
   });
-  it('squirrels retreat to a tree, climb and perch looking at the player with exactly two calls', () => {
+  it('squirrels retreat to a tree, climb and perch looking at the player with exactly three calls', () => {
     const world = new ForestWorld(), squirrel = specimen('squirrel'), camera = new THREE.Vector3(0, 1.7, 26);
     const trunk = new THREE.Vector3(5, groundHeight(5, 26), 26);
     const wood = new THREE.CylinderGeometry(0.13, 0.3, 3, 12, 12).translate(0, 1.5, 0), branch = new THREE.CylinderGeometry(0.055, 0.09, 1.2, 8, 8).rotateZ(-Math.PI / 2).translate(0.6, 2, 0);
@@ -174,18 +174,49 @@ describe('expanded woodland', () => {
     }
     expect(climbed).toBe(true); expect(squirrel.squirrel?.state).toBe('perched');
     expect(squirrel.mesh.position.distanceTo(perch)).toBeLessThan(0.02);
-    expect(calls).toEqual(['squirrel', 'squirrel']); expect(events).toEqual(['perched']); expect(world.disturbances).toBe(1);
+    expect(calls).toEqual(['squirrel', 'squirrel', 'squirrel']); expect(events).toEqual(['perched']); expect(world.disturbances).toBe(1);
     expect(squirrel.mesh.rotation.y).toBeCloseTo(Math.atan2(camera.x - perch.x, camera.z - perch.z));
     world.resetWildlife(); expect(squirrel.squirrel).toBeUndefined(); world.physics.free();
   });
-  it('birds perch above ground, fly to a safer tree when approached and sing every five seconds', () => {
+  it('a perched squirrel climbs back down head-first once the player has left, then lands on the ground calm', () => {
+    const world = new ForestWorld(), squirrel = specimen('squirrel'), camera = new THREE.Vector3(0, 1.7, 26);
+    const trunk = new THREE.Vector3(5, groundHeight(5, 26), 26);
+    const wood = new THREE.CylinderGeometry(0.13, 0.3, 3, 12, 12).translate(0, 1.5, 0), branch = new THREE.CylinderGeometry(0.055, 0.09, 1.2, 8, 8).rotateZ(-Math.PI / 2).translate(0.6, 2, 0);
+    const surface = new TreeClimbSurface(wood, branch), route = surface.routeTo(new THREE.Vector3(1.1, 2.055, 0))!, matrix = new THREE.Matrix4().makeTranslation(trunk.x, trunk.y, trunk.z);
+    const perch = route.points[route.points.length - 1].position.clone().applyMatrix4(matrix).add(new THREE.Vector3(0, 0.012, 0));
+    world.perches.push({ trunk, position: perch, climb: { surface, route, matrix, inverse: matrix.clone().invert() } }); world.wildlife.push(squirrel);
+    for (let frame = 0; frame < 900; frame++) world.update(1 / 60, camera);
+    expect(squirrel.squirrel?.state).toBe('perched');
+    const far = new THREE.Vector3(60, 1.7, 26), seen = new Set<string>();
+    for (let frame = 0; frame < 60 * 40; frame++) {
+      world.update(1 / 60, far); seen.add(squirrel.squirrel?.state ?? 'ground');
+      if (squirrel.squirrel?.descending && squirrel.squirrel.state === 'climbing') {
+        const contact = surface.closestPoint(squirrel.mesh.position.clone().applyMatrix4(matrix.clone().invert()));
+        expect(squirrel.mesh.position.distanceTo(contact.position.applyMatrix4(matrix))).toBeLessThanOrEqual(0.225);
+      }
+    }
+    expect(seen.has('climbing')).toBe(true); expect(squirrel.squirrel?.state).toBe('ground'); expect(squirrel.mood).toBe('idle');
+    expect(squirrel.mesh.position.y).toBeCloseTo(groundHeight(squirrel.mesh.position.x, squirrel.mesh.position.z), 1);
+    expect(squirrel.mesh.rotation.x).toBe(0); expect(squirrel.mesh.rotation.z).toBe(0);
+    world.physics.free();
+  });
+  it('birds perch above ground, fly to a safer tree when approached and sing at uneven intervals', () => {
     const world = new ForestWorld(), bird = specimen('robin'); bird.mesh.position.y = 4; bird.nextSongAt = 5;
     world.perches.push({ trunk: new THREE.Vector3(30, 0, 0), position: new THREE.Vector3(31, 4, 0) });
     world.wildlife.push(bird); const calls: string[] = []; world.onAnimalCall = kind => calls.push(kind);
     const far = new THREE.Vector3(1, 1.7, 40);
-    for (let frame = 0; frame < 601; frame++) world.update(1 / 60, far);
-    expect(calls).toEqual(['robin', 'robin']); expect(bird.mesh.position.y).toBe(4); expect(world.discoveries.score).toBe(0);
-    world.update(1 / 60, new THREE.Vector3(1, 1.7, 26)); expect(bird.flight).toBeDefined();
+    const times: number[] = []; world.onAnimalCall = () => times.push((world as any).elapsed);
+    for (let frame = 0; frame < 60 * 300; frame++) world.update(1 / 60, far);
+    const gaps = times.slice(1).map((time, index) => time - times[index]);
+    expect(times.length).toBeGreaterThan(5); expect(Math.min(...gaps)).toBeGreaterThan(1.4); expect(new Set(gaps.map(gap => gap.toFixed(1))).size).toBeGreaterThan(3);
+    world.onAnimalCall = kind => calls.push(kind); bird.nextSongAt = (world as any).elapsed + 3;
+    for (let frame = 0; frame < 60 * 4; frame++) world.update(1 / 60, far);
+    expect(calls).toEqual(['robin']); expect(bird.mesh.position.y).toBe(4); expect(world.discoveries.score).toBe(0);
+    calls.length = 0; const near = new THREE.Vector3(1, 1.7, 26);
+    for (let frame = 0; frame < 60 * 5; frame++) world.update(1 / 60, near);
+    expect(calls).toEqual(['robin', 'robin', 'robin']); expect(bird.flight).toBeUndefined(); expect(world.discoveries.score).toBe(0);
+    for (let frame = 0; frame < 60 * 3; frame++) world.update(1 / 60, near);
+    expect(calls).toHaveLength(3); expect(bird.flight).toBeDefined();
     expect(world.discoveries.score).toBe(5);
     for (let frame = 0; frame < 600; frame++) world.update(1 / 60, new THREE.Vector3(1, 1.7, 26));
     expect(bird.flight).toBeUndefined(); expect(bird.mesh.position.distanceTo(world.perches[0].position)).toBeLessThan(0.01);
@@ -213,6 +244,52 @@ describe('expanded woodland', () => {
       world.physics.free();
     });
   }
+  for (const kind of ['red-fox', 'dark-fox'] as const) {
+    it(`${kind} calls three times, then bounds away and is marked found`, () => {
+      const world = new ForestWorld(), animal = specimen(kind), camera = new THREE.Vector3(0, 1.7, 26);
+      world.wildlife.push(animal);
+      const calls: number[] = [];
+      let elapsed = 0;
+      world.onAnimalCall = () => calls.push(elapsed);
+      for (let frame = 0; frame < 480; frame++) { world.update(1 / 60, camera); elapsed += 1 / 60; }
+      expect(calls).toHaveLength(3);
+      expect(calls[2] - calls[1]).toBeCloseTo(2.35, 1);
+      expect(animal.mood).toBe('fleeing');
+      expect(world.discoveries.individuals.has(animal)).toBe(true);
+      expect(Math.hypot(animal.mesh.position.x - camera.x, animal.mesh.position.z - camera.z)).toBeGreaterThan(6);
+      expect(world.encounter).toBeNull();
+      world.physics.free();
+    });
+  }
+  for (const kind of ['hare', 'roe-deer', 'red-fox', 'wild-boar'] as const) {
+    it(`${kind} escapes along the shore instead of through the pond`, () => {
+      const world = new ForestWorld(), animal = specimen(kind), camera = new THREE.Vector3(pond.x + pond.rx + 6.5, 1.7, pond.z);
+      animal.mesh.position.set(pond.x + pond.rx + 2.5, groundHeight(pond.x + pond.rx + 2.5, pond.z), pond.z); animal.home.copy(animal.mesh.position);
+      world.wildlife.push(animal);
+      let closest = Infinity, fled = false;
+      for (let frame = 0; frame < 1800; frame++) {
+        world.update(1 / 60, camera);
+        closest = Math.min(closest, streamDistance(animal.mesh.position.x, animal.mesh.position.z));
+        fled ||= animal.mood === 'fleeing';
+      }
+      expect(fled).toBe(true);
+      expect(closest).toBeGreaterThan(1);
+      world.physics.free();
+    });
+  }
+  for (const kind of ['elk', 'elk-calf', 'red-deer', 'roe-deer'] as const) {
+    it(`an undisturbed ${kind} walks up to a bolete and eats its cap while the walker is far away`, () => {
+      const world = new ForestWorld(), animal = specimen(kind), camera = new THREE.Vector3(0, 1.7, 400);
+      const site = new THREE.Vector3(1 + 9, groundHeight(10, 26), 26), taken: number[] = [];
+      let eaten = 0;
+      world.mushroomHost = { sites: () => eaten < 1 ? [{ id: 0, position: site.clone() }] : [], site: () => eaten < 1 ? site.clone() : undefined, bite: (_id, amount) => { eaten = Math.min(1, eaten + amount); taken.push(amount); } };
+      world.wildlife.push(animal);
+      for (let frame = 0; frame < 60 * 400 && !taken.length; frame++) world.update(1 / 30, camera);
+      expect(taken.length).toBeGreaterThan(0);
+      expect(Math.hypot(animal.mesh.position.x - site.x, animal.mesh.position.z - site.z)).toBeLessThan(2);
+      world.physics.free();
+    });
+  }
   it('does not consume warning calls during setup and paused rendering', () => {
     const world = new ForestWorld(), animal = specimen('hare');
     const calls: string[] = [];
@@ -225,23 +302,24 @@ describe('expanded woodland', () => {
     expect(calls).toEqual(['hare']);
     world.physics.free();
   });
-  for (const kind of ['hare', 'red-deer', 'roe-deer', 'wild-boar', 'rodent'] as const) {
-    it(`${kind} really waits for two calls then follows a curved escape in the world update`, () => {
+  for (const kind of ['hare', 'red-deer', 'roe-deer', 'elk', 'elk-calf', 'wild-boar', 'rodent'] as const) {
+    it(`${kind} really waits for three calls then follows a curved escape in the world update`, () => {
       const world = new ForestWorld(), animal = specimen(kind), camera = new THREE.Vector3(0, 1.7, 26);
       world.wildlife.push(animal);
       const calls: number[] = [];
       let elapsed = 0;
       world.onAnimalCall = () => calls.push(elapsed);
-      for (let frame = 0; frame < 260; frame++) { world.update(1 / 60, camera); elapsed += 1 / 60; }
-      expect(calls).toHaveLength(2);
+      for (let frame = 0; frame < 400; frame++) { world.update(1 / 60, camera); elapsed += 1 / 60; }
+      expect(calls).toHaveLength(3);
       expect(calls[1] - calls[0]).toBeCloseTo(2.35, 1);
+      expect(calls[2] - calls[1]).toBeCloseTo(2.35, 1);
       expect(animal.mesh.position.x).toBe(1);
       expect(animal.mesh.position.z).toBe(26);
       for (let frame = 0; frame < 120; frame++) world.update(1 / 60, camera);
       expect(animal.mesh.position.x).toBeGreaterThan(2);
       expect(Math.abs(animal.mesh.position.z - 26)).toBeGreaterThan(0.1);
       expect(world.disturbances).toBe(1);
-      expect(calls).toHaveLength(2);
+      expect(calls).toHaveLength(3);
       world.physics.free();
     });
   }
@@ -282,8 +360,8 @@ describe('expanded woodland', () => {
     const widths = Array.from({ length: 60 }, (_, index) => streamHalfWidth(index - 30));
     expect(Math.max(...widths) - Math.min(...widths)).toBeGreaterThan(0.25);
     for (let index = 0; index < 60; index++) {
-      expect(streamHalfWidth(index)).toBeGreaterThan(0.3);
-      expect(streamHalfWidth(index)).toBeLessThan(1.2);
+      expect(streamHalfWidth(index)).toBeGreaterThan(1.0);
+      expect(streamHalfWidth(index)).toBeLessThan(3);
       expect(pathHalfWidth(index / 60)).toBeGreaterThan(0.5);
       expect(pathHalfWidth(index / 60)).toBeLessThan(1.2);
     }
@@ -295,7 +373,16 @@ describe('expanded woodland', () => {
     const widths = Array.from({ length: 184 }, (_, index) => streamHalfWidth(index - 92, -1) + streamHalfWidth(index - 92, 1));
     expect(Math.max(...centers) - Math.min(...centers)).toBeGreaterThan(28);
     expect(Math.max(...widths) - Math.min(...widths)).toBeGreaterThan(0.8);
-    expect(Math.max(...widths)).toBeLessThan(2.4);
+    expect(Math.max(...widths)).toBeLessThan(6);
+  });
+  it('keeps a wide river running to the terrain edge and has a pond with deep water', () => {
+    for (const z of [-streamExtent, -worldLimit, 0, worldLimit, streamExtent]) {
+      expect(waterDepth(streamCenter(z), z)).toBeGreaterThan(0.35);
+      expect(waterSurface(streamCenter(z) + streamHalfWidth(z) + 1.5, z)).toBeUndefined();
+    }
+    expect(Math.max(...Array.from({ length: 100 }, (_, i) => streamHalfWidth(i * 2)))).toBeGreaterThan(2.2);
+    expect(waterDepth(pond.x, pond.z)).toBeGreaterThan(0.5);
+    expect(waterSurface(pond.x + pond.rx * 1.4, pond.z)).toBeUndefined();
   });
   it('has a 216-metre-wide playable area', () => {
     expect(worldLimit * 2).toBe(216);
@@ -317,5 +404,75 @@ describe('expanded woodland', () => {
       heights.push(height);
     }
     expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(7);
+  });
+});
+describe('terrain seams', () => {
+  it('leaves no cracks where fine and coarse terrain triangles meet', () => {
+    const geometry = createTerrainGeometry(), positions = geometry.attributes.position, index = geometry.index!;
+    const vertexAt = new Map<string, number>();
+    for (let vertex = 0; vertex < positions.count; vertex++) vertexAt.set(`${positions.getX(vertex)},${positions.getZ(vertex)}`, vertex);
+    const uses = new Map<string, number>();
+    const key = (a: number, b: number) => a < b ? `${a}:${b}` : `${b}:${a}`;
+    for (let i = 0; i < index.count; i += 3) for (let corner = 0; corner < 3; corner++) {
+      const k = key(index.getX(i + corner), index.getX(i + (corner + 1) % 3)); uses.set(k, (uses.get(k) ?? 0) + 1);
+    }
+    let seams = 0, worst = 0;
+    for (const [edge, count] of uses) {
+      if (count !== 1) continue;
+      const [a, b] = edge.split(':').map(Number);
+      for (let step = 1; step < 8; step++) {
+        const t = step / 8;
+        const found = vertexAt.get(`${positions.getX(a) + (positions.getX(b) - positions.getX(a)) * t},${positions.getZ(a) + (positions.getZ(b) - positions.getZ(a)) * t}`);
+        if (found === undefined) continue;
+        seams++; worst = Math.max(worst, Math.abs(positions.getY(found) - (positions.getY(a) + (positions.getY(b) - positions.getY(a)) * t)));
+      }
+    }
+    expect(seams).toBeGreaterThan(100);
+    expect(worst).toBeLessThan(1e-4);
+  });
+});
+
+
+describe('forester and water', () => {
+  const patrol = (world: ForestWorld, from: [number, number], to: [number, number], steps: number, check: () => void) => {
+    const policy = world.forester, far = new THREE.Vector3(0, 1.7, -100);
+    policy.mode = 'patrolling'; policy.position = { x: from[0], z: from[1] }; policy.destination = { x: to[0], z: to[1] };
+    for (let step = 0; step < steps; step++) { world.updateForester(1 / 30, far, false, true); check(); }
+  };
+  it('walks round the pond instead of through it', () => {
+    const world = new ForestWorld();
+    patrol(world, [pond.x - 16, pond.z], [pond.x + 16, pond.z], 700, () => expect(pondField(world.forester.position.x, world.forester.position.z)).toBeGreaterThan(1.05));
+    expect(world.forester.position.x).toBeGreaterThan(pond.x + 5);
+  });
+  it('jumps across the river and lands dry on the far bank', () => {
+    const world = new ForestWorld(), centre = streamCenter(0);
+    let jumped = false, wading = 0, farthest = -Infinity;
+    patrol(world, [centre - 14, 0], [centre + 14, 0], 600, () => {
+      const airborne = !!(world as unknown as { foresterJump: unknown }).foresterJump; jumped ||= airborne; farthest = Math.max(farthest, world.forester.position.x);
+      if (!airborne && streamDistance(world.forester.position.x, world.forester.position.z) < 0.5) wading++;
+    });
+    expect(jumped).toBe(true); expect(wading).toBe(0);
+    expect(farthest).toBeGreaterThan(centre + 3);
+  });
+  it('is lifted out of water if he appears in it', () => {
+    const world = new ForestWorld();
+    world.forester.mode = 'patrolling'; world.forester.position = { x: pond.x, z: pond.z }; world.forester.destination = { x: pond.x + 30, z: pond.z };
+    world.updateForester(1 / 30, new THREE.Vector3(0, 1.7, -100), false, true);
+    expect(pondField(world.forester.position.x, world.forester.position.z)).toBeGreaterThan(1.1);
+  });
+  it('walks round a tree in his path instead of running on the spot', () => {
+    const world = new ForestWorld(), trees = (world as unknown as { treePositions: THREE.Vector3[] }).treePositions;
+    const tree = new THREE.Vector3(-20, 0, 8); trees.push(tree);
+    const far = new THREE.Vector3(0, 1.7, -100), policy = world.forester;
+    policy.mode = 'patrolling'; policy.position = { x: tree.x - 6, z: tree.z }; policy.destination = { x: tree.x + 6, z: tree.z };
+    let passed = false, stalled = 0, closest = Infinity;
+    for (let step = 0; step < 400 && !passed; step++) {
+      const before = { ...policy.position };
+      world.updateForester(1 / 30, far, false, true);
+      if (Math.hypot(policy.position.x - before.x, policy.position.z - before.z) < 0.01) stalled++;
+      closest = Math.min(closest, Math.hypot(policy.position.x - tree.x, policy.position.z - tree.z));
+      passed = policy.position.x > tree.x + 1;
+    }
+    expect(passed).toBe(true); expect(stalled).toBeLessThan(15); expect(closest).toBeGreaterThan(0.5);
   });
 });

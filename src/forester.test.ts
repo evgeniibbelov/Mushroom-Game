@@ -1,106 +1,144 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Forester, createForesterMesh } from './forester';
+import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
+import { Forester, MEETING_DISTANCE, animateForester, attachForesterModel, createForesterMesh, foresterRig, meetingSpot, relaxHands } from './forester';
+import { pickVoice } from './forester-voice';
 
-function runFrames(figure: THREE.Group, seconds: number, pose: (time: number) => void): void {
-  const frames = Math.round(seconds * 60);
-  for (let frame = 1; frame <= frames; frame++) {
-    const time = frame / 60;
-    vi.spyOn(performance, 'now').mockReturnValue(1000 + time * 1000);
-    pose(time); figure.updateMatrixWorld(true);
-  }
+const player = (x: number, z: number, fx = 0, fz = -1) => ({ x, z, moving: true, quiet: false, fx, fz });
+
+/** Minimal skinned-free stand-in: named bones plus idle/walk/run clips. */
+function fakeAvatar(): { scene: THREE.Group; animations: THREE.AnimationClip[] } {
+  const scene = new THREE.Group(), names = ['Hips', 'Spine2', 'Neck', 'Head', 'RightArm', 'RightForeArm', 'LeftArm', 'LeftForeArm'];
+  let parent: THREE.Object3D = scene;
+  for (const name of names) { const bone = new THREE.Bone(); bone.name = name; parent.add(bone); if (name === 'Hips' || name === 'Neck') parent = bone; }
+  const face = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial()) as THREE.Mesh & { morphTargetDictionary: Record<string, number>; morphTargetInfluences: number[] };
+  face.name = 'Wolf3D_Head'; face.morphTargetDictionary = { mouthOpen: 0 }; face.morphTargetInfluences = [0]; scene.add(face);
+  const clip = (name: string, angle: number) => new THREE.AnimationClip(name, 1, [new THREE.QuaternionKeyframeTrack('Hips.quaternion', [0, 1], [...new THREE.Quaternion().toArray(), ...new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), angle).toArray()])]);
+  return { scene, animations: [clip('idle', 0.01), clip('walk', 0.3), clip('run', 0.5)] };
 }
 
-function walk(figure: THREE.Group, time: number): void {
-  for (const limb of figure.children) if (limb.name === 'leg' || limb.name === 'arm') {
-    const stride = Math.sin(time * 7 + (limb.position.x < 0 ? 0 : Math.PI));
-    limb.rotation.x = stride * (limb.name === 'arm' ? -0.25 : 0.34);
-  }
-}
-
-describe('forester rendering', () => {
-  afterEach(() => { vi.restoreAllMocks(); });
-
-  it('has recognisable ranger details attached to the articulated rig', () => {
-    const figure = createForesterMesh();
-    for (const name of ['hat', 'rucksack', 'clipboard', 'badge', 'torso', 'radio', 'antenna', 'binoculars', 'pen']) expect(figure.getObjectByName(name), name).toBeDefined();
-    expect(figure.getObjectByName('hat')?.parent?.name).toBe('head');
-    expect(figure.getObjectByName('clipboard')?.parent?.name).toBe('elbow');
-    for (const leg of figure.children.filter(child => child.name === 'leg')) expect(leg.getObjectByName('foot')?.parent?.name).toBe('knee');
+describe('forester model rig', () => {
+  it('starts as an empty root and gains a rig with speech morphs and clips', () => {
+    const person = createForesterMesh();
+    expect(person.children).toHaveLength(0); expect(foresterRig(person)).toBeUndefined();
+    const rig = attachForesterModel(person, fakeAvatar());
+    expect(foresterRig(person)).toBe(rig); expect(rig.mouth).toHaveLength(1);
+    for (const name of ['head', 'rightArm', 'rightForeArm', 'spine'] as const) expect(rig.bones[name], name).toBeDefined();
   });
-
-  it('keeps the triangle count and geometry instances modest', () => {
-    const figure = createForesterMesh(), geometries = new Set<THREE.BufferGeometry>();
-    let triangles = 0;
-    figure.traverse(object => {
-      if (!(object instanceof THREE.Mesh)) return;
-      geometries.add(object.geometry);
-      triangles += (object.geometry.index?.count ?? object.geometry.attributes.position.count) / 3;
-    });
-    expect(triangles).toBeLessThan(20000);
-    expect(geometries.size).toBeLessThan(25);
+  it('blends idle, walk and run by speed', () => {
+    const rig = attachForesterModel(createForesterMesh(), fakeAvatar()), person = rig.mixer.getRoot() as THREE.Object3D;
+    const root = person.parent!;
+    for (let frame = 0; frame < 60; frame++) animateForester(root, 1 / 60, 1.7, false);
+    expect(rig.actions.walk.getEffectiveWeight()).toBeGreaterThan(0.9); expect(rig.actions.idle.getEffectiveWeight()).toBeLessThan(0.1);
+    for (let frame = 0; frame < 60; frame++) animateForester(root, 1 / 60, 3.8, false);
+    expect(rig.actions.run.getEffectiveWeight()).toBeGreaterThan(0.9);
+    for (let frame = 0; frame < 90; frame++) animateForester(root, 1 / 60, 0, false);
+    expect(rig.actions.idle.getEffectiveWeight()).toBeGreaterThan(0.9);
   });
-
-  it('swings arms against legs with a bent elbow and levelled feet while walking', () => {
-    const figure = createForesterMesh();
-    const arm = figure.children.find(child => child.name === 'arm' && child.position.x < 0)!;
-    const elbow = arm.getObjectByName('elbow')!;
-    const bends: number[] = [], twists: number[] = [], feet: number[] = [];
-    runFrames(figure, 1.5, time => {
-      walk(figure, time);
-      bends.push(elbow.rotation.x);
-      twists.push(figure.getObjectByName('upper')!.rotation.y);
-      feet.push(figure.getObjectByName('foot')!.rotation.x);
-    });
-    expect(Math.min(...bends)).toBeLessThan(-0.35); expect(Math.max(...bends)).toBeGreaterThan(-0.2);
-    expect(Math.max(...twists)).toBeGreaterThan(0.05); expect(Math.min(...twists)).toBeLessThan(-0.05);
-    expect(Math.max(...feet) - Math.min(...feet)).toBeGreaterThan(0.2);
+  it('opens and closes the mouth only while speaking', () => {
+    const person = createForesterMesh(), rig = attachForesterModel(person, fakeAvatar());
+    const influences = new Set<number>();
+    for (let frame = 0; frame < 240; frame++) { animateForester(person, 1 / 60, 0, true); influences.add(Math.round(rig.mouth[0].morphTargetInfluences![0] * 20)); }
+    expect(Math.max(...influences)).toBeGreaterThan(3); expect(Math.min(...influences)).toBe(0);
+    for (let frame = 0; frame < 60; frame++) animateForester(person, 1 / 60, 0, false);
+    expect(rig.mouth[0].morphTargetInfluences![0]).toBeLessThan(0.01);
   });
-
-  it('adopts a distinct clipboard and gesture pose when standing still to question', () => {
-    const figure = createForesterMesh();
-    const arms = figure.children.filter(child => child.name === 'arm');
-    const clipboardElbow = arms.find(a => a.position.x > 0)!.getObjectByName('elbow')!;
-    const gestureElbow = arms.find(a => a.position.x < 0)!.getObjectByName('elbow')!;
-    runFrames(figure, 1, time => walk(figure, time));
-    const walking = { clipboard: clipboardElbow.rotation.x, gesture: gestureElbow.rotation.x };
-    for (const limb of figure.children) if (limb.name === 'arm' || limb.name === 'leg') limb.rotation.x = 0;
-    runFrames(figure, 2, () => undefined);
-    expect(clipboardElbow.rotation.x).toBeLessThan(-1.3);
-    expect(gestureElbow.rotation.x).toBeLessThan(-0.7);
-    expect(gestureElbow.rotation.x).toBeLessThan(walking.gesture - 0.3);
-    expect(figure.getObjectByName('upper')!.rotation.y).toBeCloseTo(0, 5);
+  it('adds head and arm gestures only while talking', () => {
+    const person = createForesterMesh(), rig = attachForesterModel(person, fakeAvatar());
+    const arm = rig.bones.rightForeArm!, quiet = new Set<number>(), talking = new Set<number>();
+    for (let frame = 0; frame < 240; frame++) { animateForester(person, 1 / 60, 0, false); quiet.add(Math.round(arm.quaternion.x * 1e4)); }
+    for (let frame = 0; frame < 240; frame++) { animateForester(person, 1 / 60, 0, true); talking.add(Math.round(arm.quaternion.x * 1e4)); }
+    expect(Math.max(...talking) - Math.min(...talking)).toBeGreaterThan(Math.max(...quiet) - Math.min(...quiet) + 50);
   });
+});
 
-  it('breathes and moves its head while standing without touching limb swing', () => {
-    const figure = createForesterMesh(), torso = figure.getObjectByName('torso')!, head = figure.getObjectByName('head')!;
-    const widths = new Set<number>(), turns = new Set<number>();
-    runFrames(figure, 6, () => { widths.add(torso.scale.x); turns.add(head.rotation.y); });
-    expect(widths.size).toBeGreaterThan(10); expect(turns.size).toBeGreaterThan(10);
-    for (const limb of figure.children) if (limb.name === 'leg') expect(limb.rotation.x).toBe(0);
+describe('forester hands', () => {
+  it('curls the fingers and folds the thumb in on both hands, mirrored', () => {
+    const root = new THREE.Group();
+    for (const side of ['Left', 'Right']) for (const finger of ['Index', 'Middle', 'Ring', 'Pinky', 'Thumb']) for (const joint of [1, 2, 3]) { const bone = new THREE.Bone(); bone.name = `${side}Hand${finger}${joint}`; root.add(bone); }
+    relaxHands(root);
+    const angle = (name: string) => new THREE.Euler().setFromQuaternion(root.getObjectByName(name)!.quaternion);
+    expect(angle('LeftHandIndex2').z).toBeGreaterThan(0.2); expect(angle('RightHandIndex2').z).toBeCloseTo(-angle('LeftHandIndex2').z, 5);
+    expect(angle('LeftHandThumb1').y).toBeGreaterThan(0.3); expect(angle('RightHandThumb1').y).toBeCloseTo(-angle('LeftHandThumb1').y, 5);
   });
-  it('animates the pen while questioning and the antenna while walking', () => {
-    const figure = createForesterMesh(), pen = figure.getObjectByName('pen')!, antenna = figure.getObjectByName('antenna')!;
-    const pens = new Set<number>(), tilts = new Set<number>();
-    runFrames(figure, 3, () => pens.add(pen.rotation.z));
-    runFrames(figure, 1.5, time => { walk(figure, time); tilts.add(antenna.rotation.z); });
-    expect(Math.max(...pens) - Math.min(...pens)).toBeGreaterThan(0.1);
-    expect(Math.max(...tilts) - Math.min(...tilts)).toBeGreaterThan(0.05);
+});
+
+describe('forester voice choice', () => {
+  const voice = (name: string, lang: string, localService = true) => ({ name, lang, localService }) as SpeechSynthesisVoice;
+  it('prefers natural English voices and skips novelty or non-English ones', () => {
+    const picked = pickVoice([voice('Zarvox', 'en-US'), voice('Anna', 'de-DE'), voice('Samantha', 'en-US'), voice('Microsoft Ryan Online (Natural) - English (United Kingdom)', 'en-GB', false), voice('Daniel', 'en-GB')]);
+    expect(picked?.name).toContain('Natural');
+    expect(pickVoice([voice('Anna', 'de-DE')])).toBeUndefined();
+  });
+});
+
+describe('forester meeting position', () => {
+  it('stands directly in front of the person at conversation distance', () => {
+    expect(meetingSpot(player(10, 20, 0, -1))).toEqual({ x: 10, z: 20 - MEETING_DISTANCE });
+    const east = meetingSpot(player(0, 0, 1, 0)); expect(east.x).toBeCloseTo(MEETING_DISTANCE); expect(east.z).toBeCloseTo(0);
+  });
+  it('walks round a person he reaches from behind and ends in front of them', () => {
+    for (const [fx, fz] of [[0, -1], [1, 0], [-0.6, 0.8]]) {
+      const forester = new Forester(); forester.mode = 'approaching';
+      const me = player(5, 5, fx, fz);
+      forester.position = { x: me.x - fx * 12, z: me.z - fz * 12 };
+      let steps = 0;
+      while (forester.mode === 'approaching' && steps++ < 3000) forester.update(1 / 30, me, true);
+      expect(forester.mode).toBe('questioning');
+      const front = meetingSpot(me);
+      expect(forester.position.x).toBeCloseTo(front.x, 1); expect(forester.position.z).toBeCloseTo(front.z, 1);
+      expect((forester.position.x - me.x) * fx + (forester.position.z - me.z) * fz).toBeGreaterThan(1.5);
+    }
+  });
+  it('never cuts through the person while rounding them', () => {
+    const forester = new Forester(); forester.mode = 'approaching'; const me = player(0, 0, 0, -1);
+    forester.position = { x: 0, z: 9 }; let closest = Infinity, steps = 0;
+    while (forester.mode === 'approaching' && steps++ < 3000) { forester.update(1 / 30, me, true); closest = Math.min(closest, Math.hypot(forester.position.x, forester.position.z)); }
+    expect(closest).toBeGreaterThan(1.5);
+  });
+  it('re-aims at the new front when the person turns during the approach', () => {
+    const forester = new Forester(); forester.mode = 'approaching';
+    forester.position = { x: 0, z: -10 };
+    forester.update(1 / 30, player(0, 0, 0, -1), true);
+    forester.update(1 / 30, player(0, 0, 0, 1), true);
+    expect(Math.abs(forester.destination.x)).toBeCloseTo(3, 0); expect(forester.destination.z).toBeCloseTo(1.2, 0);
+  });
+});
+
+describe('forester dialogue', () => {
+  const meet = (forester: Forester, weight = 500, disturbances = 0) => {
+    if (forester.mode === 'leaving') { // let him walk off and come back on a later patrol
+      const far = { x: 0, z: 0, moving: false, quiet: true };
+      forester.update(200, far, false); forester.update(200, far, false);
+    }
+    forester.mode = 'questioning'; return forester.inspect(weight, disturbances)!;
+  };
+  it('greets, introduces himself, explains the rules and only then gives his statement on the first meeting', () => {
+    const report = meet(new Forester());
+    expect(report.firstMeeting).toBe(true);
+    expect(report.dialogue.map(line => line.kind)).toEqual(['greeting', 'introduction', 'rules', 'statement']);
+    expect(report.dialogue[1].text).toMatch(/forester/i); expect(report.dialogue[1].text).toMatch(/duty/i);
+    expect(report.dialogue[2].text).toMatch(/two kilograms/i);
+  });
+  it('only greets and gives the statement on later meetings', () => {
+    const forester = new Forester(); meet(forester); forester.release();
+    const second = meet(forester);
+    expect(second.firstMeeting).toBe(false);
+    expect(second.dialogue.map(line => line.kind)).toEqual(['greeting', 'statement']);
+    forester.release(); expect(meet(forester).dialogue.map(line => line.kind)).toEqual(['greeting', 'statement']);
+  });
+  it('treats a new walk as a first meeting again', () => {
+    const forester = new Forester(); meet(forester); forester.reset();
+    expect(meet(forester).firstMeeting).toBe(true);
+  });
+  it('keeps the statement after the introduction and carries both offences', () => {
+    const report = meet(new Forester(), 2500, 3);
+    const statements = report.dialogue.filter(line => line.kind === 'statement');
+    expect(statements).toHaveLength(2); expect(report.dialogue.at(-1)?.kind).toBe('statement');
+    expect(statements[0].text).toMatch(/warning/i);
   });
 });
 
 describe('forester inspections', () => {
-  it('uses human-scale proportions and connected hip, knee, shoulder and elbow joints', () => {
-    const figure = createForesterMesh(), size = new THREE.Box3().setFromObject(figure).getSize(new THREE.Vector3());
-    expect(size.y).toBeGreaterThan(1.7); expect(size.y).toBeLessThan(1.95);
-    expect(size.x).toBeLessThan(0.7);
-    expect(figure.getObjectByName('head')).toBeDefined();
-    const legs = figure.children.filter(child => child.name === 'leg');
-    const arms = figure.children.filter(child => child.name === 'arm');
-    expect(legs).toHaveLength(2); expect(arms).toHaveLength(2);
-    for (const leg of legs) expect(leg.getObjectByName('knee')).toBeDefined();
-    for (const arm of arms) expect(arm.getObjectByName('elbow')).toBeDefined();
-  });
   it('warns separately first, fines subsequent weight and new disturbance offences', () => {
     const forester = new Forester();
     forester.mode = 'questioning';
@@ -123,7 +161,7 @@ describe('forester inspections', () => {
     expect(forester.mode).toBe('patrolling');
     forester.update(0, { x: 30, z: 0, moving: true, quiet: false }, true);
     expect(forester.mode).toBe('approaching');
-    forester.position = { x: 29, z: 0 };
+    forester.position = { x: 30, z: -1.9 };
     forester.update(0, { x: 30, z: 0, moving: false, quiet: true }, true);
     expect(forester.mode).toBe('questioning');
     forester.reset(); expect(forester.mode).toBe('absent'); expect(forester.totalFines).toBe(0);

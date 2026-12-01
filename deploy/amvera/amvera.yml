@@ -1,0 +1,9 @@
+meta:
+  environment: docker
+  toolchain:
+    name: docker
+    version: "1"
+build:
+  dockerfile: Dockerfile
+run:
+  containerPort: 80

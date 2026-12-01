@@ -4,12 +4,17 @@ import { ForestWorld } from './world';
 import { PlayerController } from './player';
 import { InspectionController } from './inspection';
 import { ForestAudio } from './sound';
-import { element, mountUI, setSoundIcon, setPauseIcon, showFeedback, updateBasket, updateHistory, updateForestMap, updateMinimap, updateAnimalDiscoveries, showAnimalName, hideAnimalName } from './ui';
+import { speakDialogue, stopSpeaking, voiceLevel, warmUpVoices } from './forester-voice';
+import voiceLines from './forester-lines.json';
+import type { DialogueLine } from './forester';
+import { t, language, bearings, unit, pointsWord } from './i18n';
+import { element, mountUI, wireLanguageChoice, setSoundIcon, setPauseIcon, showFeedback, updateBasket, updateHistory, updateForestMap, updateMinimap, updateAnimalDiscoveries, showAnimalName, hideAnimalName } from './ui';
 import { AttemptHistory } from './history';
-import { species, scientificNames } from './mushrooms';
+import { scientificNames, mushroomName } from './mushrooms';
 import './style.css';
 
 mountUI();
+wireLanguageChoice();
 const canvas = element<HTMLCanvasElement>('forest');
 const touchDevice = matchMedia('(pointer: coarse)').matches;
 const audio = new ForestAudio();
@@ -43,7 +48,7 @@ function captureFailed(): void {
 	capturePending = false;
 	if (!active || !captureDesired) return;
 	pause();
-	element('capture-error').textContent = 'Mouse capture was blocked. Click Resume to try again.';
+	element('capture-error').textContent = t('Mouse capture was blocked. Click Resume to try again.');
 	element('capture-error').hidden = false;
 }
 
@@ -62,6 +67,7 @@ function resume(): void {
 	if (!started) { attempts.begin(); audio.enabled = true; setSoundIcon(true); }
 	active = true;
 	started = true;
+	element('language').hidden = true;
 	basketOpen = false;
 	element('menu').hidden = true;
 	element('basket-panel').hidden = true;
@@ -86,8 +92,8 @@ function pause(showBasket = false): void {
 	releaseMouse();
 	element('menu').hidden = showBasket;
 	element('basket-panel').hidden = !showBasket;
-	element('menu-title').textContent = 'A quiet moment';
-	element('start').innerHTML = '<span>Resume walk</span><span aria-hidden="true">&rarr;</span>';
+	element('menu-title').textContent = t('A quiet moment');
+	element('start').innerHTML = `<span>${t('Resume walk')}</span><span aria-hidden="true">&rarr;</span>`;
 	element('settings').hidden = false;
 	updateBasket(inspection);
 	updateUI();
@@ -113,7 +119,7 @@ function finishWalk(message: string): void {
 	element('menu').hidden = true;
 	element('basket-panel').hidden = true;
 	element('game-over').hidden = false;
-	element('final-score').textContent = `Mushroom score: ${inspection.collection.score} points. Animal discoveries: ${world.discoveries.score} points (${world.discoveries.individuals.size} found).`;
+	element('final-score').textContent = language === 'ru' ? `Очки за грибы: ${inspection.collection.score}. Встречи с животными: ${world.discoveries.score} ${pointsWord(world.discoveries.score)} (найдено: ${world.discoveries.individuals.size}).` : `Mushroom score: ${inspection.collection.score} points. Animal discoveries: ${world.discoveries.score} points (${world.discoveries.individuals.size} found).`;
 	element('game-over-reason').textContent = message;
 	element('restart-game').focus();
 }
@@ -151,15 +157,15 @@ function updateUI(): void {
 	if (mode !== lastMode) {
 		lastMode = mode;
 		const specimen = inspection.collection.held;
-		element('specimen-name').textContent = specimen ? species[specimen.kind].name : '';
+		element('specimen-name').textContent = specimen ? mushroomName(specimen.kind) : '';
 		element('specimen-scientific').textContent = specimen ? scientificNames[specimen.kind] : '';
 		if (mode === 'examining') element('keep').focus({ preventScroll: true });
 	}
 	element<HTMLInputElement>('zoom').value = String(Math.round(inspection.zoom * 100));
 	const direction = player.heading();
-	element('bearing').textContent = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(direction / 45) % 8];
+	element('bearing').textContent = bearings()[Math.round(direction / 45) % 8];
 	const position = player.camera.position;
-	element('location-name').textContent = Math.hypot(position.x - 14, position.z + 12) < 12 ? 'Sunlit clearing' : 'Fernwood trail';
+	element('location-name').textContent = Math.hypot(position.x - 14, position.z + 12) < 12 ? t('Sunlit clearing') : t('Fernwood trail');
 }
 
 function resize(): void {
@@ -199,6 +205,7 @@ element('sound-button').addEventListener('click', toggleSound);
 function restartWalk(): void {
 	audio.enabled = true; setSoundIcon(true);
 	if (started) { attempts.finish('restarted', inspection.collection.score); attempts.begin(); }
+	stopSpeaking(); world.foresterSpeaking = false;
 	foresterOpen = false;
 	element('forester-dialog').hidden = true;
 	element('fine-hud').hidden = true;
@@ -254,7 +261,7 @@ function openAnimalOverview(): void {
 	basketOpen = false; element('basket-panel').hidden = true;
 	animalOverviewOpen = true; needsRender = true;
 	element('menu').hidden = true; element('animal-overview').hidden = false;
-	element('animal-overview-resume').textContent = started ? 'Resume walk' : 'Begin walk';
+	element('animal-overview-resume').textContent = t(started ? 'Resume walk' : 'Begin walk');
 	element('animal-scores').setAttribute('aria-expanded', 'true'); element('close-animal-overview').focus();
 }
 function closeAnimalOverview(resumeAfter = false): void {
@@ -270,9 +277,25 @@ element('jump-button').addEventListener('click', () => { if (active && !inspecti
 element('run-toggle').addEventListener('click', () => { if (!active) return; player.keys.has('ShiftLeft') ? player.keys.delete('ShiftLeft') : player.keys.add('ShiftLeft'); player.keys.delete('KeyC'); });
 element('quiet-toggle').addEventListener('click', () => { if (!active) return; player.keys.has('KeyC') ? player.keys.delete('KeyC') : player.keys.add('KeyC'); player.keys.delete('ShiftLeft'); });
 addEventListener('beforeunload', () => { if (ready && started) attempts.finish('left', inspection.collection.score); });
-element('forester-continue').addEventListener('click', () => {
+function beginConversation(lines: readonly DialogueLine[]): void {
+	const container = element('forester-lines');
+	container.replaceChildren(...lines.map(line => {
+		const paragraph = document.createElement('p'); paragraph.dataset.kind = line.kind; paragraph.textContent = line.text; paragraph.hidden = true; return paragraph;
+	}));
+	const reveal = (count: number) => container.querySelectorAll<HTMLElement>('p').forEach((paragraph, index) => { paragraph.hidden = index >= count; paragraph.classList.toggle('current', index === count - 1); });
+	const spoken = audio.enabled && speakDialogue(lines, {
+		onLine: index => reveal(index + 1),
+		onSpeaking: speaking => { world.foresterSpeaking = speaking; },
+		onDone: () => { world.foresterSpeaking = false; },
+	});
+	if (!spoken) reveal(lines.length); else reveal(1);
+	element('forester-dialog').hidden = false; element('forester-continue').focus();
+}
+function endConversation(): void {
+	stopSpeaking(); world.foresterSpeaking = false; world.foresterMouth = undefined;
 	world.forester.release(); foresterOpen = false; element('forester-dialog').hidden = true; resume();
-});
+}
+element('forester-continue').addEventListener('click', endConversation);
 element<HTMLSelectElement>('quality').value = qualityLow ? 'low' : 'high';
 element('quality').addEventListener('change', event => {
 	qualityLow = (event.target as HTMLSelectElement).value === 'low';
@@ -361,6 +384,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-move]')
 	for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(name, () => player?.keys.delete(direction));
 }
 
+warmUpVoices(Object.keys(voiceLines));
 async function boot(): Promise<void> {
 	try {
 		renderer = new THREE.WebGLRenderer({ canvas, antialias: !touchDevice, powerPreference: 'high-performance' });
@@ -380,6 +404,7 @@ async function boot(): Promise<void> {
 		await RAPIER.init();
 		world = new ForestWorld();
 		world.onAnimalCall = (kind, distance, repeats) => audio.animalCry(kind, distance, repeats);
+		world.onFishSplash = (x, y, z, strength) => audio.splash(Math.hypot(x - player.camera.position.x, y - player.camera.position.y, z - player.camera.position.z), strength);
 		const [assets] = await Promise.all([
 			world.initialize(fraction => { element('loading-progress').style.width = `${Math.round(fraction * 100)}%`; }),
 			audio.preloadAnimalCalls(),
@@ -390,7 +415,7 @@ async function boot(): Promise<void> {
 			showFeedback(finding);
 			updateBasket(inspection);
 			if (finding.gameOver) {
-				finishWalk('Your score fell below zero.');
+				finishWalk(t('Your score fell below zero.'));
 			}
 		});
 		world.setQuality(qualityLow);
@@ -405,6 +430,7 @@ async function boot(): Promise<void> {
 		let footstep = 0;
 		renderer.setAnimationLoop(() => {
 			const delta = Math.min(clock.getDelta(), 0.1);
+			if (foresterOpen) { world.foresterMouth = voiceLevel(); world.animateForesterBody(delta); needsRender = true; }
 			if (!active && !needsRender) return;
 			needsRender = false;
 			if (active) {
@@ -419,20 +445,19 @@ async function boot(): Promise<void> {
 				inspection.update(delta, player.moving);
 				inspection.updateTarget();
 				world.update(delta, player.camera.position);
-				world.updateForester(delta, player.camera.position, player.moving, player.quiet);
+				world.updateForester(delta, player.camera.position, player.moving, player.quiet, player.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize());
 				if (world.encounter && inspection.collection.endWalk(world.encounter)) {
-					finishWalk(`You approached a ${world.encounter === 'bear' ? 'brown bear' : 'wolf'} too closely. Its warning ended this walk.`);
+					finishWalk(world.encounter === 'adder' ? (language === 'ru' ? 'Вы остались слишком близко к гадюке, и она укусила вас. Яд закончил эту прогулку.' : 'You stayed too close to an adder and it bit you. Its venom ended this walk.') : language === 'ru' ? `Вы слишком близко подошли к ${world.encounter === 'bear' ? 'бурому медведю' : 'волку'}. Его предупреждение закончило эту прогулку.` : `You approached a ${world.encounter === 'bear' ? 'brown bear' : 'wolf'} too closely. Its warning ended this walk.`);
 				}
 				if (!inspection.collection.gameOver && world.forester.mode === 'questioning' && !foresterOpen) {
 					const report = world.forester.inspect(inspection.collection.totalWeightGrams, world.disturbances);
 					if (report) {
 						foresterOpen = true; active = false; needsRender = true; player.clearInput(); audio.pause(); releaseMouse();
-						element('forester-result').textContent = report.messages.join('\n');
-						element('forester-fines').textContent = `Basket: ${inspection.collection.totalWeightGrams} g. Total fines: EUR ${report.totalFines.toLocaleString('en-GB')}.`;
+						element('forester-fines').textContent = language === 'ru' ? `Корзина: ${inspection.collection.totalWeightGrams} г. Всего штрафов: ${report.totalFines.toLocaleString('ru-RU')} EUR.` : `Basket: ${inspection.collection.totalWeightGrams} g. Total fines: EUR ${report.totalFines.toLocaleString('en-GB')}.`;
 						element('fine-total').textContent = `EUR ${report.totalFines.toLocaleString('en-GB')}`;
 						element('fine-hud').hidden = report.totalFines === 0;
+						beginConversation(report.dialogue);
 						element('forester-dialog').hidden = false; element('forester-continue').focus();
-						if (audio.enabled && 'speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(report.messages.join(' ')));
 					}
 				}
 				if (player.moving && !player.quiet) {
@@ -449,13 +474,13 @@ async function boot(): Promise<void> {
 		canvas.addEventListener('webglcontextlost', event => {
 			event.preventDefault();
 			pause();
-			element('loading-status').textContent = 'Graphics connection lost. Reload to return to the woodland.';
+			element('loading-status').textContent = t('Graphics connection lost. Reload to return to the woodland.');
 			element('loading').hidden = false;
 			element<HTMLButtonElement>('start').disabled = true;
 		});
 	} catch (error) {
 		console.error(error);
-		element('loading-status').textContent = 'The woodland could not load. Check WebGL support and reload to try again.';
+		element('loading-status').textContent = t('The woodland could not load. Check WebGL support and reload to try again.');
 		element('loading-progress').style.width = '0';
 	}
 }

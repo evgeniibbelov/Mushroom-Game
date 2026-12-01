@@ -16,7 +16,7 @@ for (const mesh of document.getRoot().listMeshes()) for (const primitive of mesh
   simplifyPrimitive(primitive, { simplifier: MeshoptSimplifier, ratio: trunk ? 0.015 : 0.006, error: trunk ? 0.002 : 0.06, lockBorder: !!trunk });
 }
 await document.transform(dedup(), prune());
-await io.write('public/assets/tree_small_02/tree.glb', document);
+await io.write('tests/fixtures/tree_small_02/tree.glb', document);
 console.log(`Tree: ${before.toLocaleString()} -> ${triangles().toLocaleString()} triangles`);
 
 for (const asset of process.argv.includes('--tree-only') ? [] : ['garden_gloves_01', 'wicker_basket_01', 'street_rat', 'fern_02']) {

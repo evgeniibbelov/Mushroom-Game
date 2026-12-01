@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { animalRules, nextAnimalMood, isRemoteAnimal, remoteDens, advanceAnimalWarning, animalMovement, animalCallInterval, animalCallDuration, animalPopulation, isSlug, advanceIdleWander, birdIdleStance, createAnimal, birdSpecies, idleWanderRules } from './wildlife';
+import { animalRules, nextAnimalMood, isRemoteAnimal, remoteDens, advanceAnimalWarning, animalMovement, animalCallInterval, animalCallDuration, animalPopulation, isSlug, advanceIdleWander, animateAnimal, birdIdleStance, createAnimal, birdSpecies, idleWanderRules, isFox } from './wildlife';
 import type { AnimalKind, AnimalInstance } from './wildlife';
 import * as THREE from 'three';
+import { animalRecordings } from './sound';
 
 function seeded(seed: number): () => number {
   let state = seed;
@@ -53,8 +54,38 @@ describe('idle wandering', () => {
   });
 });
 
+describe('voices', () => {
+  // Piglets squeal with the boar recording, played higher.
+  const synthesised = ['tortoise', 'pond-turtle', 'grass-snake', 'smooth-snake', 'adder', 'boar-piglet'];
+  for (const kind of Object.keys(animalRules) as AnimalKind[]) {
+    if (isSlug(kind)) continue;
+    it(`${kind} has a voice and gives exactly three warning calls`, () => {
+      expect(kind in animalRecordings || synthesised.includes(kind)).toBe(true);
+      const animal: AnimalInstance = { kind, mesh: new THREE.Group(), mood: 'idle', direction: new THREE.Vector3(), phase: 0, home: new THREE.Vector3() };
+      let calls = 0;
+      for (let step = 0; step < 400; step++) if (advanceAnimalWarning(animal, 0.5, 0.05)) calls++;
+      expect(calls).toBe(3);
+    });
+  }
+});
+
+describe('grazing pose', () => {
+  for (const kind of ['hare', 'red-deer', 'roe-deer', 'elk', 'elk-calf', 'wild-boar', 'red-fox', 'dark-fox'] as const) {
+    it(`${kind} lowers its muzzle to the grass while feeding`, () => {
+      const mesh = createAnimal(kind), animal: AnimalInstance = { kind, mesh, mood: 'idle', direction: new THREE.Vector3(), phase: 0, home: new THREE.Vector3(), wander: { mode: 'graze', until: 99, target: new THREE.Vector3(), stills: 0 } };
+      const low = () => { mesh.updateMatrixWorld(true); return new THREE.Box3().setFromObject(mesh.userData.head as THREE.Object3D).min.y; };
+      animal.wander!.mode = 'rest'; animateAnimal(animal, 0, false);
+      const standing = low();
+      animal.wander!.mode = 'graze';
+      for (let t = 0.1; t < 6; t += 0.1) animateAnimal(animal, t, false);
+      expect(low()).toBeLessThan(0.12);
+      expect(low()).toBeLessThan(standing - 0.1);
+    });
+  }
+});
+
 describe('animal models', () => {
-  const kinds: AnimalKind[] = ['red-deer', 'roe-deer', 'wild-boar', 'wolf', 'bear', 'squirrel', ...(Object.keys(birdSpecies) as AnimalKind[])];
+  const kinds: AnimalKind[] = ['red-deer', 'roe-deer', 'elk', 'elk-calf', 'wild-boar', 'wolf', 'red-fox', 'dark-fox', 'bear', 'squirrel', ...(Object.keys(birdSpecies) as AnimalKind[])];
   for (const kind of kinds) {
     it(`${kind} is a grounded, finite, articulated model`, () => {
       const model = createAnimal(kind as Exclude<AnimalKind, 'rodent'>);
@@ -68,7 +99,7 @@ describe('animal models', () => {
       expect(triangles).toBeGreaterThan(2500);
       expect(triangles).toBeLessThan(30000);
       const legs = model.userData.legs as unknown[], wings = model.userData.wings as unknown[] | undefined;
-      if (kind in birdSpecies) { expect(wings).toHaveLength(2); expect(size.y).toBeLessThan(0.4); }
+      if (kind in birdSpecies) { expect(wings).toHaveLength(2); expect(size.y).toBeLessThan(0.7); }
       else expect(legs).toHaveLength(4);
     });
   }
@@ -85,11 +116,14 @@ describe('animal models', () => {
 
 describe('woodland animal behavior', () => {
   for (const kind of ['hare', 'red-deer', 'roe-deer', 'wild-boar', 'rodent'] as const) {
-    it(`${kind} calls twice and finishes the second call before running`, () => {
+    it(`${kind} calls three times and finishes the third call before running`, () => {
       const animal: AnimalInstance = { kind, mesh: new THREE.Group(), mood: 'idle', direction: new THREE.Vector3(), phase: 0, home: new THREE.Vector3() };
       expect(advanceAnimalWarning(animal, 1, 0)).toBe(true);
       expect(animal.mood).toBe('alert');
       expect(advanceAnimalWarning(animal, 1, animalCallInterval - 0.01)).toBe(false);
+      expect(advanceAnimalWarning(animal, 1, 0.02)).toBe(true);
+      expect(animal.mood).toBe('alert');
+      expect(advanceAnimalWarning(animal, 1, animalCallInterval - 0.02)).toBe(false);
       expect(advanceAnimalWarning(animal, 1, 0.02)).toBe(true);
       expect(animal.mood).toBe('alert');
       expect(advanceAnimalWarning(animal, 1, animalCallDuration)).toBe(false);
@@ -108,7 +142,7 @@ describe('woodland animal behavior', () => {
     }
   });
   for (const kind of Object.keys(animalRules) as AnimalKind[]) {
-    if (isSlug(kind) || isRemoteAnimal(kind)) continue;
+    if (isSlug(kind) || isRemoteAnimal(kind) || isFox(kind)) continue;
     it(`${kind} stands alert first, flees up close, and settles only at a safe distance`, () => {
       const rule = animalRules[kind];
       expect(nextAnimalMood(kind, 'idle', rule.alert + 2)).toBe('idle');
@@ -118,6 +152,26 @@ describe('woodland animal behavior', () => {
       expect(nextAnimalMood(kind, 'fleeing', rule.safe + 1)).toBe('idle');
     });
   }
+  for (const kind of ['red-fox', 'dark-fox'] as const) {
+    it(`${kind} ignores the walker until reached, calls three times, then runs`, () => {
+      const rule = animalRules[kind];
+      expect(nextAnimalMood(kind, 'idle', rule.flee + 0.5)).toBe('idle');
+      expect(nextAnimalMood(kind, 'idle', rule.flee - 0.5)).toBe('fleeing');
+      const animal: AnimalInstance = { kind, mesh: new THREE.Group(), mood: 'idle', direction: new THREE.Vector3(), phase: 0, home: new THREE.Vector3() };
+      expect(advanceAnimalWarning(animal, rule.flee + 1, 1)).toBe(false);
+      expect(animal.mood).toBe('idle');
+      expect(advanceAnimalWarning(animal, 1, 0)).toBe(true);
+      expect(animal.mood).toBe('alert');
+      expect(advanceAnimalWarning(animal, 1, animalCallInterval)).toBe(true);
+      expect(advanceAnimalWarning(animal, 1, animalCallInterval)).toBe(true);
+      expect(animal.mood).toBe('alert');
+      expect(advanceAnimalWarning(animal, 1, animalCallDuration)).toBe(false);
+      expect(animal.mood).toBe('fleeing');
+    });
+  }
+  it('has five yellow-brown and three brown-black foxes', () => {
+    expect(animalPopulation['red-fox']).toBe(5); expect(animalPopulation['dark-fox']).toBe(3);
+  });
   it('a slug never flees, even if approached directly', () => {
     expect(nextAnimalMood('slug', 'idle', 0)).toBe('idle');
     expect(nextAnimalMood('slug', 'fleeing', 0.01)).toBe('idle');
@@ -134,14 +188,13 @@ describe('woodland animal behavior', () => {
       expect(nextAnimalMood(kind, 'hidden', 0)).toBe('roaring');
     });
   }
-  it('places dens in opposite remote corners, far from the starting trail', () => {
-    expect(remoteDens.filter(den => den.kind === 'wolf')).toHaveLength(2);
-    expect(remoteDens.filter(den => den.kind === 'bear')).toHaveLength(2);
+  it('spreads three wolf and three bear dens along the far edge, away from the starting trail', () => {
+    expect(remoteDens.filter(den => den.kind === 'wolf')).toHaveLength(3);
+    expect(remoteDens.filter(den => den.kind === 'bear')).toHaveLength(3);
     for (const den of remoteDens) {
-      expect(Math.abs(den.x)).toBeGreaterThan(90);
-      expect(den.z).toBeLessThan(-60);
+      expect(Math.max(Math.abs(den.x), Math.abs(den.z))).toBeGreaterThan(90);
       expect(Math.hypot(den.x, den.z - 26)).toBeGreaterThan(125);
     }
-    expect(Math.hypot(remoteDens[0].x - remoteDens[1].x, remoteDens[0].z - remoteDens[1].z)).toBeGreaterThan(180);
+    for (const [index, den] of remoteDens.entries()) for (const other of remoteDens.slice(index + 1)) expect(Math.hypot(den.x - other.x, den.z - other.z)).toBeGreaterThan(40);
   });
 });

@@ -2,47 +2,80 @@ import * as THREE from 'three';
 import type { BarkRoute, TreeClimbSurface } from './tree-climbing';
 import type { Bush } from './bushes';
 import { createRig, buildDeer } from './animal-models';
-import { buildWolf, buildBear, buildBoar, buildSquirrel } from './animal-mammals';
+import type { Acorn } from './acorns';
+import { animateSquirrel } from './squirrel-pose';
+import type { SquirrelActivity } from './squirrel-pose';
+import { buildWolf, buildBear, buildBoar, buildSquirrel, buildFox, buildHare } from './animal-mammals';
 import { buildBird } from './animal-birds';
+import { buildElk } from './animal-elk';
+import type { BrowseState } from './browsing';
+import type { ElkVariant } from './animal-elk';
+import { createTortoise, createTurtle } from './turtle';
+import { createSnake } from './snake';
+import type { SnakeKind } from './snake';
+import { isSnake } from './snake';
+import { language } from './i18n';
 
 export type RemoteAnimalKind = 'wolf' | 'bear';
 export const birdSpecies = {
-  blackbird: { english: 'Common blackbird', russian: 'Чёрный дрозд', body: '#252724', breast: '#292b27', wing: '#33352f', beak: '#d49a33', size: 0.9 },
-  robin: { english: 'European robin', russian: 'Зарянка', body: '#88775c', breast: '#c76f37', wing: '#76654e', beak: '#38382b', size: 0.65 },
-  'great-tit': { english: 'Great tit', russian: 'Большая синица', body: '#788050', breast: '#dfcf62', wing: '#596763', beak: '#393d32', size: 0.62 },
-  jay: { english: 'Eurasian jay', russian: 'Сойка', body: '#b79383', breast: '#ccb3a1', wing: '#75645d', beak: '#41433c', size: 1.25 },
-  woodpecker: { english: 'Great spotted woodpecker', russian: 'Большой пёстрый дятел', body: '#30342f', breast: '#e0decb', wing: '#252b29', beak: '#63695e', size: 1.05 },
+  blackbird: { english: 'Common blackbird', russian: 'Чёрный дрозд', body: '#252724', breast: '#292b27', wing: '#33352f', beak: '#d49a33', size: 1.6 },
+  robin: { english: 'European robin', russian: 'Зарянка', body: '#88775c', breast: '#c76f37', wing: '#76654e', beak: '#38382b', size: 1.25 },
+  'great-tit': { english: 'Great tit', russian: 'Большая синица', body: '#788050', breast: '#dfcf62', wing: '#596763', beak: '#393d32', size: 1.2 },
+  jay: { english: 'Eurasian jay', russian: 'Сойка', body: '#b79383', breast: '#ccb3a1', wing: '#75645d', beak: '#41433c', size: 2.0 },
+  woodpecker: { english: 'Great spotted woodpecker', russian: 'Большой пёстрый дятел', body: '#30342f', breast: '#e0decb', wing: '#252b29', beak: '#63695e', size: 1.8 },
 };
+export type FoxKind = 'red-fox' | 'dark-fox';
+export type ElkKind = 'elk' | 'elk-calf';
 export type BirdKind = keyof typeof birdSpecies;
-export type AnimalKind = 'slug' | 'orange-slug' | 'hare' | 'red-deer' | 'roe-deer' | 'wild-boar' | 'rodent' | 'squirrel' | RemoteAnimalKind | BirdKind;
-export const animalPopulation = { slug: 25, 'orange-slug': 25, hare: 8, squirrel: 10 };
+export type AnimalKind = 'slug' | 'orange-slug' | 'hare' | 'red-deer' | 'roe-deer' | 'wild-boar' | 'boar-piglet' | 'rodent' | 'squirrel' | 'tortoise' | 'pond-turtle' | SnakeKind | FoxKind | ElkKind | RemoteAnimalKind | BirdKind;
+export const animalPopulation = { slug: 25, 'orange-slug': 25, hare: 8, squirrel: 10, tortoise: 3, 'red-fox': 5, 'dark-fox': 3, elk: 3, 'elk-calf': 2 };
 export function isSlug(kind: AnimalKind): kind is 'slug' | 'orange-slug' { return kind === 'slug' || kind === 'orange-slug'; }
+export function isElk(kind: AnimalKind): kind is ElkKind { return kind === 'elk' || kind === 'elk-calf'; }
+/** Large herbivores that wander, graze and nibble the caps of boletes and fly agarics. */
+export function isBrowser(kind: AnimalKind): boolean { return kind === 'red-deer' || kind === 'roe-deer' || isElk(kind); }
+export function isFox(kind: AnimalKind): kind is FoxKind { return kind === 'red-fox' || kind === 'dark-fox'; }
 export function isBird(kind: AnimalKind): kind is BirdKind { return Object.hasOwn(birdSpecies, kind); }
 export type AnimalMood = 'idle' | 'alert' | 'fleeing' | 'hidden' | 'roaring';
+/** Display name in the chosen language. */
+export const animalName = (kind: AnimalKind): string => language === 'ru' ? animalNames[kind].russian : animalNames[kind].english;
 export const animalNames: Record<AnimalKind, { english: string; russian: string }> = {
   ...birdSpecies,
   squirrel: { english: 'Red squirrel', russian: 'Обыкновенная белка' },
+  tortoise: { english: 'Hermann\'s tortoise', russian: 'Балканская черепаха' },
+  'pond-turtle': { english: 'European pond turtle', russian: 'Европейская болотная черепаха' },
+  'grass-snake': { english: 'Grass snake', russian: 'Обыкновенный уж' },
+  'smooth-snake': { english: 'Smooth snake', russian: 'Медянка' },
+  adder: { english: 'Common adder (venomous)', russian: 'Обыкновенная гадюка (ядовитая)' },
+  elk: { english: 'Elk (moose)', russian: 'Лось' },
+  'elk-calf': { english: 'Elk calf', russian: 'Лосёнок' },
+  'red-fox': { english: 'Red fox', russian: 'Рыжая лисица' },
+  'dark-fox': { english: 'Dark brown fox', russian: 'Тёмная лисица' },
   slug: { english: 'Black-brown slug', russian: 'Чёрно-коричневый слизень' },
   'orange-slug': { english: 'Bright orange slug', russian: 'Ярко-оранжевый слизень' },
   hare: { english: 'European hare', russian: 'Заяц-русак' },
   'red-deer': { english: 'Red deer', russian: 'Благородный олень' },
   'roe-deer': { english: 'European roe deer', russian: 'Европейская косуля' },
   'wild-boar': { english: 'Wild boar', russian: 'Дикий кабан' },
+  'boar-piglet': { english: 'Wild boar piglet', russian: 'Поросёнок кабана' },
   rodent: { english: 'Brown rat', russian: 'Серая крыса' },
   wolf: { english: 'Grey wolf', russian: 'Серый волк' },
   bear: { english: 'Brown bear', russian: 'Бурый медведь' },
 };
+/** Three wolf and three bear dens spaced evenly along the far (north) edge of the forest, alternating, all well away from the starting trail. */
 export const remoteDens: { kind: RemoteAnimalKind; x: number; z: number }[] = [
-  { kind: 'wolf', x: -97, z: -94 },
-  { kind: 'bear', x: 97, z: -92 },
-  { kind: 'wolf', x: -97, z: -66 },
-  { kind: 'bear', x: 97, z: -64 },
+  { kind: 'wolf', x: -97, z: -55 },
+  { kind: 'bear', x: -85, z: -97 },
+  { kind: 'wolf', x: -28, z: -97 },
+  { kind: 'bear', x: 28, z: -97 },
+  { kind: 'wolf', x: 85, z: -97 },
+  { kind: 'bear', x: 97, z: -55 },
 ];
 export function isRemoteAnimal(kind: AnimalKind): kind is RemoteAnimalKind {
   return kind === 'wolf' || kind === 'bear';
 }
 export function remoteAnimalLocation(index: number, random: () => number): { x: number; z: number } {
-  return { x: Math.sign(remoteDens[index].x) * (89 + random() * 14), z: index < 2 ? -86 - random() * 16 : -60 - random() * 16 };
+  const den = remoteDens[index], clamp = (value: number) => Math.max(-102, Math.min(102, value));
+  return { x: clamp(den.x + (random() - 0.5) * 8), z: clamp(den.z + (random() - 0.5) * 8) };
 }
 export const animalRules: Record<AnimalKind, { name: string; alert: number; flee: number; safe: number; speed: number }> = {
   slug: { name: 'Nacktschnecke', alert: 0, flee: 0, safe: 0, speed: 0.018 },
@@ -51,9 +84,19 @@ export const animalRules: Record<AnimalKind, { name: string; alert: number; flee
   'red-deer': { name: 'Rothirsch', alert: 27, flee: 12, safe: 42, speed: 6.5 },
   'roe-deer': { name: 'Reh', alert: 22, flee: 9, safe: 33, speed: 6 },
   'wild-boar': { name: 'Wildschwein', alert: 20, flee: 8, safe: 31, speed: 4.8 },
+  'boar-piglet': { name: 'Frischling', alert: 20, flee: 8, safe: 31, speed: 4.4 },
   rodent: { name: 'Waldnager', alert: 7, flee: 2.8, safe: 13, speed: 2.4 },
+  elk: { name: 'Elch', alert: 30, flee: 13, safe: 46, speed: 6.4 },
+  'elk-calf': { name: 'Elchkalb', alert: 25, flee: 11, safe: 38, speed: 6.8 },
+  'red-fox': { name: 'Rotfuchs', alert: 0, flee: 6.5, safe: 26, speed: 7.4 },
+  'dark-fox': { name: 'Dunkler Fuchs', alert: 0, flee: 6.5, safe: 26, speed: 7.4 },
   wolf: { name: 'Wolf', alert: 20, flee: 8, safe: 0, speed: 0 },
   bear: { name: 'Brown bear', alert: 22, flee: 9, safe: 0, speed: 0 },
+  tortoise: { name: 'Landschildkröte', alert: 12, flee: 5, safe: 14, speed: 0.5 },
+  'pond-turtle': { name: 'Sumpfschildkröte', alert: 12, flee: 5, safe: 14, speed: 0.3 },
+  'grass-snake': { name: 'Ringelnatter', alert: 5, flee: 3, safe: 14, speed: 0.5 },
+  'smooth-snake': { name: 'Schlingnatter', alert: 5, flee: 3, safe: 14, speed: 0.9 },
+  adder: { name: 'Kreuzotter', alert: 5, flee: 3, safe: 14, speed: 0.7 },
   squirrel: { name: 'Red squirrel', alert: 14, flee: 7, safe: 23, speed: 3.2 },
   blackbird: { name: 'Common blackbird', alert: 13, flee: 7, safe: 24, speed: 7 },
   robin: { name: 'European robin', alert: 10, flee: 5, safe: 20, speed: 6 },
@@ -64,6 +107,8 @@ export const animalRules: Record<AnimalKind, { name: string; alert: number; flee
 
 export interface AnimalInstance {
   kind: AnimalKind;
+  /** Piglets follow this boar. */
+  mother?: AnimalInstance;
   mesh: THREE.Group;
   mood: AnimalMood;
   direction: THREE.Vector3;
@@ -75,11 +120,24 @@ export interface AnimalInstance {
   flight?: { curve: THREE.CatmullRomCurve3; progress: number; duration: number };
   treeTarget?: THREE.Vector3;
   wander?: IdleWander;
+  browse?: BrowseState;
+  /** Wolf/bear searching state: seconds left in a sniffing pause. */
+  prowl?: { pause: number };
   climbing?: boolean;
   warning?: { elapsed: number; calls: number; complete?: boolean };
-  squirrel?: { state: 'ground' | 'running' | 'climbing' | 'branch' | 'perched'; trunk: THREE.Vector3; perch: THREE.Vector3; calls: number; nextCallAt: number; climb?: { surface: TreeClimbSurface; route: BarkRoute; matrix: THREE.Matrix4; inverse: THREE.Matrix4; segment: number; progress: number } };
+  tortoise?: { target: THREE.Vector3; until: number; hidden: boolean; refuge?: Bush; leaveAt?: number };
+  squirrel?: { state: 'ground' | 'running' | 'climbing' | 'branch' | 'perched'; descending?: boolean; perchedAt?: number; forage?: SquirrelForage; trunk: THREE.Vector3; perch: THREE.Vector3; calls: number; nextCallAt: number; climb?: { surface: TreeClimbSurface; route: BarkRoute; matrix: THREE.Matrix4; inverse: THREE.Matrix4; segment: number; progress: number } };
 }
 
+/** What a ground squirrel is doing with acorns; `activity` drives its pose, `holding` shows the acorn in its mouth. */
+export interface SquirrelForage {
+  task: 'idle' | 'seek' | 'grab' | 'dig-up' | 'eat' | 'carry' | 'bury';
+  until: number; startedAt: number; nextSearchAt: number; target: THREE.Vector3;
+  acorn?: Acorn; holding: boolean; activity?: SquirrelActivity; progress: number;
+}
+
+/** Every animal that reacts to the walker calls this many times before it leaves. */
+export const animalWarningCalls = 3;
 export const animalCallDuration = 2;
 export class AnimalDiscoveries {
   readonly individuals = new Set<AnimalInstance>();
@@ -99,11 +157,15 @@ export class AnimalDiscoveries {
 }
 export const animalCallInterval = 2.35;
 export const birdSongInterval = 5;
+/** Uneven pause before a bird sings again: mostly long, skewed short-to-long, sometimes a quick answering phrase. */
+export function birdSongDelay(random: () => number = Math.random): number {
+  return random() < 0.2 ? 1.5 + random() * 2 : 4 + 22 * random() ** 1.6;
+}
 
 export function advanceAnimalWarning(animal: AnimalInstance, distance: number, delta: number): boolean {
   const next = nextAnimalMood(animal.kind, animal.mood, distance);
   const remote = isRemoteAnimal(animal.kind);
-  const totalCalls = remote ? 3 : 2;
+  const totalCalls = animalWarningCalls;
   if (animal.warning) {
     if (animal.warning.complete) return false;
     animal.warning.elapsed += delta;
@@ -150,25 +212,34 @@ function furTexture(color: string, seed: number): THREE.CanvasTexture {
   return map;
 }
 
-function createDetailedAnimal(kind: Exclude<AnimalKind, 'rodent' | 'hare' | 'slug' | 'orange-slug'>, animal: THREE.Group): THREE.Group {
+function createDetailedAnimal(kind: Exclude<AnimalKind, 'rodent' | 'slug' | 'orange-slug'>, animal: THREE.Group, variant: ElkVariant = {}): THREE.Group {
   const head = new THREE.Group(); animal.add(head);
   const rig = createRig(animal, head);
   if (isBird(kind)) buildBird(rig, kind, birdSpecies[kind]);
   else if (kind === 'red-deer' || kind === 'roe-deer') buildDeer(rig, kind === 'roe-deer');
+  else if (isElk(kind)) buildElk(rig, { ...variant, calf: kind === 'elk-calf' });
+  else if (kind === 'hare') buildHare(rig);
+  else if (isFox(kind)) buildFox(rig, kind === 'dark-fox');
   else if (kind === 'wolf') buildWolf(rig);
   else if (kind === 'bear') buildBear(rig);
-  else if (kind === 'wild-boar') buildBoar(rig);
+  else if (kind === 'wild-boar' || kind === 'boar-piglet') buildBoar(rig, kind === 'boar-piglet');
   else buildSquirrel(rig);
   if (kind === 'roe-deer') animal.scale.setScalar(0.62);
+  if (kind === 'elk-calf') animal.scale.setScalar(0.5);
+  if (kind === 'boar-piglet') animal.scale.setScalar(0.42);
+  if (isFox(kind)) animal.scale.setScalar(1.25);
   if (isBird(kind)) animal.scale.setScalar(birdSpecies[kind].size);
   animal.userData.legs = rig.legs; animal.userData.head = head; animal.userData.jaw = head.userData.jaw;
   return animal;
 }
 
-export function createAnimal(kind: Exclude<AnimalKind, 'rodent'>): THREE.Group {
+export function createAnimal(kind: Exclude<AnimalKind, 'rodent'>, variant: ElkVariant = {}): THREE.Group {
   const animal = new THREE.Group();
   animal.name = animalRules[kind].name;
-  if (kind !== 'hare' && !isSlug(kind)) return createDetailedAnimal(kind, animal);
+  if (kind === 'tortoise') return createTortoise();
+  if (kind === 'pond-turtle') { animal.add(createTurtle()); return animal; }
+  if (isSnake(kind)) { animal.add(createSnake(kind)); return animal; }
+  if (!isSlug(kind)) return createDetailedAnimal(kind, animal, variant);
   const color = kind === 'slug' ? '#30251d' : kind === 'orange-slug' ? '#ff7418' : '#897761';
   const coat = new THREE.MeshStandardMaterial({ color: '#ffffff', map: furTexture(color, kind.length * 8731), roughness: isSlug(kind) ? 0.38 : 0.95 });
   const dark = new THREE.MeshStandardMaterial({ color: '#27261f', roughness: 0.75 });
@@ -203,49 +274,28 @@ export function createAnimal(kind: Exclude<AnimalKind, 'rodent'>): THREE.Group {
     }
     return animal;
   }
-  const legs: { pivot: THREE.Group; phase: number }[] = [];
-  const quadrupedLeg = (x: number, y: number, z: number, length: number, radius: number, phase: number, hoof = true) => {
-    const pivot = new THREE.Group(); pivot.position.set(x, y, z); pivot.userData.restPosition = pivot.position.clone(); animal.add(pivot);
-    segment(pivot, [0, 0, 0], [0, -length * 0.50, -0.025], radius, coat);
-    segment(pivot, [0, -length * 0.50, -0.025], [0, -length + 0.04, 0.02], radius * 0.57, coat);
-    ellipsoid(pivot, [0, -length + 0.025, 0.035], [radius * 1.15, 0.034, radius * 1.7], hoof ? dark : coat);
-    legs.push({ pivot, phase });
-  };
-  const head = new THREE.Group();
-  animal.add(head);
-  if (kind === 'hare') {
-    ellipsoid(animal, [0, 0.30, -0.06], [0.16, 0.22, 0.28]);
-    ellipsoid(animal, [0, 0.22, 0.12], [0.11, 0.15, 0.16], pale);
-    head.position.set(0, 0.47, 0.19);
-    ellipsoid(head, [0, 0, 0], [0.084, 0.11, 0.12]);
-    ellipsoid(head, [0, -0.025, 0.095], [0.05, 0.041, 0.06], pale);
-    ellipsoid(head, [0, -0.013, 0.149], [0.018, 0.012, 0.009], dark);
-    for (const side of [-1, 1]) {
-      const ear = ellipsoid(head, [side * 0.052, 0.20, -0.005], [0.032, 0.155, 0.023]);
-      ear.rotation.z = side * -0.13;
-      ellipsoid(head, [side * 0.054, 0.23, 0.014], [0.016, 0.10, 0.007], pale);
-      ellipsoid(head, [side * 0.075, 0.025, 0.052], [0.011, 0.014, 0.012], eye);
-      quadrupedLeg(side * 0.07, 0.24, 0.15, 0.24, 0.023, 0, false);
-      quadrupedLeg(side * 0.12, 0.25, -0.19, 0.25, 0.043, Math.PI, false);
-    }
-    ellipsoid(animal, [0, 0.31, -0.33], [0.065, 0.07, 0.07], pale);
-  }
-  animal.userData.legs = legs;
-  animal.userData.head = head;
   return animal;
 }
 
-export const idleWanderRules: Partial<Record<AnimalKind, { speed: number; radius: number; graze: boolean }>> = {
-  hare: { speed: 0.9, radius: 8, graze: true },
-  'red-deer': { speed: 0.8, radius: 10, graze: true },
-  'roe-deer': { speed: 0.7, radius: 9, graze: true },
-  'wild-boar': { speed: 0.7, radius: 8, graze: true },
+export const idleWanderRules: Partial<Record<AnimalKind, { speed: number; radius: number; graze: boolean; grazeChance?: number; walkChance?: number }>> = {
+  hare: { speed: 0.9, radius: 8, graze: true, grazeChance: 0.5, walkChance: 0.9 },
+  'red-deer': { speed: 0.82, radius: 14, graze: true, grazeChance: 0.45, walkChance: 1 },
+  elk: { speed: 0.85, radius: 15, graze: true, grazeChance: 0.45, walkChance: 1 },
+  'elk-calf': { speed: 0.95, radius: 12, graze: true, grazeChance: 0.4, walkChance: 1 },
+  'roe-deer': { speed: 0.82, radius: 13, graze: true, grazeChance: 0.45, walkChance: 1 },
+  'wild-boar': { speed: 0.7, radius: 8, graze: true, grazeChance: 0.6, walkChance: 0.9 },
+  // Piglets scamper around their mother (their home is her position) a little faster than she walks.
+  'boar-piglet': { speed: 1.1, radius: 2.4, graze: true, grazeChance: 0.5, walkChance: 1 },
   rodent: { speed: 0.55, radius: 4, graze: false },
   squirrel: { speed: 1, radius: 4, graze: false },
+  'red-fox': { speed: 1.15, radius: 14, graze: true, grazeChance: 0.62, walkChance: 0.9 },
+  'dark-fox': { speed: 1.15, radius: 14, graze: true, grazeChance: 0.62, walkChance: 0.9 },
 };
 // How far the neck (and the skull relative to the neck) bows while an animal feeds.
-const grazePose: Partial<Record<AnimalKind, { neck: number; skull: number }>> = {
-  hare: { neck: 0.55, skull: 0 }, 'red-deer': { neck: 1.2, skull: -0.3 }, 'roe-deer': { neck: 1.15, skull: -0.3 }, 'wild-boar': { neck: 0.5, skull: 0.15 },
+const grazePose: Partial<Record<AnimalKind, { neck: number; skull: number; drop: number; reach: number }>> = {
+  elk: { neck: 0.8, skull: -0.1, drop: 0.44, reach: 0.55 }, 'elk-calf': { neck: 0.8, skull: -0.1, drop: 0.44, reach: 0.55 },
+  hare: { neck: 0.9, skull: 0, drop: 0.1, reach: 0.03 }, 'red-deer': { neck: 1.2, skull: -0.3, drop: 0.4, reach: 0.12 }, 'roe-deer': { neck: 1.15, skull: -0.3, drop: 0.38, reach: 0.1 },
+  'wild-boar': { neck: 0.6, skull: 0.15, drop: 0.05, reach: 0.04 }, 'boar-piglet': { neck: 0.6, skull: 0.15, drop: 0.03, reach: 0.02 }, 'red-fox': { neck: 1.1, skull: 0.25, drop: 0.12, reach: 0.04 }, 'dark-fox': { neck: 1.1, skull: 0.25, drop: 0.12, reach: 0.04 },
 };
 
 export interface IdleWander { mode: 'rest' | 'walk' | 'graze'; until: number; target: THREE.Vector3; stills: number }
@@ -262,7 +312,7 @@ export function advanceIdleWander(animal: AnimalInstance, elapsed: number, delta
   }
   if (elapsed >= wander.until) {
     // Never stand around for more than two pauses in a row.
-    if (wander.mode !== 'walk' && (wander.stills >= 2 || random() < 0.75)) {
+    if (wander.mode !== 'walk' && (wander.stills >= 2 || random() < (rule.walkChance ?? 0.75))) {
       const angle = random() * Math.PI * 2, distance = rule.radius * (0.3 + random() * 0.7);
       wander.target.set(animal.home.x + Math.sin(angle) * distance, position.y, animal.home.z + Math.cos(angle) * distance);
       wander.mode = 'walk'; wander.until = elapsed + 40; wander.stills = 0;
@@ -273,7 +323,12 @@ export function advanceIdleWander(animal: AnimalInstance, elapsed: number, delta
   }
   if (wander.mode !== 'walk') return false;
   const toTarget = new THREE.Vector3(wander.target.x - position.x, 0, wander.target.z - position.z), remaining = toTarget.length();
-  if (remaining < 0.3) { wander.mode = 'rest'; wander.until = elapsed + 2 + random() * 4; wander.stills = 1; return false; }
+  if (remaining < 0.3) {
+    // Arrived: often stop to feed, otherwise just stand a moment.
+    wander.mode = rule.graze && random() < (rule.grazeChance ?? 0.25) ? 'graze' : 'rest'; wander.stills = 1;
+    wander.until = elapsed + (wander.mode === 'graze' ? 5 + random() * 8 : 2 + random() * 4);
+    return false;
+  }
   toTarget.divideScalar(remaining);
   const candidate = position.clone().addScaledVector(toTarget, rule.speed * delta);
   if (blocked(candidate)) { wander.mode = 'rest'; wander.until = elapsed + 1.5 + random() * 2.5; wander.stills = 1; return false; }
@@ -291,6 +346,17 @@ export function birdIdleStance(elapsed: number, phase: number): { yaw: number; h
   return { yaw: THREE.MathUtils.lerp(target(index - 1), target(index), settle), hop: Math.sin(Math.min(1, progress / 0.07) * Math.PI) * 0.018 };
 }
 
+export const foxBoundRate = 9;
+export const foxStandAngle = 1.2;
+const foxStandDuration = 1.5;
+/** Rear-up pose per calling animal: body pitch, forelimb swing (relative to body), head tilt share, stand time, jaw opening. */
+const rearPose = {
+  fox: { angle: foxStandAngle, front: -0.7, head: 0.75, duration: foxStandDuration, jaw: 0.35 },
+  wolf: { angle: 1.1, front: 0.55, head: 0.45, duration: animalCallDuration, jaw: 0.6 },
+  bear: { angle: 1.25, front: 0.75, head: 0.85, duration: animalCallDuration, jaw: 0.55 },
+};
+const rearPoseOf = (kind: AnimalKind) => kind === 'wolf' ? rearPose.wolf : kind === 'bear' ? rearPose.bear : rearPose.fox;
+
 export function animateAnimal(animal: AnimalInstance, elapsed: number, moving: boolean, gait = 1): void {
   const wings = animal.mesh.userData.wings as THREE.Group[] | undefined;
   wings?.forEach(wing => {
@@ -298,24 +364,26 @@ export function animateAnimal(animal: AnimalInstance, elapsed: number, moving: b
     wing.rotation.set(0, moving ? 0 : side * 1.45, moving ? side * Math.sin(elapsed * 36) * 0.95 : 0);
     roll.rotation.x = moving ? 0 : -1.35 + Math.sin(elapsed * 2.1 + animal.phase) * 0.025;
   });
+  if (animal.kind === 'squirrel') { animateSquirrel(animal, elapsed, moving, callMouth(animal, elapsed)); animateEars(animal, elapsed); return; }
   const legs = animal.mesh.userData.legs as { pivot: THREE.Group; phase: number }[] | undefined;
-  const climbing = animal.kind === 'squirrel' && animal.squirrel?.state === 'climbing';
-  const horizontal = animal.kind === 'squirrel' && moving && !climbing;
-  const squirrelBody = animal.mesh.userData.squirrelBody as THREE.Group | undefined;
-  if (squirrelBody) {
-    const previous = animal.mesh.userData.poseTime as number | undefined;
-    const blend = previous === undefined || elapsed < previous ? 1 : 1 - Math.exp(-(elapsed - previous) * 18);
-    squirrelBody.rotation.x = THREE.MathUtils.lerp(squirrelBody.rotation.x, horizontal ? 1.35 : 0, blend);
-    squirrelBody.position.y = THREE.MathUtils.lerp(squirrelBody.position.y, horizontal ? 0.23 : 0.14, blend);
-    animal.mesh.userData.poseTime = elapsed;
+  const rear = animal.mesh.userData.rear as THREE.Group | undefined;
+  let standing = 0;
+  const rearing = rearPoseOf(animal.kind);
+  if (rear) {
+    const previous = animal.mesh.userData.rearTime as number | undefined;
+    const target = animal.warning && !animal.warning.complete && animal.warning.elapsed % animalCallInterval < rearing.duration ? 1 : 0;
+    const blend = previous === undefined || elapsed < previous ? 1 : 1 - Math.exp(-(elapsed - previous) * 7);
+    standing = THREE.MathUtils.lerp((animal.mesh.userData.rearBlend as number | undefined) ?? 0, target, blend);
+    animal.mesh.userData.rearBlend = standing; animal.mesh.userData.rearTime = elapsed;
+    rear.rotation.x = -rearing.angle * standing;
   }
   for (const leg of legs ?? []) {
-    leg.pivot.rotation.x = climbing ? -1.9 + Math.sin(elapsed * 12 + leg.phase) * 0.25 : moving ? Math.sin(elapsed * (animal.kind === 'hare' ? 19 : 13) * gait + leg.phase) * 0.62 * Math.sqrt(gait) : 0;
-    if (animal.kind === 'squirrel') {
-      const rest = leg.pivot.userData.restPosition as THREE.Vector3;
-      leg.pivot.position.copy(rest);
-      if (climbing) leg.pivot.position.z = 0.08;
-      if (animal.squirrel?.state === 'branch') leg.pivot.position.x *= 0.5;
+    const bounding = isFox(animal.kind) && animal.mood === 'fleeing' && moving, bound = leg.pivot.userData.boundPhase as number | undefined;
+    if (bounding && bound !== undefined) { leg.pivot.rotation.x = Math.sin(elapsed * foxBoundRate + bound) * 0.95; continue; }
+    leg.pivot.rotation.x = moving ? Math.sin(elapsed * (animal.kind === 'hare' ? 19 : 13) * gait + leg.phase) * 0.62 * Math.sqrt(gait) : 0;
+    if (rear && standing > 0) {
+      const hind = (leg.pivot.userData.boundPhase as number) > 1;
+      leg.pivot.rotation.x = THREE.MathUtils.lerp(leg.pivot.rotation.x, hind ? rearing.angle : rearing.front, standing);
     }
   }
   const head = animal.mesh.userData.head as THREE.Group | undefined;
@@ -326,13 +394,64 @@ export function animateAnimal(animal: AnimalInstance, elapsed: number, moving: b
     const blend = previous === undefined || elapsed < previous ? 1 : 1 - Math.exp(-(elapsed - previous) * 2.2);
     const bow = THREE.MathUtils.lerp((animal.mesh.userData.grazeBlend as number | undefined) ?? 0, target, blend);
     animal.mesh.userData.grazeBlend = bow; animal.mesh.userData.grazeTime = elapsed;
-    const rest = horizontal ? -(squirrelBody?.rotation.x ?? 0) : climbing ? -0.35 : animal.mood === 'idle' ? 0.05 + Math.sin(elapsed * 0.5 + animal.phase) * 0.07 : -0.06;
-    head.rotation.x = rest + (pose ? bow * pose.neck : 0);
+    const rest = animal.mood === 'idle' ? 0.05 + Math.sin(elapsed * 0.5 + animal.phase) * 0.07 : -0.06;
+    const scanning = isRemoteAnimal(animal.kind) && (animal.mood === 'alert' || animal.mood === 'hidden');
+    // A watching elk turns its heavy head slowly from side to side.
+    const watching = isElk(animal.kind) && (animal.mood === 'alert' || !!animal.warning);
+    const scan = THREE.MathUtils.lerp(head.rotation.y, scanning ? Math.sin(elapsed * 0.9 + animal.phase) * 0.6 : watching ? Math.sin(elapsed * 0.8 + animal.phase) * 0.26 + Math.sin(elapsed * 0.33 + animal.phase * 2) * 0.12 : 0, 0.08);
+    head.rotation.y = scan;
+    head.rotation.x = rest + (scanning ? 0.22 + Math.sin(elapsed * 0.55 + animal.phase * 2) * 0.14 : 0) + (watching ? -0.12 + Math.sin(elapsed * 0.6 + animal.phase) * 0.07 : 0) + (pose ? bow * pose.neck : 0) + (rear ? standing * rearing.angle * rearing.head : 0);
+    // Feeding lowers the whole head and neck base toward the grass, not just the angle.
+    const home = (head.userData.restPosition ??= head.position.clone()) as THREE.Vector3;
+    head.position.set(home.x, home.y - (pose ? bow * pose.drop : 0), home.z + (pose ? bow * pose.reach : 0));
     const skull = head.userData.skull as THREE.Group | undefined;
     if (skull && pose) skull.rotation.x = (head.userData.skullRest as number) + bow * pose.skull;
   }
   const jaw = animal.mesh.userData.jaw as THREE.Object3D | undefined;
-  if (jaw) jaw.rotation.x = animal.mood === 'roaring' ? 0.35 : 0;
+  if (jaw) {
+    const held = animal.mood === 'roaring' && !animal.warning ? 0.6 : 0;
+    const limit = animal.kind === 'wolf' || animal.kind === 'bear' || isFox(animal.kind) ? rearing.jaw : (jaw.userData.max as number | undefined) ?? 0.4;
+    // Chewing: a quick small champing of the jaw while a deer or elk eats a mushroom.
+    const chew = animal.browse?.task === 'eat' ? (0.55 + 0.45 * Math.sin(elapsed * 9)) * 0.14 : 0;
+    jaw.rotation.x = Math.max(Math.max(callMouth(animal, elapsed), held) * limit, chew);
+    const mouth = head?.userData.mouth as THREE.Object3D[] | undefined;
+    if (mouth) for (const part of mouth) part.visible = jaw.rotation.x > 0.08;
+  }
+  animateEars(animal, elapsed);
+}
+
+/** How wide the mouth is (0-1) at `elapsed`: each cry swells open and shuts again, with the syllables of the call. */
+export function callMouth(animal: AnimalInstance, elapsed: number): number {
+  const at = animal.mesh.userData.callAt as number | undefined;
+  if (at === undefined) return 0;
+  const repeats = (animal.mesh.userData.callRepeats as number | undefined) ?? 1, bird = isBird(animal.kind);
+  const slow = animal.kind === 'wolf' || animal.kind === 'bear' || animal.kind === 'red-deer' || animal.kind === 'roe-deer' || isElk(animal.kind);
+  const length = bird ? 1.6 : animalCallDuration;
+  for (let call = 0; call < repeats; call++) {
+    const t = elapsed - at - call * animalCallInterval;
+    if (t < 0 || t >= length) continue;
+    const envelope = Math.sin(Math.PI * t / length) ** 0.5, syllables = 0.5 + 0.5 * Math.abs(Math.sin(t * (bird ? 19 : slow ? 2.2 : 8.5) + animal.phase));
+    return envelope * (slow ? 0.7 + 0.3 * syllables : 0.35 + 0.65 * syllables);
+  }
+  return 0;
+}
+
+/** Ears prick forward and swivel on their own while an animal watches the walker, with the odd quick flick. */
+export function animateEars(animal: AnimalInstance, elapsed: number): void {
+  const head = animal.mesh.userData.head as THREE.Group | undefined;
+  const ears = head?.userData.ears as { pivot: THREE.Group; side: number; gain: number }[] | undefined;
+  if (!ears) return;
+  const previous = animal.mesh.userData.earTime as number | undefined;
+  const watching = animal.mood === 'alert' || animal.mood === 'roaring' || !!animal.warning ? 1 : animal.mood === 'fleeing' ? 0.35 : 0.12;
+  const blend = previous === undefined || elapsed < previous ? 1 : 1 - Math.exp(-(elapsed - previous) * 4);
+  const attention = THREE.MathUtils.lerp((animal.mesh.userData.earAttention as number | undefined) ?? 0, watching, blend);
+  animal.mesh.userData.earAttention = attention; animal.mesh.userData.earTime = elapsed;
+  ears.forEach(({ pivot, side, gain }, index) => {
+    const rest = pivot.userData.rest as THREE.Euler, phase = animal.phase * 3.1 + index * 2.37 + 1;
+    const scan = Math.sin(elapsed * 0.9 + phase) * 0.16 + Math.sin(elapsed * 2.3 + phase * 1.7) * 0.07;
+    const flick = Math.max(0, Math.sin(elapsed * 1.15 + phase * 2.9)) ** 16 * Math.sin(elapsed * 34 + phase) * 0.22;
+    pivot.rotation.set(rest.x - 0.16 * attention * gain + Math.sin(elapsed * 1.1 + phase) * 0.07 * attention * gain, rest.y, rest.z + side * (scan + flick) * attention * gain);
+  });
 }
 
 export function animalMovement(kind: AnimalKind, mood: AnimalMood, away: THREE.Vector3, elapsed: number, phase: number): { direction: THREE.Vector3; speed: number } {

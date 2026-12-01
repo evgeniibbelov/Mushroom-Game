@@ -266,12 +266,7 @@ function capMushroom(kind: MushroomKind): THREE.Group {
   capGeometry.addGroup(lowerIndices.length, upperIndices.length, 0);
   mushroom.add(new THREE.Mesh(capGeometry, [capMaterial, undersideMaterial]));
   const poreLayer = family === 'bolete' || kind === 'hedgehog';
-  const poreRadius = custom?.cap ? capProfile[3][0] * 0.9 : family === 'bolete' ? 0.156 : 0.137;
-  const underside = new THREE.Mesh(new THREE.CircleGeometry(poreRadius, 64), undersideMaterial);
-  underside.rotation.x = Math.PI / 2;
-  underside.position.y = custom?.cap ? Math.min(capProfile[0][1], capProfile[1][1], capProfile[2][1]) - 0.006 : family === 'bolete' ? 0.277 : 0.309;
-  underside.visible = poreLayer;
-  if (poreLayer) mushroom.add(underside);
+  const poreRadius = capProfile[3][0] * 0.94;
   // Height of the cap's lower surface at a given radius, so gills follow the real geometry.
   const surfaceHeight = (radius: number, angle: number) => {
     let height = capProfile[3][1];
@@ -287,9 +282,10 @@ function capMushroom(kind: MushroomKind): THREE.Group {
   for (let index = 0; index < detailCount; index++) {
     const angle = index / detailCount * Math.PI * 2;
     if (poreLayer) {
-      const radius = custom?.cap ? poreRadius * (0.29 + random() * 0.71) : 0.045 + random() * 0.11;
+      // Pores sit on the cap's own lower surface, so there is no separate plate under the cap.
+      const radius = poreRadius * (0.2 + random() * 0.8);
       const pore = kind === 'hedgehog' ? new THREE.ConeGeometry(0.0018, 0.014, 4) : new THREE.SphereGeometry(0.0017, 4, 3);
-      pore.translate(Math.cos(angle) * radius, underside.position.y - (kind === 'hedgehog' ? 0.007 : 0.003), Math.sin(angle) * radius);
+      pore.translate(Math.cos(angle) * radius, surfaceHeight(radius, angle) - (kind === 'hedgehog' ? 0.007 : 0.001), Math.sin(angle) * radius);
       details.push(pore);
     } else {
       const points = [0, 0.33, 0.66, 1].map(step => {
@@ -311,38 +307,89 @@ function capMushroom(kind: MushroomKind): THREE.Group {
   return finalize(mushroom);
 }
 
+/**
+ * Hen of the woods (Krause Glucke look): a stemless, ruffled rosette of curly ribbons, pale at the core and
+ * yellow-brown at the tips. The origin is the point touching the trunk and +z points away from it, so the
+ * clump sits flat on the ground with its back against the tree.
+ */
 function frondMushroom(kind: MushroomKind): THREE.Group {
   const group = new THREE.Group();
   const random = randomGenerator(Object.keys(species).indexOf(kind) * 37 + 18);
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.05, 0.2, 16), new THREE.MeshStandardMaterial({ color: species[kind].stem, roughness: 0.9 }));
-  base.position.y = 0.1;
-  group.add(base);
-  const dark = new THREE.Color(species[kind].cap), light = new THREE.Color('#b9ab90');
-  const up = new THREE.Vector3(0, 1, 0);
-  const lobes: THREE.BufferGeometry[] = [];
-  for (let index = 0; index < 240; index++) {
-    // Overlapping fan-shaped fronds spread over a dome, lighter toward the edges.
-    const polar = Math.acos(1 - random() * 0.97);
-    const azimuth = random() * Math.PI * 2;
-    const direction = new THREE.Vector3(Math.sin(polar) * Math.cos(azimuth), Math.cos(polar), Math.sin(polar) * Math.sin(azimuth));
-    const position = direction.clone().multiplyScalar(0.05 + random() * 0.1).add(new THREE.Vector3(0, 0.2, 0));
-    const normal = direction.clone().add(new THREE.Vector3(random() - 0.5, random() - 0.5, random() - 0.5).multiplyScalar(0.9)).normalize();
-    const orientation = new THREE.Quaternion().setFromUnitVectors(up, normal).multiply(new THREE.Quaternion().setFromAxisAngle(up, random() * Math.PI * 2));
-    const lobe = new THREE.SphereGeometry(1, 8, 4);
-    const tone = dark.clone().lerp(light, random() * 0.3);
-    const colors: number[] = [];
-    const vertices = lobe.attributes.position;
-    for (let vertex = 0; vertex < vertices.count; vertex++) {
-      const edge = Math.hypot(vertices.getX(vertex), vertices.getZ(vertex));
-      const color = tone.clone().lerp(light, edge * edge * 0.6);
+  const core = new THREE.Color('#ecdca8'), mid = new THREE.Color('#e4cc86'), tip = new THREE.Color('#bf9040'), dark = new THREE.Color('#7a5420');
+  // Several overlapping sub-clumps of unequal size make the outline irregular.
+  const clumps = [[0, 0.06, 0.1, 1], [-0.085, 0.04, 0.085, 0.7], [0.09, 0.038, 0.09, 0.75], [0.02, 0.03, 0.19, 0.6], [-0.05, 0.028, 0.17, 0.5]];
+  const ribbons: THREE.BufferGeometry[] = [];
+  const side = new THREE.Vector3(), normal = new THREE.Vector3(), point = new THREE.Vector3();
+  for (let index = 0; index < 650; index++) {
+    const [cx, cy, cz, size] = clumps[Math.min(clumps.length - 1, Math.floor(Math.pow(random(), 1.5) * clumps.length))];
+    const polar = Math.acos(1 - random() * 0.9), azimuth = random() * Math.PI * 2;
+    const direction = new THREE.Vector3(Math.sin(polar) * Math.cos(azimuth), Math.cos(polar) * 0.75 + 0.05, Math.sin(polar) * Math.sin(azimuth) * 0.9 + 0.1).normalize();
+    side.crossVectors(direction, new THREE.Vector3(0, 1, 0)); if (side.lengthSq() < 0.01) side.set(1, 0, 0); side.normalize();
+    normal.crossVectors(side, direction).normalize();
+    // Ribbons start inside the clump so the whole mass is filled, not just its surface.
+    const start = new THREE.Vector3(cx, cy, cz).addScaledVector(direction, (0.2 + random() * 0.8) * 0.045 * size);
+    const length = (0.035 + random() * 0.05) * size, width = (0.011 + random() * 0.016) * size;
+    const phase = random() * 6.28, frequency = 9 + random() * 8, curl = 0.2 + random() * 0.5, shade = random();
+    const columns = 8, rows = 4, positions: number[] = [], colors: number[] = [], indices: number[] = [];
+    for (let column = 0; column <= columns; column++) for (let row = 0; row <= rows; row++) {
+      const u = column / columns, v = row / rows * 2 - 1;
+      const span = width * (0.3 + 0.8 * Math.sin(u * Math.PI * 0.5)) * (1 - Math.pow(u, 5) * 0.75); // rounded lobe tips
+      // Ruffle: the edges wave quickly while the whole ribbon curls up toward its sides.
+      point.copy(start).addScaledVector(direction, length * u).addScaledVector(side, v * span)
+        .addScaledVector(normal, Math.sin(u * frequency + phase) * 0.0045 * u * (0.4 + Math.abs(v)) + v * v * span * curl * 0.7);
+      point.y = Math.max(point.y - u * u * 0.012, 0.005 + random() * 0.003);
+      positions.push(point.x, point.y, point.z);
+      const warm = Math.min(1, u * 1.1 + shade * 0.25);
+      const color = (warm < 0.5 ? core.clone().lerp(mid, warm * 2) : mid.clone().lerp(tip, (warm - 0.5) * 2)).lerp(dark, Math.max(0, u - 0.7) * (0.2 + shade * 0.5) * (0.4 + Math.abs(v) * 0.6));
       colors.push(color.r, color.g, color.b);
     }
-    lobe.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    lobe.applyMatrix4(new THREE.Matrix4().compose(position, orientation, new THREE.Vector3(0.045 + random() * 0.04, 0.005, 0.03 + random() * 0.035)));
-    lobes.push(lobe);
+    for (let column = 0; column < columns; column++) for (let row = 0; row < rows; row++) {
+      const first = column * (rows + 1) + row, second = first + rows + 1;
+      indices.push(first, second, first + 1, second, second + 1, first + 1);
+    }
+    const ribbon = new THREE.BufferGeometry();
+    ribbon.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    ribbon.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    ribbon.setIndex(indices);
+    ribbon.computeVertexNormals();
+    ribbons.push(ribbon);
   }
-  group.add(new THREE.Mesh(mergeGeometries(lobes), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })));
-  lobes.forEach(geometry => geometry.dispose());
+  group.add(new THREE.Mesh(mergeGeometries(ribbons), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide })));
+  ribbons.forEach(geometry => geometry.dispose());
+  return finalize(group);
+}
+
+/**
+ * Chanterelle: one continuous funnel, a short tapering stem flaring into a wavy, irregular cap. Textures are
+ * unwrapped from real photographs (see scripts/build-chanterelle-textures.py): forked ridges run from the
+ * cap edge down the stem on the underside, and the top is smooth egg-yellow, paler toward the centre.
+ */
+function chanterelleMushroom(): THREE.Group {
+  const group = new THREE.Group();
+  const loader = new THREE.TextureLoader();
+  const load = (url: string) => { const map = loader.load(url); map.colorSpace = THREE.SRGBColorSpace; map.wrapS = THREE.RepeatWrapping; map.anisotropy = 4; return map; };
+  const rim = 0.085;
+  // [radius, height] from the stem base to the cap edge (outside) and from the cap centre to the edge (inside).
+  const outer = [[0.011, 0], [0.015, 0.014], [0.017, 0.038], [0.024, 0.06], [0.04, 0.078], [0.062, 0.095], [rim, 0.111]];
+  const inner = [[0, 0.066], [0.02, 0.07], [0.042, 0.086], [0.064, 0.103], [rim, 0.114]];
+  const smooth = (points: number[][]) => new THREE.SplineCurve(points.map(point => new THREE.Vector2(point[0], point[1]))).getPoints(points.length * 4);
+  const build = (points: number[][], map: THREE.Texture, roughness: number) => {
+    const geometry = new THREE.LatheGeometry(smooth(points), 64);
+    const positions = geometry.attributes.position;
+    for (let index = 0; index < positions.count; index++) {
+      const x = positions.getX(index), z = positions.getZ(index), y = positions.getY(index);
+      const angle = Math.atan2(z, x), radius = Math.hypot(x, z), edge = Math.max(0, radius / rim - 0.3) / 0.7;
+      // Wavy, lobed margin: the outline bulges unevenly and the rim rises and dips.
+      const lobes = Math.sin(angle * 2 + 0.5) * 0.6 + Math.sin(angle * 7 + 1.3) * 0.4;
+      const wave = Math.sin(angle * 3 + 1) * 0.5 + Math.sin(angle * 5 + 2) * 0.35 + Math.sin(angle * 9) * 0.25;
+      const stretch = 1 + 0.12 * lobes * edge * edge;
+      positions.setXYZ(index, x * stretch, y + wave * 0.02 * edge * edge * edge, z * stretch);
+    }
+    geometry.computeVertexNormals();
+    return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ map, roughness, side: THREE.DoubleSide }));
+  };
+  group.add(build(outer, load('/assets/chanterelle/underside.jpg'), 0.88));
+  group.add(build(inner, load('/assets/chanterelle/top.jpg'), 0.62));
   return finalize(group);
 }
 
@@ -393,6 +440,7 @@ function mushroomTemplate(kind: MushroomKind): THREE.Group {
   const shape = species[kind].shape;
   if (shape === 'frond') return frondMushroom(kind);
   if (shape === 'puffball') return puffballMushroom(kind);
+  if (kind === 'chanterelle') return chanterelleMushroom();
   const single = capMushroom(kind);
   if (shape !== 'honey') return single;
   // Honey fungus grows in dense tufts: several fruiting bodies leaning outward from a shared base.
@@ -406,6 +454,51 @@ function mushroomTemplate(kind: MushroomKind): THREE.Group {
     cluster.add(body);
   }
   return cluster;
+}
+
+/** Copy of `geometry` keeping only the triangles `keep` accepts (called with the triangle's centre). Material groups survive. */
+function trimTriangles(geometry: THREE.BufferGeometry, keep: (x: number, y: number, z: number) => boolean): THREE.BufferGeometry {
+  const source = geometry.index ? geometry.toNonIndexed() : geometry, position = source.getAttribute('position');
+  const groups = source.groups.length ? source.groups : [{ start: 0, count: position.count, materialIndex: 0 }];
+  const names = Object.keys(source.attributes), data = new Map(names.map(name => [name, [] as number[]]));
+  const result = new THREE.BufferGeometry(), kept: { start: number; count: number; materialIndex: number }[] = [];
+  let vertices = 0;
+  for (const group of groups) {
+    const first = vertices;
+    for (let start = group.start; start + 2 < group.start + group.count; start += 3) {
+      const x = (position.getX(start) + position.getX(start + 1) + position.getX(start + 2)) / 3, y = (position.getY(start) + position.getY(start + 1) + position.getY(start + 2)) / 3, z = (position.getZ(start) + position.getZ(start + 1) + position.getZ(start + 2)) / 3;
+      if (!keep(x, y, z)) continue;
+      for (const name of names) {
+        const attribute = source.getAttribute(name);
+        for (let corner = 0; corner < 3; corner++) for (let item = 0; item < attribute.itemSize; item++) data.get(name)!.push(attribute.getComponent(start + corner, item));
+      }
+      vertices += 3;
+    }
+    if (vertices > first) kept.push({ start: first, count: vertices - first, materialIndex: group.materialIndex ?? 0 });
+  }
+  for (const name of names) result.setAttribute(name, new THREE.BufferAttribute(new Float32Array(data.get(name)!), source.getAttribute(name).itemSize));
+  for (const group of kept) result.addGroup(group.start, group.count, group.materialIndex);
+  return result;
+}
+
+/**
+ * Shows a mushroom after animals have eaten `eaten` (0-1) of its cap: a bite taken from one side, or no cap at all once it is all gone.
+ * Child 0 is the stem; the cap and its details follow. Calling it again recomputes from the untouched shapes.
+ */
+export function biteMushroom(mushroom: THREE.Group, eaten: number, seed = 0): void {
+  const parts = mushroom.children.slice(1).filter((child): child is THREE.Mesh => child instanceof THREE.Mesh);
+  for (const part of parts) part.userData.pristine ??= part.geometry;
+  if (eaten <= 0.001) { for (const part of parts) { part.geometry = part.userData.pristine; part.visible = true; } return; }
+  if (eaten >= 0.98) { for (const part of parts) part.visible = false; return; }
+  const cap = parts[0];
+  if (!cap) return;
+  const angle = seed * 2.399 + 0.7, dx = Math.cos(angle), dz = Math.sin(angle), pristine = cap.userData.pristine as THREE.BufferGeometry, position = pristine.getAttribute('position');
+  const shadow: number[] = [];
+  const probe = pristine.index ? pristine.toNonIndexed().getAttribute('position') : position;
+  for (let index = 0; index + 2 < probe.count; index += 3) shadow.push(dx * (probe.getX(index) + probe.getX(index + 1) + probe.getX(index + 2)) / 3 + dz * (probe.getZ(index) + probe.getZ(index + 1) + probe.getZ(index + 2)) / 3);
+  shadow.sort((a, b) => a - b);
+  const threshold = shadow[Math.min(shadow.length - 1, Math.floor(shadow.length * (1 - eaten)))];
+  for (const part of parts) { part.visible = true; part.geometry = trimTriangles(part.userData.pristine, (x, _y, z) => dx * x + dz * z < threshold); }
 }
 
 export function createMushroom(kind: MushroomKind): THREE.Group {

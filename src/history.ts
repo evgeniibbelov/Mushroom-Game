@@ -1,4 +1,4 @@
-export type AttemptResult = 'playing' | 'score' | 'wolf' | 'bear' | 'restarted' | 'left';
+export type AttemptResult = 'playing' | 'score' | 'wolf' | 'bear' | 'adder' | 'restarted' | 'left';
 export interface AttemptRecord {
   id: string;
   startedAt: string;
@@ -8,7 +8,7 @@ export interface AttemptRecord {
 }
 type HistoryStorage = Pick<Storage, 'getItem' | 'setItem'>;
 const storageKey = 'understory.attempts.v1';
-const results: AttemptResult[] = ['playing', 'score', 'wolf', 'bear', 'restarted', 'left'];
+const results: AttemptResult[] = ['playing', 'score', 'wolf', 'bear', 'adder', 'restarted', 'left'];
 
 function browserStorage(): HistoryStorage | undefined {
   try { return globalThis.localStorage; } catch { return undefined; }

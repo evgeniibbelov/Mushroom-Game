@@ -229,6 +229,31 @@ export function tube(rig: Rig, parent: THREE.Object3D, points: V3[], radii: numb
 }
 
 
+export interface EarPivot { pivot: THREE.Group; side: number; gain: number }
+
+/** Lower jaw hinged under the skull; `animateAnimal` swings it open while the animal cries. */
+export function jawPivot(rig: Rig, skull: THREE.Object3D, x: number, y: number, z: number, stations: Station[], material: THREE.Material, hex?: string, max = 0.4): THREE.Group {
+  const jaw = new THREE.Group(); jaw.position.set(x, y, z); jaw.userData.max = max; skull.add(jaw);
+  rig.add(jaw, loft(stations, { radial: 10, steps: 4, capEnd: 0.5, color: hex }), material);
+  rig.head.userData.jaw = jaw;
+  return jaw;
+}
+
+/** Registers a movable ear: an empty hinge at `base` that the ear geometry hangs from. */
+export function earHinge(rig: Rig, parent: THREE.Object3D, base: V3, side: number, gain = 1): THREE.Group {
+  const pivot = new THREE.Group(); pivot.position.set(...base); parent.add(pivot);
+  pivot.userData.rest = pivot.rotation.clone();
+  ((rig.head.userData.ears ??= []) as EarPivot[]).push({ pivot, side, gain });
+  return pivot;
+}
+
+/** Lofted ear whose stations are given in the parent's space but hinge around `base`. */
+export function earLoft(rig: Rig, parent: THREE.Object3D, base: V3, side: number, stations: Station[], options: LoftOptions, material: THREE.Material, gain = 1): THREE.Group {
+  const pivot = earHinge(rig, parent, base, side, gain);
+  rig.add(pivot, loft(stations.map(station => st(station.p[0] - base[0], station.p[1] - base[1], station.p[2] - base[2], station.rx, station.ry)), options), material);
+  return pivot;
+}
+
 /** Small fur-covered ellipsoid (ears, tail stubs) with a flat vertex colour so it matches the lofted coat. */
 export function blob(rig: Rig, parent: THREE.Object3D, position: V3, scale: V3, material: THREE.Material, hex: string): THREE.Mesh {
   const mesh = rig.ellipsoid(parent, position, scale, material);
@@ -269,13 +294,14 @@ export function buildDeer(rig: Rig, roe: boolean): void {
   };
   rig.add(skull, loft([st(0, 0.02, -0.1, 0.07, 0.085), st(0, 0.015, 0.02, 0.083, 0.098), st(0, -0.005, 0.15, 0.06, 0.075), st(0, -0.03, 0.29, 0.048, 0.056), st(0, -0.042, 0.37, 0.047, 0.05)], { radial: 14, steps: 6, capStart: 0.9, capEnd: 0.45, color: back, belly: pale, tint: face }), coat);
   rig.ellipsoid(skull, [0, -0.04, 0.4], [0.043, 0.032, 0.03], solid('#1a1513', 0.3));
+  jawPivot(rig, skull, 0, -0.06, 0.02, [st(0, -0.012, 0.03, 0.04, 0.022), st(0, -0.02, 0.15, 0.032, 0.02), st(0, -0.026, 0.27, 0.025, 0.015)], coat, roe ? '#cfc6b6' : '#c8b898', 0.45);
   for (const side of [-1, 1]) {
     rig.eye(skull, side * 0.077, 0.045, 0.045, 0.02);
     const earSize = roe ? 1.35 : 1;
     const earTint: Tint = (t, n, out) => { blend(out, color(roe ? '#d8c4a6' : '#c8ae8a'), smooth(n.z, 0.1, 0.9) * 0.7); blend(out, color('#2a211b'), smooth(t, 0.8, 1) * 0.7); };
-    rig.add(skull, loft([
+    earLoft(rig, skull, [side * 0.07, 0.07, -0.07], side, [
       st(side * 0.07, 0.07, -0.07, 0.022, 0.012), st(side * 0.13 * earSize, 0.115 * earSize, -0.085, 0.05 * earSize, 0.011), st(side * 0.2 * earSize, 0.17 * earSize, -0.09, 0.046 * earSize, 0.009), st(side * 0.255 * earSize, 0.2 * earSize, -0.09, 0.006, 0.006),
-    ], { side: [0, 0, 1], radial: 10, steps: 5, color: back, belly: back, tint: earTint }), coat);
+    ], { side: [0, 0, 1], radial: 10, steps: 5, color: back, belly: back, tint: earTint }, coat);
   }
   if (!roe) {
     const antlers = new THREE.Group(); antlers.rotation.x = -0.68; skull.add(antlers);

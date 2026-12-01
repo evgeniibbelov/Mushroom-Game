@@ -1,0 +1,567 @@
+import * as THREE from 'three';
+import { loft, st } from './animal-models';
+import type { Station } from './animal-models';
+
+export type FishKind = 'brown-trout' | 'grayling' | 'perch' | 'roach' | 'carp';
+export type FishHabitat = 'river' | 'pond';
+type Paint = (context: CanvasRenderingContext2D, width: number, height: number, random: () => number) => void;
+interface FinSpec { s0: number; s1: number; height: number; rake: number }
+
+interface FishSpecies {
+  english: string; german: string;
+  /** Adult length in metres. */
+  length: number;
+  /** Largest half-height / half-width of the body relative to length, and where along the body (0 snout, 1 tail) it sits. */
+  depth: number; width: number; peak: number; waist: number;
+  paint: Paint;
+  finColor: string; finOpacity: number; eye: string;
+  dorsal: FinSpec[]; anal: FinSpec; pectoral: number; fork: number; tailHeight: number;
+  /** Seconds between jumps (mean), 0 = never jumps. */
+  jumpEvery: number; jumpSpeed: number;
+  /** Cruising speed in body lengths per second. */
+  cruise: number;
+  upstream: boolean;
+  habitats: { habitat: FishHabitat; count: number; school: number }[];
+}
+
+type Stop = [number, string];
+function base(context: CanvasRenderingContext2D, width: number, height: number, back: string, high: string, flank: string, low: string, belly: string): void {
+  const gradient = context.createLinearGradient(0, 0, width, 0);
+  const stops: Stop[] = [[0, flank], [0.17, low], [0.25, belly], [0.33, low], [0.5, flank], [0.64, high], [0.75, back], [0.86, high], [1, flank]];
+  for (const [at, hex] of stops) gradient.addColorStop(at, hex);
+  context.fillStyle = gradient; context.fillRect(0, 0, width, height);
+  // Dark head, pale gill cover and a soft shoulder line.
+  const head = context.createLinearGradient(0, 0, 0, height * 0.24);
+  head.addColorStop(0, 'rgba(20,24,18,0.45)'); head.addColorStop(1, 'rgba(20,24,18,0)');
+  context.fillStyle = head; context.fillRect(0, 0, width, height * 0.24);
+  context.strokeStyle = 'rgba(20,20,12,0.45)'; context.lineWidth = 2;
+  for (const x of [0, width * 0.5, width]) { context.beginPath(); context.ellipse(x, height * 0.2, width * 0.12, height * 0.05, 0, -Math.PI / 2, Math.PI / 2); context.stroke(); }
+}
+function dots(context: CanvasRenderingContext2D, width: number, height: number, random: () => number, count: number, draw: (x: number, y: number, size: number) => void, from = 0.16): void {
+  for (let index = 0; index < count; index++) {
+    const u = random(), v = from + random() * (0.98 - from), x = u * width, y = v * height;
+    // Keep dots off the belly; they sit on back and flanks.
+    if (u > 0.17 && u < 0.33) continue;
+    for (const shift of [-width, 0, width]) draw(x + shift, y, 0.6 + random() * 0.8);
+  }
+}
+const circle = (context: CanvasRenderingContext2D, x: number, y: number, radius: number, fill: string, ring?: string) => {
+  if (ring) { context.fillStyle = ring; context.beginPath(); context.arc(x, y, radius * 1.9, 0, Math.PI * 2); context.fill(); }
+  context.fillStyle = fill; context.beginPath(); context.arc(x, y, radius, 0, Math.PI * 2); context.fill();
+};
+
+export const fishSpecies: Record<FishKind, FishSpecies> = {
+  'brown-trout': {
+    english: 'Brown trout', german: 'Bachforelle', length: 0.38, depth: 0.095, width: 0.062, peak: 0.42, waist: 0.4,
+    paint: (context, width, height, random) => {
+      base(context, width, height, '#4d4a28', '#7d7338', '#b39a52', '#cdb878', '#ece4c6');
+      dots(context, width, height, random, 150, (x, y, size) => circle(context, x, y, 1.6 * size, '#1f1a14', 'rgba(230,226,205,0.65)'), 0.2);
+      dots(context, width, height, random, 34, (x, y, size) => circle(context, x, y, 1.7 * size, '#c0261f', 'rgba(235,235,230,0.75)'), 0.3);
+    },
+    finColor: '#a8844a', finOpacity: 0.86, eye: '#caa84a',
+    dorsal: [{ s0: 0.4, s1: 0.56, height: 0.1, rake: 0.3 }, { s0: 0.76, s1: 0.82, height: 0.035, rake: 0.5 }],
+    anal: { s0: 0.66, s1: 0.76, height: 0.075, rake: 0.3 }, pectoral: 0.1, fork: 0.015, tailHeight: 0.14,
+    jumpEvery: 12, jumpSpeed: 3.5, cruise: 1.6, upstream: true,
+    habitats: [{ habitat: 'river', count: 8, school: 2 }],
+  },
+  grayling: {
+    english: 'Grayling', german: 'Äsche', length: 0.34, depth: 0.085, width: 0.055, peak: 0.4, waist: 0.36,
+    paint: (context, width, height, random) => {
+      base(context, width, height, '#5b5f6e', '#8d92a0', '#b7bbbc', '#c9cbc6', '#ecece6');
+      // Faint violet lateral stripes along the scale rows.
+      context.strokeStyle = 'rgba(94,76,112,0.34)'; context.lineWidth = 1.4;
+      for (const u of [0.58, 0.64, 0.7, 0.9, 0.96]) { context.beginPath(); context.moveTo(u * width, height * 0.22); context.lineTo(u * width + 2, height); context.stroke(); }
+      dots(context, width, height, random, 30, (x, y, size) => circle(context, x, y, 1.8 * size, 'rgba(34,28,38,0.9)'), 0.22);
+    },
+    finColor: '#7e6a96', finOpacity: 0.8, eye: '#2d2a28',
+    dorsal: [{ s0: 0.34, s1: 0.58, height: 0.2, rake: 0.72 }, { s0: 0.76, s1: 0.8, height: 0.03, rake: 0.5 }],
+    anal: { s0: 0.68, s1: 0.76, height: 0.06, rake: 0.3 }, pectoral: 0.1, fork: 0.07, tailHeight: 0.15,
+    jumpEvery: 16, jumpSpeed: 3.2, cruise: 1.5, upstream: true,
+    habitats: [{ habitat: 'river', count: 9, school: 3 }],
+  },
+  perch: {
+    english: 'European perch', german: 'Flussbarsch', length: 0.24, depth: 0.165, width: 0.07, peak: 0.36, waist: 0.3,
+    paint: (context, width, height) => {
+      base(context, width, height, '#34401f', '#68762f', '#a39c3c', '#c4bb58', '#efeed0');
+      context.fillStyle = 'rgba(22,26,14,0.7)';
+      for (const v of [0.27, 0.36, 0.46, 0.57, 0.68, 0.79]) for (const [u0, u1] of [[0.56, 0.98], [0, 0.1]]) {
+        context.beginPath(); context.moveTo(u0 * width, (v - 0.014) * height); context.lineTo(u1 * width, (v + 0.01) * height); context.lineTo(u1 * width, (v + 0.055) * height); context.lineTo(u0 * width, (v + 0.035) * height); context.fill();
+      }
+    },
+    finColor: '#d85a2a', finOpacity: 0.9, eye: '#d6b13a',
+    dorsal: [{ s0: 0.3, s1: 0.5, height: 0.12, rake: 0.3 }, { s0: 0.54, s1: 0.68, height: 0.085, rake: 0.4 }],
+    anal: { s0: 0.7, s1: 0.78, height: 0.065, rake: 0.3 }, pectoral: 0.085, fork: 0.045, tailHeight: 0.16,
+    jumpEvery: 45, jumpSpeed: 2.4, cruise: 1.5, upstream: false,
+    habitats: [{ habitat: 'river', count: 8, school: 4 }, { habitat: 'pond', count: 8, school: 4 }],
+  },
+  roach: {
+    english: 'Common roach', german: 'Rotauge', length: 0.22, depth: 0.105, width: 0.05, peak: 0.4, waist: 0.34,
+    paint: (context, width, height, random) => {
+      base(context, width, height, '#4e6c70', '#8ea6a5', '#cfd8d4', '#e3e8e2', '#f4f4ee');
+      context.strokeStyle = 'rgba(255,255,255,0.28)'; context.lineWidth = 1;
+      for (let index = 0; index < 260; index++) { const x = random() * width, y = (0.2 + random() * 0.78) * height; context.beginPath(); context.arc(x, y, 3.2, 0.2, Math.PI - 0.2); context.stroke(); }
+    },
+    finColor: '#e04a2c', finOpacity: 0.88, eye: '#d83a28',
+    dorsal: [{ s0: 0.42, s1: 0.56, height: 0.1, rake: 0.3 }],
+    anal: { s0: 0.62, s1: 0.76, height: 0.08, rake: 0.3 }, pectoral: 0.075, fork: 0.05, tailHeight: 0.15,
+    jumpEvery: 24, jumpSpeed: 2.7, cruise: 1.6, upstream: false,
+    habitats: [{ habitat: 'river', count: 9, school: 5 }, { habitat: 'pond', count: 12, school: 6 }],
+  },
+  carp: {
+    english: 'Common carp', german: 'Karpfen', length: 0.58, depth: 0.15, width: 0.1, peak: 0.4, waist: 0.4,
+    paint: (context, width, height, random) => {
+      base(context, width, height, '#4b4524', '#8a7a37', '#cfa23f', '#e0b85a', '#f1e2b0');
+      for (let index = 0; index < 560; index++) {
+        const x = random() * width, y = (0.2 + random() * 0.78) * height;
+        context.strokeStyle = `rgba(110,78,24,${0.12 + random() * 0.22})`; context.lineWidth = 1.2;
+        context.beginPath(); context.arc(x, y, 3.6, 0.1, Math.PI - 0.1); context.stroke();
+      }
+      dots(context, width, height, random, 12, (x, y, size) => circle(context, x, y, 3.2 * size, 'rgba(255,238,170,0.55)'), 0.3);
+    },
+    finColor: '#a85a2a', finOpacity: 0.85, eye: '#bc8a2c',
+    dorsal: [{ s0: 0.32, s1: 0.72, height: 0.12, rake: 0.2 }],
+    anal: { s0: 0.7, s1: 0.78, height: 0.08, rake: 0.3 }, pectoral: 0.1, fork: 0.05, tailHeight: 0.15,
+    jumpEvery: 40, jumpSpeed: 2.9, cruise: 0.8, upstream: false,
+    habitats: [{ habitat: 'river', count: 3, school: 1 }, { habitat: 'pond', count: 8, school: 2 }],
+  },
+};
+export const fishKinds = Object.keys(fishSpecies) as FishKind[];
+
+/** Body half-extents at s (0 at the snout, 1 at the tail root), as fractions of fish length. */
+function bodyAt(species: FishSpecies, s: number): { rx: number; ry: number } {
+  const forward = Math.pow(Math.min(1, s / species.peak), 0.62);
+  const t = Math.max(0, (s - species.peak) / (1 - species.peak));
+  const rear = species.waist + (1 - species.waist) * (1 - Math.pow(t, 1.7));
+  const envelope = s < species.peak ? Math.max(0.12, forward) : rear;
+  return { rx: Math.max(0.006, species.width * envelope), ry: Math.max(0.01, species.depth * envelope) };
+}
+const SEAM = 0.56;
+const zAt = (s: number) => 0.5 - s;
+
+function remapUv(geometry: THREE.BufferGeometry, radial: number, offset: number): void {
+  const positions = geometry.getAttribute('position'), row = radial + 1, rings = positions.count / row, uv = geometry.getAttribute('uv');
+  for (let ring = 0; ring < rings; ring++) {
+    let sum = 0; for (let j = 0; j < radial; j++) sum += positions.getZ(ring * row + j);
+    // Texture rows run along the whole fish, not along each segment, so front and rear join seamlessly.
+    const v = THREE.MathUtils.clamp((0.5 - (sum / radial + offset)) / 1, 0, 1);
+    for (let j = 0; j <= radial; j++) uv.setXY(ring * row + j, j / radial, v);
+  }
+}
+
+function bodyPart(species: FishSpecies, from: number, to: number, ratios: number[], startCap: boolean, offset: number): THREE.BufferGeometry {
+  const stations: Station[] = ratios.map(ratio => {
+    const s = from + (to - from) * ratio, { rx, ry } = bodyAt(species, s);
+    return st(0, 0, zAt(s) - offset, rx, ry);
+  });
+  const geometry = loft(stations, { radial: 16, steps: 5, capStart: startCap ? 0.8 : 0, capEnd: startCap ? 0 : 0.15 });
+  remapUv(geometry, 16, offset);
+  return geometry;
+}
+
+function finGeometry(points: [number, number][], rays: 'up' | 'back', offset: number): THREE.BufferGeometry {
+  const shape = new THREE.Shape(points.map(([z, y]) => new THREE.Vector2(z, y)));
+  const geometry = new THREE.ShapeGeometry(shape, 6);
+  const position = geometry.getAttribute('position'), uv = geometry.getAttribute('uv');
+  const box = new THREE.Box2(new THREE.Vector2(Infinity, Infinity), new THREE.Vector2(-Infinity, -Infinity));
+  for (let index = 0; index < position.count; index++) box.expandByPoint(new THREE.Vector2(position.getX(index), position.getY(index)));
+  for (let index = 0; index < position.count; index++) {
+    const z = position.getX(index), y = position.getY(index);
+    const u = (z - box.min.x) / Math.max(1e-4, box.max.x - box.min.x), v = (y - box.min.y) / Math.max(1e-4, box.max.y - box.min.y);
+    uv.setXY(index, rays === 'up' ? u : v, rays === 'up' ? v : u);
+    position.setXYZ(index, 0, y, z - offset);
+  }
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+/** Top-edge fin: a base along the back with a raked apex and a concave trailing edge. */
+function dorsalPolygon(species: FishSpecies, fin: FinSpec, flip = 1): [number, number][] {
+  const z0 = zAt(fin.s0), z1 = zAt(fin.s1), a = bodyAt(species, fin.s0), b = bodyAt(species, fin.s1);
+  const y0 = flip * (a.ry - 0.012), y1 = flip * (b.ry - 0.012), apexZ = z0 + (z1 - z0) * fin.rake;
+  const top = (y0 + y1) / 2 + flip * fin.height;
+  return [[z0, y0], [apexZ + (z0 - apexZ) * 0.3, top * 0.9], [apexZ, top], [z1 + (apexZ - z1) * 0.35, (top + y1) / 2 + flip * fin.height * 0.15], [z1 + (z1 - z0) * 0.04, y1 + flip * fin.height * 0.18], [z1, y1]];
+}
+
+const finTextures = new Map<string, THREE.CanvasTexture>();
+function finTexture(color: string): THREE.CanvasTexture | undefined {
+  if (typeof document === 'undefined') return undefined;
+  const cached = finTextures.get(color); if (cached) return cached;
+  const canvas = document.createElement('canvas'); canvas.width = 64; canvas.height = 16;
+  const context = canvas.getContext('2d')!; context.fillStyle = color; context.fillRect(0, 0, 64, 16);
+  for (let x = 1; x < 64; x += 3) { context.fillStyle = 'rgba(0,0,0,0.22)'; context.fillRect(x, 0, 1, 16); context.fillStyle = 'rgba(255,255,255,0.1)'; context.fillRect(x + 1, 0, 1, 16); }
+  const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace; finTextures.set(color, texture); return texture;
+}
+
+const templates = new Map<FishKind, THREE.Group>();
+/** Builds a fish facing +z, one metre long, from front (head + trunk) and rear (tail stock + caudal fin) segments joined at a hinge. */
+function buildTemplate(kind: FishKind): THREE.Group {
+  const species = fishSpecies[kind], fish = new THREE.Group();
+  fish.name = species.english;
+  let map: THREE.CanvasTexture | undefined;
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas'); canvas.width = 160; canvas.height = 360;
+    let state = kind.length * 7919 + 13; const random = () => { state = (state * 1664525 + 1013904223) >>> 0; return state / 4294967296; };
+    species.paint(canvas.getContext('2d')!, 160, 360, random);
+    map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace; map.wrapS = THREE.RepeatWrapping; map.flipY = false; map.anisotropy = 4;
+  }
+  const skin = new THREE.MeshStandardMaterial({ map, color: map ? '#ffffff' : '#9aa', roughness: 0.32, metalness: 0.08 });
+  const fins = new THREE.MeshStandardMaterial({ map: finTexture(species.finColor), color: map ? '#ffffff' : species.finColor, roughness: 0.6, transparent: true, opacity: species.finOpacity, side: THREE.DoubleSide, depthWrite: false });
+  const front = new THREE.Group(); front.name = 'front';
+  const rear = new THREE.Group(); rear.name = 'rear'; rear.position.z = zAt(SEAM);
+  const tail = new THREE.Group(); tail.name = 'tail'; rear.add(tail);
+  fish.add(front, rear);
+  const frontBody = new THREE.Mesh(bodyPart(species, 0, SEAM, [0, 0.05, 0.12, 0.25, 0.4, 0.55, 0.72, 0.88, 1], true, 0), skin);
+  const rearBody = new THREE.Mesh(bodyPart(species, SEAM, 1, [0, 0.25, 0.55, 0.85, 1], false, zAt(SEAM)), skin);
+  front.add(frontBody); rear.add(rearBody);
+  const rearOffset = zAt(SEAM), tailRoot = zAt(1) - rearOffset;
+  const fork = species.fork, h = species.tailHeight, len = Math.max(0.1, h * 0.9);
+  const tailShape: [number, number][] = [[tailRoot, 0.012], [tailRoot - len * 0.55, h * 0.62], [tailRoot - len, h], [tailRoot - len * 0.86 + fork * 0.0, h * 0.45], [tailRoot - len * 0.72 + fork, 0], [tailRoot - len * 0.86, -h * 0.45], [tailRoot - len, -h], [tailRoot - len * 0.55, -h * 0.62], [tailRoot, -0.012]];
+  const tailMesh = new THREE.Mesh(finGeometry(tailShape, 'back', 0), fins);
+  tail.position.z = 0; tail.add(tailMesh);
+  const addFin = (group: THREE.Group, polygon: [number, number][], offset: number) => { const mesh = new THREE.Mesh(finGeometry(polygon, 'up', offset), fins); group.add(mesh); };
+  for (const fin of species.dorsal) {
+    const group = fin.s0 + 0.01 < SEAM ? front : rear;
+    addFin(group, dorsalPolygon(species, fin), group === rear ? rearOffset : 0);
+  }
+  addFin(rear, dorsalPolygon(species, species.anal, -1), rearOffset);
+  // Paired fins hinge near the body: pectoral behind the gill, pelvic beneath.
+  for (const side of [-1, 1]) {
+    const hinge = new THREE.Group(); hinge.name = side < 0 ? 'pectoralL' : 'pectoralR';
+    const { rx, ry } = bodyAt(species, 0.2);
+    hinge.position.set(side * rx * 0.9, -ry * 0.35, zAt(0.2)); hinge.userData.side = side;
+    const size = species.pectoral;
+    const geometry = finGeometry([[0, 0], [-size * 0.55, size * 0.45], [-size * 1.1, size * 0.15], [-size * 0.9, -size * 0.05], [-size * 0.2, -size * 0.12]], 'back', 0);
+    const mesh = new THREE.Mesh(geometry, fins); mesh.rotation.x = side * 0.9; hinge.add(mesh); hinge.rotation.y = side * 0.45; front.add(hinge);
+    const pelvic = new THREE.Mesh(finGeometry([[0, 0], [-size * 0.5, -size * 0.55], [-size * 0.8, -size * 0.1]], 'back', 0), fins);
+    const { rx: px, ry: py } = bodyAt(species, 0.38);
+    pelvic.position.set(side * px * 0.6, -py * 0.85, zAt(0.38)); pelvic.rotation.x = side * 0.7; front.add(pelvic);
+  }
+  // Eyes.
+  const { rx: ex, ry: ey } = bodyAt(species, 0.075);
+  for (const side of [-1, 1]) {
+    const radius = 0.016 + species.depth * 0.05;
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(radius, 14, 12), new THREE.MeshStandardMaterial({ color: species.eye, roughness: 0.25 }));
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.58, 12, 10), new THREE.MeshStandardMaterial({ color: '#080806', roughness: 0.1 }));
+    pupil.position.x = side * radius * 0.5;
+    eye.position.set(side * ex * 0.93, ey * 0.2, zAt(0.075)); eye.add(pupil); front.add(eye);
+  }
+  // Barbels on the carp.
+  if (kind === 'carp') for (const side of [-1, 1]) {
+    const barbel = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0065, 0.05, 6), new THREE.MeshStandardMaterial({ color: '#c09a4c', roughness: 0.7 }));
+    barbel.rotation.set(Math.PI / 2 + 0.4, 0, side * 0.4); barbel.position.set(side * 0.03, -0.03, 0.49); front.add(barbel);
+  }
+  fish.traverse(object => { if ((object as THREE.Mesh).isMesh) object.castShadow = false; });
+  return fish;
+}
+
+export function createFish(kind: FishKind): THREE.Group {
+  let template = templates.get(kind);
+  if (!template) { template = buildTemplate(kind); templates.set(kind, template); }
+  const fish = template.clone();
+  fish.scale.setScalar(fishSpecies[kind].length * 1.3);
+  fish.userData.fishKind = kind;
+  return fish;
+}
+
+export interface WaterField {
+  surface(x: number, z: number): number | undefined;
+  ground(x: number, z: number): number;
+  river(z: number): { x: number; half: number };
+  riverZ: [number, number];
+  pond: { x: number; z: number; rx: number; rz: number };
+}
+
+interface Jump { vy: number; hx: number; hz: number; surface: number; splashedUp: boolean }
+export interface Fish {
+  kind: FishKind; habitat: FishHabitat; mesh: THREE.Group;
+  x: number; z: number; y: number; heading: number; speed: number; depthFraction: number;
+  home: THREE.Vector2; leash: number; phase: number; wiggle: number; seed: number;
+  wakeAt: number; turnA: number; turnB: number; nextJump: number; scare: number; jump?: Jump; school: Fish[]; pitch: number; roll: number; turn: number;
+}
+interface Ripple { age: number; life: number; size: number; x: number; z: number; active: boolean }
+export const rippleSlots = 48, rippleLife = 2.2;
+/** GLSL that turns the ripple list into expanding wave crests: a height-like term for shading and a gradient for tilting the surface normal. */
+export const rippleGlsl = {
+  declarations: `uniform vec4 uRipples[${rippleSlots}];\nuniform float uDrift;\nfloat gRippleWave; vec2 gRippleGrad;`,
+  compute: `
+    gRippleWave = 0.0; gRippleGrad = vec2(0.0);
+    for (int rippleIndex = 0; rippleIndex < ${rippleSlots}; rippleIndex++) {
+      vec4 ripple = uRipples[rippleIndex];
+      if (ripple.z < 0.0) continue;
+      vec2 centre = ripple.xy + vec2(0.0, uDrift * ripple.z * ${rippleLife.toFixed(1)});
+      vec2 offset = waterPoint - centre;
+      float distanceToCentre = max(length(offset), 0.001);
+      float band = distanceToCentre - (0.08 + ripple.z * ripple.w * 1.5);
+      float width = 0.012 + 0.03 * ripple.w;
+      float envelope = exp(-band * band / width) * pow(1.0 - ripple.z, 1.6) * min(1.0, ripple.w * 1.6);
+      float phase = band * 44.0;
+      gRippleWave += cos(phase) * envelope;
+      gRippleGrad += offset / distanceToCentre * (-sin(phase) * 44.0 * envelope - 2.0 * band / width * cos(phase) * envelope);
+    }`,
+  colour: `diffuseColor.rgb += vec3(0.5, 0.58, 0.56) * clamp(gRippleWave, -0.4, 0.8) * 0.7;`,
+  normal: `normal = normalize(normal + (viewMatrix * vec4(-gRippleGrad.x, 0.0, -gRippleGrad.y, 0.0)).xyz * 0.03);`,
+};
+
+const GRAVITY = 9.8;
+const angleDifference = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+
+/** Fish that wander in curved paths below the surface and now and then leap clear of the water. */
+export class FishLife {
+  readonly fish: Fish[] = [];
+  onSplash?: (x: number, y: number, z: number, strength: number) => void;
+  private readonly root = new THREE.Group();
+  private readonly ripples: Ripple[] = [];
+  /** Shader uniform: x, z, progress (negative when unused), size. Share it with every water material. */
+  readonly rippleUniform = { value: Array.from({ length: rippleSlots }, () => new THREE.Vector4(0, 0, -1, 1)) };
+  private readonly droplets: { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number }[] = [];
+  private readonly dropletPoints: THREE.Points;
+  private elapsed = 0;
+  private recycleTimer = 0;
+
+  private readonly field: WaterField;
+  private readonly random: () => number;
+
+  constructor(parent: THREE.Object3D, field: WaterField, random: () => number) {
+    this.field = field; this.random = random;
+    this.root.name = 'Fish'; parent.add(this.root);
+    for (let index = 0; index < rippleSlots; index++) this.ripples.push({ age: 0, life: rippleLife, size: 1, x: 0, z: 0, active: false });
+    const count = 48, positions = new Float32Array(count * 3).fill(-1000);
+    for (let index = 0; index < count; index++) this.droplets.push({ x: 0, y: -1000, z: 0, vx: 0, vy: 0, vz: 0, life: 0 });
+    const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    this.dropletPoints = new THREE.Points(geometry, new THREE.PointsMaterial({ color: '#e8f6f4', size: 0.07, transparent: true, opacity: 0.9, depthWrite: false }));
+    this.dropletPoints.frustumCulled = false; this.root.add(this.dropletPoints);
+    this.populate();
+  }
+
+  private place(habitat: FishHabitat, center?: THREE.Vector2): { x: number; z: number } | undefined {
+    for (let attempt = 0; attempt < 60; attempt++) {
+      let x: number, z: number;
+      if (habitat === 'pond') {
+        const angle = this.random() * Math.PI * 2, radius = Math.sqrt(this.random()) * 0.8;
+        x = this.field.pond.x + Math.cos(angle) * this.field.pond.rx * radius; z = this.field.pond.z + Math.sin(angle) * this.field.pond.rz * radius;
+      } else if (center) {
+        x = center.x + (this.random() - 0.5) * 3; z = center.y + (this.random() - 0.5) * 3;
+      } else {
+        z = this.field.riverZ[0] + this.random() * (this.field.riverZ[1] - this.field.riverZ[0]);
+        const river = this.field.river(z); x = river.x + (this.random() * 2 - 1) * river.half * 0.6;
+      }
+      const surface = this.field.surface(x, z);
+      if (surface !== undefined && surface - this.field.ground(x, z) > 0.35) return { x, z };
+    }
+    return undefined;
+  }
+
+  private populate(): void {
+    for (const kind of fishKinds) for (const spec of fishSpecies[kind].habitats) {
+      let school: Fish[] = [], center: THREE.Vector2 | undefined;
+      for (let index = 0; index < spec.count; index++) {
+        if (index % spec.school === 0) { school = []; center = undefined; }
+        const spot = this.place(spec.habitat, spec.habitat === 'river' ? center : undefined); if (!spot) continue;
+        center ??= new THREE.Vector2(spot.x, spot.z);
+        this.add(kind, spec.habitat, spot.x, spot.z, school, spec.habitat === 'pond' ? new THREE.Vector2(this.field.pond.x, this.field.pond.z) : center);
+      }
+    }
+  }
+
+  private add(kind: FishKind, habitat: FishHabitat, x: number, z: number, school: Fish[], home: THREE.Vector2): void {
+    const species = fishSpecies[kind], mesh = createFish(kind);
+    mesh.scale.multiplyScalar(1 + (this.random() - 0.5) * 0.25); mesh.rotation.order = 'YXZ';
+    const fish: Fish = {
+      kind, habitat, mesh, x, z, y: 0, heading: species.upstream ? Math.PI + (this.random() - 0.5) : this.random() * Math.PI * 2, speed: species.length * species.cruise,
+      depthFraction: 0.12 + this.random() * 0.3, home: home.clone(), leash: habitat === 'pond' ? 9 : kind === 'brown-trout' || kind === 'grayling' ? 10 : 16,
+      phase: this.random() * 10, wiggle: 0, seed: this.random() * 100, turnA: 0.5 + this.random() * 0.5, turnB: 0.9 + this.random() * 0.8,
+      nextJump: 4 + this.random() * (species.jumpEvery || 1) * 1.5, scare: 0, wakeAt: 0, school, pitch: 0, roll: 0, turn: 0,
+    };
+    const surface = this.field.surface(x, z) ?? 0; fish.y = surface - (surface - this.field.ground(x, z)) * fish.depthFraction;
+    school.push(fish); this.fish.push(fish); this.root.add(mesh); this.pose(fish);
+  }
+
+  /**
+   * Keeps fish where the walker can see them: whenever the river is within reach, any school that has been left far behind is
+   * moved up or down the river to a stretch near the walker. It happens well out of sight, so nobody notices.
+   */
+  private recycle(viewer: THREE.Vector3): void {
+    const [low, high] = this.field.riverZ;
+    let nearestZ = 0, nearest = Infinity;
+    for (let z = low; z <= high; z += 3) { const river = this.field.river(z), gap = Math.hypot(river.x - viewer.x, z - viewer.z); if (gap < nearest) { nearest = gap; nearestZ = z; } }
+    if (nearest > 70) return;
+    let moved = 0;
+    for (const school of new Set(this.fish.filter(fish => fish.habitat === 'river').map(fish => fish.school))) {
+      if (moved >= 2 || !school.length) continue;
+      const cx = school.reduce((sum, fish) => sum + fish.x, 0) / school.length, cz = school.reduce((sum, fish) => sum + fish.z, 0) / school.length;
+      if (Math.hypot(cx - viewer.x, cz - viewer.z) < 80 && Math.abs(cz - nearestZ) < 60) continue;
+      moved++;
+      const z0 = THREE.MathUtils.clamp(nearestZ + (this.random() * 2 - 1) * 45, low, high), river = this.field.river(z0), x0 = river.x + (this.random() * 2 - 1) * river.half * 0.4;
+      for (const fish of school) {
+        let x = x0, z = z0;
+        for (let attempt = 0; attempt < 20; attempt++) {
+          const tryX = x0 + (this.random() - 0.5) * 3, tryZ = z0 + (this.random() - 0.5) * 3;
+          if (this.depth(tryX, tryZ) > 0.35) { x = tryX; z = tryZ; break; }
+        }
+        const surface = this.field.surface(x, z) ?? fish.y, species = fishSpecies[fish.kind];
+        Object.assign(fish, { x, z, jump: undefined, scare: 0, heading: species.upstream ? Math.PI + (this.random() - 0.5) : this.random() * Math.PI * 2, nextJump: this.elapsed + 2 + this.random() * (species.jumpEvery || 1) });
+        fish.y = surface - Math.max(0.1, surface - this.field.ground(x, z)) * fish.depthFraction; fish.home.set(x0, z0);
+      }
+    }
+  }
+
+  private depth(x: number, z: number): number {
+    const surface = this.field.surface(x, z);
+    return surface === undefined ? 0 : surface - this.field.ground(x, z);
+  }
+
+  update(delta: number, viewer: THREE.Vector3): void {
+    delta = Math.min(delta, 0.05);
+    if (delta <= 0) return;
+    this.elapsed += delta;
+    this.recycleTimer -= delta;
+    if (this.recycleTimer <= 0) { this.recycleTimer = 1.5; this.recycle(viewer); }
+    for (const fish of this.fish) {
+      const near = Math.hypot(fish.x - viewer.x, fish.z - viewer.z) < 110;
+      fish.mesh.visible = near;
+      if (!near) continue;
+      if (fish.jump) this.fly(fish, delta); else this.swim(fish, delta, viewer);
+      this.pose(fish);
+    }
+    this.updateEffects(delta);
+  }
+
+  private swim(fish: Fish, delta: number, viewer: THREE.Vector3): void {
+    const species = fishSpecies[fish.kind], t = this.elapsed + fish.seed;
+    let turn = (Math.sin(t * fish.turnA) * 0.6 + Math.sin(t * fish.turnB + 1.7) * 0.4) * 0.8;
+    const lookahead = Math.max(1.0, fish.speed * 1.8 + species.length * 2);
+    const probe = (angle: number, far = lookahead) => this.depth(fish.x + Math.sin(fish.heading + angle) * far, fish.z + Math.cos(fish.heading + angle) * far);
+    const minimum = 0.2 + species.depth * species.length;
+    const ahead = probe(0), left = probe(-0.7), right = probe(0.7);
+    if (ahead < minimum || probe(0, lookahead * 0.5) < minimum) turn = (left > right ? -1 : 1) * 3.2;
+    else if (left < minimum) turn += 2.2; else if (right < minimum) turn -= 2.2;
+    const toHome = Math.atan2(fish.home.x - fish.x, fish.home.y - fish.z), away = Math.hypot(fish.home.x - fish.x, fish.home.y - fish.z);
+    if (away > fish.leash) turn -= Math.max(-1, Math.min(1, angleDifference(fish.heading, toHome))) * 1.6;
+    if (species.upstream && fish.habitat === 'river') turn -= angleDifference(fish.heading, Math.PI) * 0.22;
+    // Schooling: drift toward neighbours, but keep a body length apart.
+    if (fish.school.length > 1) {
+      let cx = 0, cz = 0;
+      for (const mate of fish.school) { cx += mate.x; cz += mate.z; }
+      cx /= fish.school.length; cz /= fish.school.length;
+      if (Math.hypot(cx - fish.x, cz - fish.z) > 1.2) turn -= Math.max(-1, Math.min(1, angleDifference(fish.heading, Math.atan2(cx - fish.x, cz - fish.z)))) * 0.7;
+      for (const mate of fish.school) if (mate !== fish) {
+        const gap = Math.hypot(mate.x - fish.x, mate.z - fish.z);
+        if (gap < species.length * 1.8) turn += Math.sign(angleDifference(fish.heading, Math.atan2(mate.x - fish.x, mate.z - fish.z)) || 1) * 1.1;
+      }
+    }
+    // A walker at the bank startles fish into a quick dart away.
+    const gap = Math.hypot(fish.x - viewer.x, fish.z - viewer.z);
+    if (gap < 3.2 && viewer.y - (this.field.surface(fish.x, fish.z) ?? 0) < 2.6) fish.scare = 1.1;
+    if (fish.scare > 0) {
+      fish.scare -= delta;
+      turn -= Math.max(-1, Math.min(1, angleDifference(fish.heading, Math.atan2(fish.x - viewer.x, fish.z - viewer.z)))) * 3;
+    }
+    fish.turn += (turn - fish.turn) * Math.min(1, delta * 4);
+    fish.heading += fish.turn * delta;
+    const cruise = species.length * species.cruise * (0.75 + 0.25 * Math.sin(t * 0.7)) * (fish.scare > 0 ? 2.8 : 1);
+    fish.speed += (cruise - fish.speed) * Math.min(1, delta * 2.5);
+    const current = fish.habitat === 'river' ? 0.22 : 0;
+    const nx = fish.x + Math.sin(fish.heading) * fish.speed * delta, nz = fish.z + Math.cos(fish.heading) * fish.speed * delta + current * delta;
+    if (this.depth(nx, nz) >= minimum * 0.8) { fish.x = nx; fish.z = nz; } else fish.heading += 0.9 * delta * 4;
+    // Cruise between a third and two thirds of the way down; dart a little shallower when startled.
+    const surface = this.field.surface(fish.x, fish.z) ?? fish.y, ground = this.field.ground(fish.x, fish.z), depth = Math.max(0.1, surface - ground);
+    const fraction = fish.depthFraction + Math.sin(t * 0.31) * 0.16;
+    const target = Math.min(surface - 0.08, Math.max(ground + 0.07 + species.depth * species.length, surface - depth * Math.max(0, fraction) * 0.9 - 0.05));
+    const previous = fish.y;
+    fish.y = Math.max(ground + 0.04, Math.min(surface - 0.04, fish.y + (target - fish.y) * Math.min(1, delta * 1.4)));
+    fish.pitch += (Math.atan2(fish.y - previous, Math.max(0.01, fish.speed * delta)) - fish.pitch) * Math.min(1, delta * 5);
+    fish.wiggle += delta * (2.2 + fish.speed / species.length * 2.4) * Math.PI;
+    // Fish near the surface push the water: a small ring every so often, bigger when startled or fast.
+    if (surface - fish.y < 0.3 + species.length * 0.4 && this.elapsed >= fish.wakeAt) {
+      this.ripple(fish.x - Math.sin(fish.heading) * species.length * 0.4, fish.z - Math.cos(fish.heading) * species.length * 0.4, species.length * (fish.scare > 0 ? 2.6 : 1.5));
+      fish.wakeAt = this.elapsed + (fish.scare > 0 ? 0.15 : 0.35 + (1 - Math.min(1, fish.speed)) * 0.3);
+    }
+    // Fish close to the walker leap more often, so there is always something to see.
+    if (species.jumpEvery && gap < 30 && fish.nextJump - this.elapsed > 9) fish.nextJump = this.elapsed + 2 + this.random() * 7;
+    // Leap.
+    if (species.jumpEvery && this.elapsed >= fish.nextJump) {
+      const vy = species.jumpSpeed * (0.9 + this.random() * 0.25), flight = 2 * vy / GRAVITY, reach = Math.max(0.9, species.length * 4.2);
+      const hx = Math.sin(fish.heading) * reach / flight, hz = Math.cos(fish.heading) * reach / flight;
+      let clear = depth > 0.4;
+      for (const fraction of [0.25, 0.5, 0.75, 1]) if (this.depth(fish.x + hx * flight * fraction, fish.z + hz * flight * fraction) < 0.3) clear = false;
+      if (clear) {
+        fish.jump = { vy, hx, hz, surface, splashedUp: false };
+        fish.nextJump = this.elapsed + species.jumpEvery * (0.5 + this.random());
+      } else fish.nextJump = this.elapsed + 3;
+    }
+  }
+
+  private fly(fish: Fish, delta: number): void {
+    const jump = fish.jump!, species = fishSpecies[fish.kind];
+    if (!jump.splashedUp) {
+      // Rise from below the surface toward the break-out point first.
+      jump.vy = Math.max(jump.vy, 2);
+    }
+    fish.y += jump.vy * delta; fish.x += jump.hx * delta; fish.z += jump.hz * delta;
+    jump.vy -= GRAVITY * delta;
+    fish.wiggle += delta * 38;
+    const target = Math.atan2(jump.vy, Math.hypot(jump.hx, jump.hz));
+    fish.pitch += (target - fish.pitch) * Math.min(1, delta * 12);
+    // The surface height changes along the river, so test against the water under the fish right now.
+    const surface = this.field.surface(fish.x, fish.z) ?? jump.surface;
+    if (!jump.splashedUp && fish.y > surface) { jump.splashedUp = true; this.splash(fish.x, surface, fish.z, species.length * 3.2); }
+    if (jump.splashedUp && jump.vy < 0 && fish.y < surface) {
+      this.splash(fish.x, surface, fish.z, species.length * 4);
+      fish.jump = undefined; fish.speed = species.length * species.cruise * 1.5; fish.y = surface - 0.1;
+    }
+  }
+
+  /** Starts an expanding ring on the water at x, z (also used by other animals). */
+  ripple(x: number, z: number, size: number): void {
+    const slot = this.ripples.find(item => !item.active) ?? this.ripples.reduce((a, b) => (a.age > b.age ? a : b));
+    Object.assign(slot, { x, z, size, age: 0, life: rippleLife, active: true });
+  }
+
+  private splash(x: number, y: number, z: number, size: number): void {
+    this.ripple(x, z, size);
+    let sprayed = 0;
+    for (const drop of this.droplets) {
+      if (sprayed >= 8) break;
+      if (drop.life > 0) continue;
+      const angle = this.random() * Math.PI * 2, outward = 0.3 + this.random() * 0.8;
+      Object.assign(drop, { x, y: y + 0.03, z, vx: Math.cos(angle) * outward, vz: Math.sin(angle) * outward, vy: 1.2 + this.random() * 1.8, life: 0.9 });
+      sprayed++;
+    }
+    this.onSplash?.(x, y, z, size);
+  }
+
+  private updateEffects(delta: number): void {
+    this.ripples.forEach((ripple, index) => {
+      const slot = this.rippleUniform.value[index];
+      if (!ripple.active) return;
+      ripple.age += delta;
+      if (ripple.age >= ripple.life) { ripple.active = false; slot.z = -1; return; }
+      slot.set(ripple.x, ripple.z, ripple.age / ripple.life, ripple.size);
+    });
+    const array = this.dropletPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+    this.droplets.forEach((drop, index) => {
+      if (drop.life > 0) {
+        drop.life -= delta; drop.vy -= GRAVITY * delta;
+        drop.x += drop.vx * delta; drop.y += drop.vy * delta; drop.z += drop.vz * delta;
+        const level = this.field.surface(drop.x, drop.z);
+        if (level !== undefined && drop.vy < 0 && drop.y < level) { this.ripple(drop.x, drop.z, 0.18); drop.life = 0; }
+        if (drop.life <= 0) drop.y = -1000;
+      }
+      array.setXYZ(index, drop.x, drop.y, drop.z);
+    });
+    array.needsUpdate = true;
+  }
+
+  private pose(fish: Fish): void {
+    const { mesh } = fish, bend = Math.min(1, 0.45 + fish.speed * 1.2);
+    mesh.position.set(fish.x, fish.y, fish.z);
+    mesh.rotation.set(-fish.pitch, fish.heading, THREE.MathUtils.clamp(-fish.turn * 0.12, -0.35, 0.35));
+    const front = mesh.getObjectByName('front')!, rear = mesh.getObjectByName('rear')!, tail = mesh.getObjectByName('tail')!;
+    front.rotation.y = Math.sin(fish.wiggle) * 0.05 * bend;
+    rear.rotation.y = Math.sin(fish.wiggle - 0.9) * 0.24 * bend + fish.turn * 0.05;
+    tail.rotation.y = Math.sin(fish.wiggle - 1.9) * 0.3 * bend;
+    for (const name of ['pectoralL', 'pectoralR']) {
+      const fin = front.getObjectByName(name); if (fin) fin.rotation.z = Math.sin(fish.wiggle * 0.5 + (fin.userData.side as number)) * 0.18;
+    }
+  }
+}

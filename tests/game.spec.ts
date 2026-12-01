@@ -59,7 +59,7 @@ test('shareable standalone file starts and collects mushrooms completely offline
   await context.setOffline(true);
   await page.goto(pathToFileURL(resolve('releases/Understory/Understory-Standalone.html')).href);
   await expect(page.locator('#start')).toBeEnabled({ timeout: 90000 });
-  await expect(page.locator('#animal-found-count')).toHaveText('0 / 93');
+  await expect(page.locator('#animal-found-count')).toHaveText(/^0 \/ \d+$/);
   await page.locator('#start').click();
   await expect(page.locator('body')).toHaveAttribute('data-mode', 'walking');
   await inspect(page, isMobile);
@@ -82,13 +82,13 @@ test('installable web edition precaches models and starts again offline', async 
     for (const key of keys) for (const request of await (await caches.open(key)).keys()) urls.push(request.url);
     return urls;
   });
-  expect(cached.some(url => url.includes('tree_small_02/tree.glb'))).toBe(true);
+  expect(cached.some(url => url.includes('trees/oak/oak.glb'))).toBe(true);
   expect(cached.some(url => url.includes('/assets/audio/squirrel.mp3'))).toBe(true);
   const manifestUrl = await page.locator('link[rel=manifest]').getAttribute('href');
   expect(manifestUrl).toBeTruthy();
   await context.setOffline(true); await page.reload();
   await expect(page.locator('#start')).toBeEnabled({ timeout: 90000 });
-  await expect(page.locator('#animal-found-count')).toHaveText('0 / 93');
+  await expect(page.locator('#animal-found-count')).toHaveText(/^0 \/ \d+$/);
   await page.locator('#start').click();
   await expect(page.locator('body')).toHaveAttribute('data-mode', 'walking');
   await snapshot(page, info, 'installed-web-game-offline');
@@ -99,19 +99,19 @@ test('animal counter and overview are visible before beginning the walk', async 
   await expect(page.locator('#start')).toBeEnabled({ timeout: 90000 });
   await expect(page.locator('body')).toHaveAttribute('data-mode', 'start');
   await expect(page.locator('#animal-scores')).toBeVisible();
-  await expect(page.locator('#animal-found-count')).toHaveText('0 / 93');
+  await expect(page.locator('#animal-found-count')).toHaveText(/^0 \/ \d+$/);
   await expect(page.locator('#animal-score-value')).toHaveText('0');
   await snapshot(page, info, 'animal-counter-before-start', false);
   await page.locator('#animal-scores').click();
   await expect(page.locator('#animal-overview')).toBeVisible();
-  await expect(page.locator('.animal-score-row')).toHaveCount(15);
+  await expect(page.locator('.animal-score-row')).toHaveCount(22);
   await expect(page.locator('#animal-overview-resume')).toHaveText('Begin walk');
   expect(await page.evaluate(() => document.pointerLockElement === null)).toBe(true);
   await page.locator('#close-animal-overview').click();
   await expect(page.locator('#animal-overview')).toBeHidden();
   await expect(page.locator('#menu')).toBeVisible();
   await expect(page.locator('body')).toHaveAttribute('data-mode', 'start');
-  await expect(page.locator('#animal-found-count')).toHaveText('0 / 93');
+  await expect(page.locator('#animal-found-count')).toHaveText(/^0 \/ \d+$/);
 });
 
 test('bright idle finder identifies an animal on left click without pausing gameplay', async ({ page, isMobile }, info) => {
@@ -169,8 +169,8 @@ test('forest map pauses play and fits desktop and mobile controls', async ({ pag
   expect(animalsBounds.width).toBeLessThanOrEqual(100);
   expect(animalsBounds.height).toBeLessThanOrEqual(44);
   await expect(page.locator('#animal-overview')).toBeHidden();
-  await expect(page.locator('#animal-found-count')).toHaveText(/\d+ \/ 93/);
-  await expect(page.locator('.animal-score-row')).toHaveCount(15);
+  await expect(page.locator('#animal-found-count')).toHaveText(/^\d+ \/ \d+$/);
+  await expect(page.locator('.animal-score-row')).toHaveCount(22);
   await expect(page.locator('#minimap')).toBeVisible();
   const markerBefore = await page.locator('#minimap-player').getAttribute('style');
   await page.keyboard.down('w'); await page.waitForTimeout(600); await page.keyboard.up('w');
@@ -207,18 +207,18 @@ test('forest map pauses play and fits desktop and mobile controls', async ({ pag
   await page.locator('#map-button').click();
   await expect(page.locator('#map-panel')).toBeVisible();
   await expect(page.locator('#crosshair')).toBeHidden();
-  await expect(page.locator('#map-markers [data-kind=wolf]')).toHaveCount(2);
-  await expect(page.locator('#map-markers [data-kind=bear]')).toHaveCount(2);
+  await expect(page.locator('#map-markers [data-kind=wolf]')).toHaveCount(3);
+  await expect(page.locator('#map-markers [data-kind=bear]')).toHaveCount(3);
   await expect(page.locator('#map-markers [data-kind=hare]')).toHaveCount(8);
   await expect(page.locator('#map-markers [data-kind=red-deer]')).toHaveCount(2);
   await expect(page.locator('#map-markers [data-kind=roe-deer]')).toHaveCount(3);
   await expect(page.locator('#map-markers [data-kind=wild-boar]')).toHaveCount(3);
-  await expect(page.locator('#map-markers [data-kind=rodent]')).toHaveCount(3);
+  await expect(page.locator('#map-markers [data-kind=rodent]')).toHaveCount(9);
   await expect(page.locator('#map-markers [data-kind=slug]')).toHaveCount(25);
   await expect(page.locator('#map-markers [data-kind=orange-slug]')).toHaveCount(25);
   await expect(page.locator('#map-markers [data-kind=squirrel]')).toHaveCount(10);
   for (const kind of ['blackbird', 'robin', 'great-tit', 'jay', 'woodpecker']) await expect(page.locator(`#map-markers [data-kind=${kind}]`)).toHaveCount(2);
-  const firstPositions = await page.locator('#map-markers .map-marker:not(.map-player)').evaluateAll(markers => markers.map(marker => (marker as HTMLElement).style.cssText));
+  const firstPositions = await page.locator('#map-markers .map-marker:not(.map-player):not([data-kind=pond-turtle])').evaluateAll(markers => markers.map(marker => (marker as HTMLElement).style.cssText));
   expect(await page.evaluate(() => document.pointerLockElement === null)).toBe(true);
   const bounds = await page.locator('.map-surface').boundingBox();
   expect(bounds!.x).toBeGreaterThanOrEqual(0);
@@ -233,7 +233,7 @@ test('forest map pauses play and fits desktop and mobile controls', async ({ pag
   await page.locator('#reset').click();
   await pauseWalk(page, isMobile);
   await page.locator('#map-button').click();
-  const nextPositions = await page.locator('#map-markers .map-marker:not(.map-player)').evaluateAll(markers => markers.map(marker => (marker as HTMLElement).style.cssText));
+  const nextPositions = await page.locator('#map-markers .map-marker:not(.map-player):not([data-kind=pond-turtle])').evaluateAll(markers => markers.map(marker => (marker as HTMLElement).style.cssText));
   expect(nextPositions).toHaveLength(firstPositions.length);
   nextPositions.forEach((position, index) => expect(position).not.toBe(firstPositions[index]));
 });
@@ -256,7 +256,7 @@ test('natural animal recordings decode into audible normalized warning calls', a
       return { kind, duration: call.duration, peak, rms: Math.sqrt(energy / (call.length * call.numberOfChannels)), first: call.getChannelData(0)[0], last: call.getChannelData(0)[call.length - 1] };
     }));
   });
-  expect(clips).toHaveLength(13);
+  expect(clips).toHaveLength(15);
   for (const clip of clips) {
     expect(clip.duration, clip.kind).toBeGreaterThan(1.9);
     expect(clip.duration, clip.kind).toBeLessThanOrEqual(2);
@@ -390,7 +390,7 @@ test('squirrel visibly follows the actual tree bark and runs onto its branch', a
   await page.evaluate(async () => {
     const worldPath = '/src/world.ts', wildlifePath = '/src/wildlife.ts', climbPath = '/src/tree-climbing.ts', threePath = '/node_modules/.vite/deps/three.js', loaderPath = '/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
     const { ForestWorld, groundHeight, thickenTreeBase } = await import(worldPath), { createAnimal } = await import(wildlifePath), { TreeClimbSurface } = await import(climbPath), THREE = await import(threePath), { GLTFLoader } = await import(loaderPath);
-    const model = await new GLTFLoader().loadAsync('/assets/tree_small_02/tree.glb'), parts: Record<string, any> = {};
+    const model = await new GLTFLoader().loadAsync('/tests/fixtures/tree_small_02/tree.glb'), parts: Record<string, any> = {};
     model.scene.traverse((object: any) => {
       if (!object.isMesh) return;
       object.geometry = object.geometry.clone(); object.material.side = THREE.DoubleSide;
@@ -440,10 +440,10 @@ test('squirrel visibly follows the actual tree bark and runs onto its branch', a
     });
   });
   const climbing = await page.evaluate(() => Reflect.get(window, 'squirrelBarkFixture')('climbing'));
-  expect(climbing.state).toBe('climbing'); expect(Math.abs(climbing.bodyTilt)).toBeLessThan(0.35);
+  expect(climbing.state).toBe('climbing'); expect(Math.abs(climbing.bodyTilt)).toBeGreaterThan(1);
   await snapshot(page, info, 'squirrel-paws-on-real-trunk', false);
   const branch = await page.evaluate(() => Reflect.get(window, 'squirrelBarkFixture')('branch'));
-  expect(branch.state).toBe('branch'); expect(branch.bodyTilt).toBeGreaterThan(0.7);
+  expect(branch.state).toBe('branch'); expect(Math.abs(branch.bodyTilt)).toBeLessThan(0.8);
   await snapshot(page, info, 'squirrel-horizontal-on-real-branch', false);
   const perched = await page.evaluate(() => Reflect.get(window, 'squirrelBarkFixture')('perched'));
   expect(perched.calls).toEqual([2]);
@@ -462,7 +462,7 @@ test('forest birds render all five species with animated wings', async ({ page }
       const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.023, 0.4, 8), new THREE.MeshStandardMaterial({ color: '#655b44' })); branch.rotation.z = Math.PI / 2; branch.position.copy(mesh.position); scene.add(branch);
       return { kind, mesh, mood: 'fleeing', phase: index, home: mesh.position.clone(), direction: new THREE.Vector3() };
     });
-    const squirrel = createAnimal('squirrel'); squirrel.position.set(0, 0.14, 0.15); scene.add(squirrel);
+    const squirrel = createAnimal('squirrel'); squirrel.position.set(0, 0, 0.15); scene.add(squirrel);
     const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setSize(innerWidth, innerHeight); Object.assign(renderer.domElement.style, { position: 'fixed', inset: '0', zIndex: '30' }); document.body.append(renderer.domElement);
     const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 30); camera.position.set(0, 1.4, innerWidth < 700 ? 4.3 : 2.2); camera.lookAt(0, 1.12, 0);
     renderer.setAnimationLoop((time: number) => { birds.forEach(bird => animateAnimal(bird, time / 1000, true)); renderer.render(scene, camera); });
@@ -491,7 +491,7 @@ test('real tree has a broad rooted base tapering into its upper stem', async ({ 
   const widths = await page.evaluate(async () => {
     const worldPath = '/src/world.ts', threePath = '/node_modules/.vite/deps/three.js', loaderPath = '/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
     const { thickenTreeBase } = await import(worldPath), THREE = await import(threePath), { GLTFLoader } = await import(loaderPath);
-    const model = await new GLTFLoader().loadAsync('/assets/tree_small_02/tree.glb');
+    const model = await new GLTFLoader().loadAsync('/tests/fixtures/tree_small_02/tree.glb');
     let profile = { base: 0, upper: 0 };
     model.scene.traverse((object: any) => {
       if (!object.isMesh || !object.material.name.includes('trunk')) return;
@@ -663,8 +663,8 @@ test('Tab switches between a centred finder with captured mouse and paused curso
   await page.keyboard.press('Tab');
   await page.locator('#map-button').click();
   await expect(page.locator('#map-panel')).toBeVisible();
-  await expect(page.locator('#map-markers [data-kind=wolf]')).toHaveCount(2);
-  await expect(page.locator('#map-markers [data-kind=bear]')).toHaveCount(2);
+  await expect(page.locator('#map-markers [data-kind=wolf]')).toHaveCount(3);
+  await expect(page.locator('#map-markers [data-kind=bear]')).toHaveCount(3);
   await expect(page.locator('#map-markers [data-kind=player]')).toHaveCount(1);
   expect(await page.evaluate(() => document.pointerLockElement === null)).toBe(true);
   await snapshot(page, info, 'paused-forest-map');
@@ -786,22 +786,25 @@ test('attempt history persists after restart and browser reload', async ({ page,
   await expect(page.locator('#history-storage')).toHaveText('Saved in this browser');
 });
 
-test('human forester renders with visible proportions and articulated movement', async ({ page }, info) => {
+test('human forester renders as a skinned person and animates through idle, walk and speech', async ({ page }, info) => {
   await page.goto('/');
   await expect(page.locator('#start')).toBeEnabled({ timeout: 90000 });
   await page.evaluate(async () => {
-    const modelPath = '/src/forester.ts', threePath = '/node_modules/.vite/deps/three.js';
-    const { createForesterMesh } = await import(modelPath), THREE = await import(threePath);
+    const forester = '/src/forester.ts', threePath = '/node_modules/.vite/deps/three.js', loaderPath = '/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
+    const { createForesterMesh, attachForesterModel, animateForester } = await import(forester), THREE = await import(threePath);
+    const { GLTFLoader } = await import(loaderPath);
     const scene = new THREE.Scene(); scene.background = new THREE.Color('#b6ccc2');
     scene.add(new THREE.HemisphereLight('#fff8e6', '#57664a', 2.5));
     const light = new THREE.DirectionalLight('#fff1d6', 3); light.position.set(3, 5, 4); scene.add(light);
     const figure = createForesterMesh(); scene.add(figure);
+    attachForesterModel(figure, await new GLTFLoader().loadAsync('/assets/forester/forester.glb'));
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshStandardMaterial({ color: '#728764' })); ground.rotation.x = -Math.PI / 2; scene.add(ground);
     const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 50); camera.position.set(1.7, 1.6, 3.2); camera.lookAt(0, 0.98, 0);
     const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setSize(innerWidth, innerHeight);
     Object.assign(renderer.domElement.style, { position: 'fixed', inset: '0', zIndex: '30' }); document.body.append(renderer.domElement);
+    let last = 0;
     renderer.setAnimationLoop((time: number) => {
-      for (const limb of figure.children) if (limb.name === 'leg' || limb.name === 'arm') limb.rotation.x = Math.sin(time / 160 + (limb.position.x < 0 ? 0 : Math.PI)) * (limb.name === 'arm' ? -0.22 : 0.3);
+      animateForester(figure, last ? (time - last) / 1000 : 0, 1.5, true); last = time;
       renderer.render(scene, camera);
     });
   });

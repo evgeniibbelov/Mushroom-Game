@@ -48,6 +48,30 @@
     "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/shrub_02/shrub_02_1k.gltf"
   },
   {
+    "asset": "fir_tree_01",
+    "source": "https://polyhaven.com/a/fir_tree_01",
+    "license": "CC0-1.0",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/fir_tree_01/fir_tree_01_1k.gltf"
+  },
+  {
+    "asset": "pine_tree_01",
+    "source": "https://polyhaven.com/a/pine_tree_01",
+    "license": "CC0-1.0",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/pine_tree_01/pine_tree_01_1k.gltf"
+  },
+  {
+    "asset": "fir_sapling",
+    "source": "https://polyhaven.com/a/fir_sapling",
+    "license": "CC0-1.0",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/fir_sapling/fir_sapling_1k.gltf"
+  },
+  {
+    "asset": "pine_sapling_small",
+    "source": "https://polyhaven.com/a/pine_sapling_small",
+    "license": "CC0-1.0",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/pine_sapling_small/pine_sapling_small_1k.gltf"
+  },
+  {
     "asset": "forest_floor",
     "source": "https://polyhaven.com/a/forest_floor",
     "license": "CC0-1.0"
@@ -55,11 +79,6 @@
   {
     "asset": "brown_mud_leaves_01",
     "source": "https://polyhaven.com/a/brown_mud_leaves_01",
-    "license": "CC0-1.0"
-  },
-  {
-    "asset": "bark_willow",
-    "source": "https://polyhaven.com/a/bark_willow",
     "license": "CC0-1.0"
   }
 ]

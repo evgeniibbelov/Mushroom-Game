@@ -18,5 +18,5 @@ export default defineConfig({
     { name: 'desktop', use: { viewport: { width: 1440, height: 900 } } },
     { name: 'mobile', use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 } },
   ],
-  webServer: { command: 'npm.cmd run dev -- --port 5173', url: 'http://localhost:5173', reuseExistingServer: true, timeout: 30000 },
+  webServer: { command: `${process.platform === 'win32' ? 'npm.cmd' : 'npm'} run dev -- --port 5173`, url: 'http://localhost:5173', reuseExistingServer: true, timeout: 30000 },
 });

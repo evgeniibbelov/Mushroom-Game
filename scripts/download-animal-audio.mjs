@@ -20,6 +20,8 @@ for (const [kind, title] of [
   ['roe-deer', 'File:Male roe deer growl.ogg'],
   ['bear', 'File:Yellowstone sound library - Grizzly Bears Roar - 001.mp3'],
   ['wolf', 'File:Wolf howls.ogg'],
+  ['elk', 'File:Moose mate.ogg'],
+  ['fox', 'File:Red Fox (Vulpes vulpes) (W1CDR0001529 BD12).ogg'],
   ['blackbird', 'File:Turdus merula 2.ogg'],
   ['robin', 'File:Erithacus rubecula - European Robin XC473253.mp3'],
   ['great-tit', 'File:Parus major - Great Tit XC129643.ogg'],

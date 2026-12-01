@@ -27,7 +27,7 @@ async function download(url, relative, expectedSize, base = root) {
   console.log(`${relative}: ${(bytes.length / 1048576).toFixed(1)} MB`);
 }
 
-for (const asset of ['tree_small_02', 'fern_02', 'garden_gloves_01', 'wicker_basket_01', 'street_rat', 'shrub_01', 'shrub_04', 'shrub_02']) {
+for (const asset of ['tree_small_02', 'fern_02', 'garden_gloves_01', 'wicker_basket_01', 'street_rat', 'shrub_01', 'shrub_04', 'shrub_02', 'pine_tree_01', 'pine_sapling_small']) {
   const manifest = await json(`https://api.polyhaven.com/files/${asset}`);
   const model = manifest.gltf['1k'].gltf;
   await download(model.url, `${asset}/model.gltf`, model.size, sourceRoot);
@@ -37,7 +37,7 @@ for (const asset of ['tree_small_02', 'fern_02', 'garden_gloves_01', 'wicker_bas
   records.push({ asset, source: `https://polyhaven.com/a/${asset}`, license: 'CC0-1.0', url: model.url });
 }
 
-for (const asset of ['forest_floor', 'brown_mud_leaves_01', 'bark_willow']) {
+for (const asset of ['forest_floor', 'brown_mud_leaves_01']) {
   const manifest = await json(`https://api.polyhaven.com/files/${asset}`);
   for (const map of ['Diffuse', 'nor_gl']) {
     const file = manifest[map]['1k'].jpg;

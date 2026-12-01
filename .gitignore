@@ -9,3 +9,8 @@ releases/
 .env
 .env.*
 !.env.example
+.venv-voice/
+
+deploy/amvera/dist/
+deploy/amvera/.git/
+.DS_Store

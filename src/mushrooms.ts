@@ -1,3 +1,4 @@
+import { language } from './i18n';
 export type MushroomKind = keyof typeof species;
 export type Location = 'world' | 'held' | 'basket';
 export type Decision = 'keep' | 'discard';
@@ -36,10 +37,13 @@ export const species = {
   'green-russula': { name: 'Green-cracking russula', edible: true, shape: 'russula', cap: '#7f9d5d', stem: '#f1efe6', underside: '#f0ecdc', spots: false, weightRange: [20, 70] },
   sickener: { name: 'The sickener', edible: false, shape: 'russula', cap: '#c42a28', stem: '#f3efe8', underside: '#f1ede0', spots: false, weightRange: [15, 50] },
   'milk-mushroom': { name: 'Milk mushroom', edible: true, shape: 'russula', cap: '#e9e2cb', stem: '#eee8d6', underside: '#ece4c9', spots: false, weightRange: [60, 200] },
-  'hen-of-the-woods': { name: 'Hen of the woods', edible: true, shape: 'frond', cap: '#7b6a54', stem: '#ddd5bf', underside: '#e8e1cf', spots: false, weightRange: [150, 450] },
+  'hen-of-the-woods': { name: 'Hen of the woods', edible: true, shape: 'frond', cap: '#a98240', stem: '#d9c58f', underside: '#e6d6a6', spots: false, weightRange: [150, 450] },
   'common-puffball': { name: 'Common puffball', edible: true, shape: 'puffball', cap: '#e6dcc4', stem: '#e6dcc4', underside: '#e6dcc4', spots: false, weightRange: [8, 30] },
   earthball: { name: 'Common earthball', edible: false, shape: 'puffball', cap: '#a98a3e', stem: '#a98a3e', underside: '#a98a3e', spots: false, weightRange: [20, 70] },
 } satisfies Record<string, SpeciesDefinition>;
+
+/** Boletes and fly agarics are what deer and elk go for. */
+export const grazedByDeer = (kind: MushroomKind): boolean => kind === 'fly-agaric' || (species[kind].shape === 'bolete' && kind !== 'devils-bolete');
 
 export const scientificNames: Record<MushroomKind, string> = {
   porcini: 'Boletus edulis', chanterelle: 'Cantharellus cibarius', 'fly-agaric': 'Amanita muscaria',
@@ -52,6 +56,9 @@ export const scientificNames: Record<MushroomKind, string> = {
   sickener: 'Russula emetica', 'milk-mushroom': 'Lactarius resimus', 'hen-of-the-woods': 'Grifola frondosa',
   'common-puffball': 'Lycoperdon perlatum', earthball: 'Scleroderma citrinum',
 };
+
+/** Common name in the chosen language. */
+export const mushroomName = (kind: MushroomKind): string => language === 'ru' ? russianNames[kind] : species[kind].name;
 
 export const russianNames: Record<MushroomKind, string> = {
   porcini: 'Белый гриб', chanterelle: 'Лисичка обыкновенная', 'fly-agaric': 'Мухомор красный',
@@ -75,6 +82,14 @@ export interface Specimen {
   decisions: Decision[];
   weightGrams: number;
   fallen: boolean;
+  /** Size multiplier of the world model; 1 for ordinary mushrooms. */
+  scale: number;
+  /** Rotation about the vertical axis of the world model. */
+  yaw: number;
+  /** Share (0-1) of the cap that deer or elk have eaten. */
+  eaten?: number;
+  /** Weight before any animal took a bite. */
+  fullWeightGrams?: number;
 }
 
 export interface Finding {
@@ -94,10 +109,10 @@ export class MushroomCollection {
   heldId: number | null = null;
   score = 0;
   gameOver = false;
-  gameOverReason: 'score' | 'wolf' | 'bear' | null = null;
+  gameOverReason: 'score' | 'wolf' | 'bear' | 'adder' | null = null;
   private readonly rewardedRejections = new Set<number>();
 
-  constructor(spawns: { kind: MushroomKind; position: Position }[]) {
+  constructor(spawns: { kind: MushroomKind; position: Position; scale?: number; yaw?: number }[]) {
     this.specimens = spawns.map((spawn, index) => ({
       id: index,
       kind: spawn.kind,
@@ -107,7 +122,10 @@ export class MushroomCollection {
       revealed: false,
       decisions: [],
       fallen: false,
-      weightGrams: Math.round(species[spawn.kind].weightRange[0] + ((index * 9301 + Object.keys(species).indexOf(spawn.kind) * 49297 + 6781) % 233280) / 233280 * (species[spawn.kind].weightRange[1] - species[spawn.kind].weightRange[0])),
+      scale: spawn.scale ?? 1,
+      yaw: spawn.yaw ?? 0,
+      // A sized spawn weighs in proportion to its size across the species range.
+      weightGrams: Math.round(species[spawn.kind].weightRange[0] + (spawn.scale === undefined ? ((index * 9301 + Object.keys(species).indexOf(spawn.kind) * 49297 + 6781) % 233280) / 233280 : Math.min(1, Math.max(0, spawn.scale - 0.5))) * (species[spawn.kind].weightRange[1] - species[spawn.kind].weightRange[0])),
     }));
   }
 
@@ -145,7 +163,7 @@ export class MushroomCollection {
     if (this.gameOver) this.gameOverReason = 'score';
     return {
       id: specimen.id,
-      name: information.name,
+      name: mushroomName(specimen.kind),
       edible: information.edible,
       decision,
       correct: decision === 'keep' ? information.edible : !information.edible,
@@ -159,7 +177,7 @@ export class MushroomCollection {
     return this.specimens.find(specimen => specimen.id === this.heldId);
   }
 
-  endWalk(reason: 'wolf' | 'bear'): boolean {
+  endWalk(reason: 'wolf' | 'bear' | 'adder'): boolean {
     if (this.gameOver) return false;
     this.score -= 20;
     this.gameOver = true;
@@ -183,7 +201,7 @@ export class MushroomCollection {
     const grouped = new Map<MushroomKind, { kind: MushroomKind; name: string; count: number; weightGrams: number }>();
     for (const id of this.basket) {
       const specimen = this.specimens[id];
-      const entry = grouped.get(specimen.kind) ?? { kind: specimen.kind, name: species[specimen.kind].name, count: 0, weightGrams: 0 };
+      const entry = grouped.get(specimen.kind) ?? { kind: specimen.kind, name: mushroomName(specimen.kind), count: 0, weightGrams: 0 };
       entry.count++;
       entry.weightGrams += specimen.weightGrams;
       grouped.set(specimen.kind, entry);
@@ -191,7 +209,7 @@ export class MushroomCollection {
     return [...grouped.values()];
   }
 
-  reset(spawns?: { kind: MushroomKind; position: Position }[]): void {
+  reset(spawns?: { kind: MushroomKind; position: Position; scale?: number; yaw?: number }[]): void {
     this.heldId = null;
     this.basket.clear();
     this.score = 0;

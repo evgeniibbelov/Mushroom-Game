@@ -1,0 +1,14 @@
+{
+  "greeting-first": "Good day to you, and welcome to the woodland.",
+  "greeting-1": "Good day again.",
+  "greeting-2": "Hello again, we meet once more.",
+  "greeting-3": "Ah, it is you again. Good day.",
+  "greeting-4": "Good to see you again.",
+  "introduction": "I am the forester of this woodland. It is my duty to look after the trees, the wildlife and everyone who walks here, and to make sure the rules of the forest are kept.",
+  "rules": "The rules of the forest are simple. You may gather mushrooms, but never more than two kilograms in your basket. Keep your distance from the animals, and do not chase or frighten them. A first offence earns a warning. After that, each offence is a fine of one thousand euros.",
+  "weight-warning": "I have looked in your basket, and it is over the two kilogram limit. Consider this a verbal warning. Next time there will be a fine.",
+  "weight-fine": "Your basket is over two kilograms again. That is a fine of one thousand euros.",
+  "wildlife-warning": "I saw that you disturbed the wildlife. Please give the animals more room. Consider this a verbal warning.",
+  "wildlife-fine": "You have disturbed the wildlife once more. That is a fine of one thousand euros.",
+  "all-clear": "I have checked your basket and the wildlife record, and everything is in order. Enjoy your walk."
+}

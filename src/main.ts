@@ -339,6 +339,8 @@ addEventListener('keydown', event => {
 });
 document.addEventListener('mousemove', event => {
 	if (!active || document.pointerLockElement !== canvas) return;
+	// Chrome on Windows can emit one huge movement delta when the pointer lock engages; drop it instead of spinning the view.
+	if (Math.abs(event.movementX) > 600 || Math.abs(event.movementY) > 600) return;
 	if (!inspection.inspecting) player.look(event.movementX, event.movementY);
 });
 canvas.addEventListener('pointerdown', event => {
@@ -391,7 +393,7 @@ async function boot(): Promise<void> {
 		const context = renderer.getContext();
 		const debugInfo = context.getExtension('WEBGL_debug_renderer_info');
 		const graphicsName = debugInfo ? String(context.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)) : '';
-		qualityLow = qualityLow || /swiftshader|llvmpipe|software/i.test(graphicsName);
+		qualityLow = qualityLow || /swiftshader|llvmpipe|software|microsoft basic render|\bwarp\b/i.test(graphicsName);
 		element<HTMLSelectElement>('quality').value = qualityLow ? 'low' : 'high';
 		renderer.setClearColor('#c7d9d6');
 		renderer.outputColorSpace = THREE.SRGBColorSpace;

@@ -164,7 +164,7 @@ describe('frogs', () => {
     let changes = 0, heading = frog.heading, x = frog.x, z = frog.z;
     for (let t = 0; t < 60 && frog.state !== 'swim'; t += 0.05) {
       life.update(0.05, far);
-      if (frog.state === 'swim') break;
+      if ((frog.state as string) === 'swim') break;
       if (Math.abs(frog.heading - heading) > 0.3 || Math.hypot(frog.x - x, frog.z - z) > 0.15) { changes++; heading = frog.heading; x = frog.x; z = frog.z; }
     }
     expect(changes).toBeGreaterThanOrEqual(5);

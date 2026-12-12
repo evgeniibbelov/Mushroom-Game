@@ -66,10 +66,17 @@ export function planGrip(model: THREE.Object3D, offsets: number[], heldScale: nu
   // Lower-middle of the stem, but low enough on short stems that the fingers stay under the cap.
   // The cap (or a tall cap's rim) can start below the stem's top, so measure room under the lowest cap point.
   const capFloor = Math.min(stem.top, ...lathes(model).slice(1).map(mesh => Math.min(...latheOutline(mesh).filter(point => point[0] > 0.04).map(point => point[1]))));
-  const grip = THREE.MathUtils.clamp(Math.min(stem.top * 0.45, capFloor - 0.13), -0.04, 0.13);
+  let grip = THREE.MathUtils.clamp(Math.min(stem.top * 0.45, capFloor - 0.13), -0.04, 0.13);
+  // A stem shorter than the finger band is pinched: the index finger and thumb sit on it just under the cap and the lower
+  // fingers curl loosely below the stem's foot instead of clenching it.
+  const short = stem.top < 0.22;
+  if (short) grip = Math.min(capFloor - 0.03, Math.max(stem.top * 0.6, stem.top - 0.05)) - offsets[0] / heldScale;
   return {
     grip,
-    radii: offsets.map(offset => stem.radiusAt(grip + offset / heldScale) * heldScale),
+    radii: offsets.map(offset => {
+      const height = grip + offset / heldScale;
+      return stem.radiusAt(height) * heldScale * (short && height < 0.01 ? 1.4 : 1);
+    }),
     thumbRadius: stem.radiusAt(grip) * heldScale,
   };
 }

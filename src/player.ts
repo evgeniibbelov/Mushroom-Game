@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { groundHeight, worldLimit } from './world';
+import type { Ladder } from './tower';
+
+/** Eye-to-body-centre offsets: the capsule centre sits 0.9 m above the feet. */
+const bodyLift = 0.9, climbSpeed = 1.7, ladderStandOff = 0.5;
+type Climb = { ladder: Ladder; s: number; phase: 'mount-up' | 'climb' | 'mount-down'; blend: number; lock: boolean; from: THREE.Vector3 };
 
 export class PlayerController {
   readonly camera = new THREE.PerspectiveCamera(66, innerWidth / innerHeight, 0.025, 160);
@@ -20,6 +25,12 @@ export class PlayerController {
   private jumpRequested = false;
   private wheelForward = 0;
   private wheelSideways = 0;
+  /** Ladders the walker can climb; set by the world. */
+  ladders: Ladder[] = [];
+  private climb: Climb | null = null;
+  get climbing(): boolean { return this.climb !== null; }
+  /** Progress up the current ladder, 0 (foot) to 1 (platform), or -1 when not climbing. */
+  get climbProgress(): number { return this.climb ? this.climb.s : -1; }
 
   constructor(physics: RAPIER.World) {
     this.physics = physics;
@@ -67,6 +78,8 @@ export class PlayerController {
     this.quiet = this.keys.has('KeyC') || !this.moving;
     this.running = this.moving && !this.keys.has('KeyC') && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'));
     if (direction.lengthSq() > 1) direction.normalize();
+    if (this.stepOff) { this.advanceStepOff(delta); return; }
+    if (this.climb || (enabled && this.tryStartClimb(direction))) { this.stepClimb(delta, enabled, forward); return; }
     direction.applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
     direction.multiplyScalar(enabled ? delta * (this.running ? 5.5 : this.keys.has('KeyC') ? 1.0 : 2.65) : 0);
     if (enabled) {
@@ -92,6 +105,89 @@ export class PlayerController {
     if (this.moving) this.walkingTime += delta;
   }
 
+  /** Where the body hangs on a ladder at progress `s`: the ladder plane, pushed out so the walker faces the rungs. */
+  private ladderBody(ladder: Ladder, s: number, out: THREE.Vector3): THREE.Vector3 {
+    out.lerpVectors(ladder.foot, ladder.top, s).addScaledVector(ladder.outward, ladderStandOff);
+    out.y = ladder.foot.y + (ladder.top.y - ladder.foot.y) * s + bodyLift;
+    return out;
+  }
+
+  /** Walking into the foot of a ladder starts the climb up; walking out of the platform gap toward it starts the climb down. */
+  private tryStartClimb(local: THREE.Vector3): boolean {
+    // After leaving a ladder the walker must let go of the keys once before another climb can start.
+    if (local.lengthSq() < 0.01) { this.climbBlocked = false; return false; }
+    if (this.verticalSpeed > 0.5 || this.climbBlocked) return false;
+    const position = this.body.translation();
+    const move = local.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
+    for (const ladder of this.ladders) {
+      const toward = -move.dot(ladder.outward);
+      const dx = position.x - ladder.foot.x, dz = position.z - ladder.foot.z;
+      const along = dx * ladder.outward.x + dz * ladder.outward.z, across = Math.abs(dx * -ladder.outward.z + dz * ladder.outward.x);
+      if (across < 0.55 && toward > 0.45 * move.length() && along > 0.1 && along < ladderStandOff + 0.65 && Math.abs(position.y - (ladder.foot.y + bodyLift)) < 1.1) {
+        this.climb = { ladder, s: 0, phase: 'mount-up', blend: 0, lock: false, from: new THREE.Vector3(position.x, position.y, position.z) };
+        return true;
+      }
+      const tx = position.x - ladder.landing.x, tz = position.z - ladder.landing.z;
+      const out = tx * ladder.outward.x + tz * ladder.outward.z, side = Math.abs(tx * -ladder.outward.z + tz * ladder.outward.x);
+      if (side < 0.5 && out > 0.1 && move.dot(ladder.outward) > 0.45 * move.length() && Math.abs(position.y - (ladder.top.y + bodyLift)) < 0.5) {
+        this.climb = { ladder, s: 1, phase: 'mount-down', blend: 0, lock: true, from: new THREE.Vector3(position.x, position.y, position.z) };
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private stepClimb(delta: number, enabled: boolean, forward: number): void {
+    const climb = this.climb!, ladder = climb.ladder, target = new THREE.Vector3();
+    this.moving = false; this.running = false; this.quiet = true; this.verticalSpeed = 0; this.jumpRequested = false;
+    // Climbing, the walker faces the rungs and the tower: the view swings round to them while mounting, then the head may turn about 80° either way but never back to the open air.
+    const facing = Math.atan2(ladder.outward.x, ladder.outward.z);
+    const turn = Math.atan2(Math.sin(facing - this.yaw), Math.cos(facing - this.yaw));
+    if (climb.phase === 'climb') this.yaw += (Math.abs(turn) > 1.4 ? turn - Math.sign(turn) * 1.4 : 0);
+    else this.yaw += turn * Math.min(1, delta * 6);
+    this.camera.rotation.set(this.pitch, this.yaw, 0);
+    if (!enabled) return;
+    if (climb.phase === 'mount-up' || climb.phase === 'mount-down') {
+      climb.blend = Math.min(1, climb.blend + delta / 0.5);
+      const t = climb.blend * climb.blend * (3 - 2 * climb.blend);
+      if (climb.phase === 'mount-up') this.ladderBody(ladder, 0, target).y = groundHeight(target.x, target.z) + bodyLift;
+      else this.ladderBody(ladder, 1, target);
+      this.body.setNextKinematicTranslation({ x: climb.from.x + (target.x - climb.from.x) * t, y: climb.from.y + (target.y - climb.from.y) * t, z: climb.from.z + (target.z - climb.from.z) * t });
+      if (climb.blend >= 1) { climb.phase = 'climb'; climb.blend = 0; }
+      return;
+    }
+    let input = THREE.MathUtils.clamp(forward, -1, 1);
+    // Stepping off the platform turns the walker to face the rungs: the key still held from walking toward the edge keeps them going down until it is released.
+    if (climb.lock) { if (input > 0) input = -1; else climb.lock = false; }
+    this.wheelForward -= Math.sign(this.wheelForward) * Math.min(Math.abs(this.wheelForward), delta * 2);
+    this.wheelSideways = 0;
+    const height = ladder.top.y - ladder.foot.y;
+    climb.s = THREE.MathUtils.clamp(climb.s + input * climbSpeed * delta / height, 0, 1);
+    this.walkingTime += Math.abs(input) * delta;
+    this.ladderBody(ladder, climb.s, target);
+    this.body.setNextKinematicTranslation({ x: target.x, y: target.y, z: target.z });
+    if (climb.s >= 1 && input > 0) {
+      // Over the edge and onto the floor: slide the body in over the platform.
+      this.climb = null; this.climbBlocked = true; this.beginStepOff(ladder, target);
+    } else if (climb.s <= 0 && input < 0) {
+      this.climb = null; this.climbBlocked = true; this.stepOff = { from: target.clone(), to: new THREE.Vector3(target.x + ladder.outward.x * 0.45, groundHeight(target.x + ladder.outward.x * 0.45, target.z + ladder.outward.z * 0.45) + bodyLift + 0.02, target.z + ladder.outward.z * 0.45), time: 0 };
+    }
+  }
+
+  private climbBlocked = false;
+  private stepOff: { from: THREE.Vector3; to: THREE.Vector3; time: number } | null = null;
+  private advanceStepOff(delta: number): void {
+    const move = this.stepOff!; move.time = Math.min(1, move.time + delta / 0.5);
+    const t = move.time * move.time * (3 - 2 * move.time);
+    this.moving = false; this.quiet = true; this.verticalSpeed = 0;
+    this.body.setNextKinematicTranslation({ x: move.from.x + (move.to.x - move.from.x) * t, y: move.from.y + (move.to.y - move.from.y) * t + Math.sin(t * Math.PI) * 0.12, z: move.from.z + (move.to.z - move.from.z) * t });
+    if (move.time >= 1) this.stepOff = null;
+  }
+
+  private beginStepOff(ladder: Ladder, from: THREE.Vector3): void {
+    this.stepOff = { from: from.clone(), to: new THREE.Vector3(ladder.landing.x, ladder.landing.y + bodyLift + 0.02, ladder.landing.z), time: 0 };
+  }
+
   syncCamera(_delta: number): void {
     const position = this.body.translation();
     this.camera.position.set(position.x, position.y + 0.70 + (this.moving ? Math.sin(this.walkingTime * 9) * 0.018 : 0), position.z);
@@ -111,6 +207,7 @@ export class PlayerController {
 
   reset(): void {
     this.clearInput();
+    this.climb = null; this.stepOff = null; this.climbBlocked = false;
     this.verticalSpeed = 0;
     this.body.setTranslation({ x: 0, y: groundHeight(0, 26) + 0.90, z: 26 }, true);
     this.body.setNextKinematicTranslation(this.body.translation());

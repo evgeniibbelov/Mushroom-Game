@@ -23,7 +23,10 @@ function texture(draw: (context: CanvasRenderingContext2D, size: number) => void
   return result;
 }
 
-const mushroomTemplates = new Map<MushroomKind, THREE.Group>();
+const mushroomTemplates = new Map<string, THREE.Group>();
+
+/** Cap families whose young fruiting bodies look clearly different: a closed, rounded button instead of a spread cap. */
+export const hasYoungForm = (kind: MushroomKind): boolean => kind !== 'chanterelle' && ['bolete', 'amanita', 'parasol', 'bell', 'round', 'russula'].includes(species[kind].shape);
 
 interface CustomProfile { stem?: number[][]; cap?: number[][]; ring?: [number, number]; }
 
@@ -71,7 +74,7 @@ function finalize(group: THREE.Group): THREE.Group {
   return group;
 }
 
-function capMushroom(kind: MushroomKind): THREE.Group {
+function capMushroom(kind: MushroomKind, young = false): THREE.Group {
   const mushroom = new THREE.Group();
   const appearance = species[kind];
   const family = appearance.shape;
@@ -238,6 +241,19 @@ function capMushroom(kind: MushroomKind): THREE.Group {
   if (family === 'bell') capProfile = [[0, 0.31], [0.055, 0.31], [0.12, 0.31], [0.145, 0.32], [0.11, 0.39], [0.06, 0.46], [0, 0.475]];
   if (family === 'round') capProfile = [[0, 0.31], [0.05, 0.31], [0.12, 0.31], [0.155, 0.32], [0.135, 0.36], [0.07, 0.39], [0, 0.395]];
   if (custom?.cap) capProfile = custom.cap;
+  if (young) {
+    // A young cap is a rounded button: narrower, its margin curled down against the stem, the veil still closed.
+    const base = capProfile[0][1];
+    const widest = Math.max(...capProfile.map(point => point[0])) * 0.66, rise = Math.max(...capProfile.map(point => point[1])) - base;
+    const stretch = THREE.MathUtils.clamp(widest * 0.95 / rise, 1.1, 3.2);
+    capProfile = capProfile.map(([radius, height], index) => [radius * 0.66, base + (height - base) * stretch - (index >= 1 && index <= 3 ? 0.03 * (index / 3) : 0)]);
+    if (family === 'parasol' || family === 'russula') {
+      // These caps are flat discs when grown; the young button is a plain dome with its margin tucked in.
+      const radiusMax = widest, top = radiusMax * 0.9;
+      capProfile = [[0.012, base], [radiusMax * 0.4, base - 0.004], [radiusMax * 0.8, base - 0.012], [radiusMax, base + 0.01],
+        ...[0.35, 0.7, 1.0, 1.3, 1.5].map(angle => [radiusMax * Math.cos(angle), base + 0.01 + top * Math.sin(angle)] as number[]), [0, base + 0.01 + top]];
+    }
+  }
   const capGeometry = new THREE.LatheGeometry(capProfile.map(point => new THREE.Vector2(point[0], point[1])), 64);
   const positions = capGeometry.attributes.position;
   const ripple = (angle: number, radius: number) => {
@@ -298,7 +314,7 @@ function capMushroom(kind: MushroomKind): THREE.Group {
   const detailColor = ({ porcini: '#968764', 'saffron-milkcap': '#d9843a', 'devils-bolete': '#a8321f', 'slippery-jack': '#c9a62e', 'green-russula': '#ece6d4', sickener: '#ece6d4', 'milk-mushroom': '#e5dcc0', 'honey-fungus': '#d9c9a0', 'birch-bolete': '#cfc7aa', 'aspen-bolete': '#cfc7aa' } as Partial<Record<MushroomKind, string>>)[kind] ?? '#c5ad7d';
   if (details.length) mushroom.add(new THREE.Mesh(mergeGeometries(details), new THREE.MeshStandardMaterial({ color: detailColor, roughness: 1 })));
   details.forEach(geometry => geometry.dispose());
-  const ring = custom?.ring ?? (family === 'amanita' || family === 'parasol' || kind === 'destroying-angel' ? [0.048, 0.216] : null);
+  const ring = young ? null : custom?.ring ?? (family === 'amanita' || family === 'parasol' || kind === 'destroying-angel' ? [0.048, 0.216] : null);
   if (ring) {
     const collar = new THREE.Mesh(new THREE.ConeGeometry(ring[0], ring[0] * 0.5, 32, 1, true), undersideMaterial);
     collar.position.y = ring[1];
@@ -317,10 +333,11 @@ function frondMushroom(kind: MushroomKind): THREE.Group {
   const random = randomGenerator(Object.keys(species).indexOf(kind) * 37 + 18);
   const core = new THREE.Color('#ecdca8'), mid = new THREE.Color('#e4cc86'), tip = new THREE.Color('#bf9040'), dark = new THREE.Color('#7a5420');
   // Several overlapping sub-clumps of unequal size make the outline irregular.
-  const clumps = [[0, 0.06, 0.1, 1], [-0.085, 0.04, 0.085, 0.7], [0.09, 0.038, 0.09, 0.75], [0.02, 0.03, 0.19, 0.6], [-0.05, 0.028, 0.17, 0.5]];
+  // A full-grown hen is a tall, rounded mass of curls, roughly the size of one to two heads: about 40 cm across and 25 cm high at scale 1.
+  const clumps = [[0, 0.11, 0.13, 1.45], [-0.11, 0.08, 0.12, 1.05], [0.115, 0.08, 0.125, 1.1], [0.02, 0.07, 0.24, 0.95], [-0.05, 0.15, 0.2, 0.9], [0.06, 0.17, 0.12, 0.8]];
   const ribbons: THREE.BufferGeometry[] = [];
   const side = new THREE.Vector3(), normal = new THREE.Vector3(), point = new THREE.Vector3();
-  for (let index = 0; index < 650; index++) {
+  for (let index = 0; index < 1100; index++) {
     const [cx, cy, cz, size] = clumps[Math.min(clumps.length - 1, Math.floor(Math.pow(random(), 1.5) * clumps.length))];
     const polar = Math.acos(1 - random() * 0.9), azimuth = random() * Math.PI * 2;
     const direction = new THREE.Vector3(Math.sin(polar) * Math.cos(azimuth), Math.cos(polar) * 0.75 + 0.05, Math.sin(polar) * Math.sin(azimuth) * 0.9 + 0.1).normalize();
@@ -328,16 +345,16 @@ function frondMushroom(kind: MushroomKind): THREE.Group {
     normal.crossVectors(side, direction).normalize();
     // Ribbons start inside the clump so the whole mass is filled, not just its surface.
     const start = new THREE.Vector3(cx, cy, cz).addScaledVector(direction, (0.2 + random() * 0.8) * 0.045 * size);
-    const length = (0.035 + random() * 0.05) * size, width = (0.011 + random() * 0.016) * size;
-    const phase = random() * 6.28, frequency = 9 + random() * 8, curl = 0.2 + random() * 0.5, shade = random();
-    const columns = 8, rows = 4, positions: number[] = [], colors: number[] = [], indices: number[] = [];
+    const length = (0.04 + random() * 0.045) * size, width = (0.018 + random() * 0.024) * size;
+    const phase = random() * 6.28, frequency = 8 + random() * 8, curl = 0.5 + random() * 0.7, shade = random();
+    const columns = 8, rows = 3, positions: number[] = [], colors: number[] = [], indices: number[] = [];
     for (let column = 0; column <= columns; column++) for (let row = 0; row <= rows; row++) {
       const u = column / columns, v = row / rows * 2 - 1;
       const span = width * (0.3 + 0.8 * Math.sin(u * Math.PI * 0.5)) * (1 - Math.pow(u, 5) * 0.75); // rounded lobe tips
       // Ruffle: the edges wave quickly while the whole ribbon curls up toward its sides.
       point.copy(start).addScaledVector(direction, length * u).addScaledVector(side, v * span)
-        .addScaledVector(normal, Math.sin(u * frequency + phase) * 0.0045 * u * (0.4 + Math.abs(v)) + v * v * span * curl * 0.7);
-      point.y = Math.max(point.y - u * u * 0.012, 0.005 + random() * 0.003);
+        .addScaledVector(normal, Math.sin(u * frequency + phase) * 0.007 * u * (0.4 + Math.abs(v)) + v * v * span * curl * 0.8);
+      point.y = Math.max(point.y - u * u * 0.02, 0.005 + random() * 0.003);
       positions.push(point.x, point.y, point.z);
       const warm = Math.min(1, u * 1.1 + shade * 0.25);
       const color = (warm < 0.5 ? core.clone().lerp(mid, warm * 2) : mid.clone().lerp(tip, (warm - 0.5) * 2)).lerp(dark, Math.max(0, u - 0.7) * (0.2 + shade * 0.5) * (0.4 + Math.abs(v) * 0.6));
@@ -354,7 +371,10 @@ function frondMushroom(kind: MushroomKind): THREE.Group {
     ribbon.computeVertexNormals();
     ribbons.push(ribbon);
   }
-  group.add(new THREE.Mesh(mergeGeometries(ribbons), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide })));
+  const merged = mergeGeometries(ribbons);
+  // Trim to about 41 cm across and sit the lowest curls on the ground.
+  merged.scale(0.88, 0.88, 0.88); merged.computeBoundingBox(); merged.translate(0, 0.004 - merged.boundingBox!.min.y, 0);
+  group.add(new THREE.Mesh(merged, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide })));
   ribbons.forEach(geometry => geometry.dispose());
   return finalize(group);
 }
@@ -436,8 +456,9 @@ function puffballMushroom(kind: MushroomKind): THREE.Group {
   return finalize(group);
 }
 
-function mushroomTemplate(kind: MushroomKind): THREE.Group {
+function mushroomTemplate(kind: MushroomKind, young = false): THREE.Group {
   const shape = species[kind].shape;
+  if (young && hasYoungForm(kind)) return capMushroom(kind, true);
   if (shape === 'frond') return frondMushroom(kind);
   if (shape === 'puffball') return puffballMushroom(kind);
   if (kind === 'chanterelle') return chanterelleMushroom();
@@ -501,9 +522,10 @@ export function biteMushroom(mushroom: THREE.Group, eaten: number, seed = 0): vo
   for (const part of parts) { part.visible = true; part.geometry = trimTriangles(part.userData.pristine, (x, _y, z) => dx * x + dz * z < threshold); }
 }
 
-export function createMushroom(kind: MushroomKind): THREE.Group {
-  if (!mushroomTemplates.has(kind)) mushroomTemplates.set(kind, mushroomTemplate(kind));
-  return mushroomTemplates.get(kind)!.clone();
+export function createMushroom(kind: MushroomKind, young = false): THREE.Group {
+  const key = young && hasYoungForm(kind) ? `${kind}:young` : kind;
+  if (!mushroomTemplates.has(key)) mushroomTemplates.set(key, mushroomTemplate(kind, young));
+  return mushroomTemplates.get(key)!.clone();
 }
 
 export function createGrassGeometry(): THREE.BufferGeometry {

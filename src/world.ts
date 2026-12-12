@@ -2,15 +2,24 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { createGrassGeometry, createLeafGeometry, createMeadowTexture, randomGenerator } from './models';
+import { createGrassGeometry, createLeafGeometry, createMeadowTexture, hasYoungForm, randomGenerator } from './models';
 import type { MushroomKind, Position } from './mushrooms';
 import { species } from './mushrooms';
-import { createAnimal, animateAnimal, animalRules, advanceAnimalWarning, advanceIdleWander, birdIdleStance, animalMovement, isRemoteAnimal, remoteDens, remoteAnimalLocation, birdSpecies, isBird, birdSongInterval, birdSongDelay, animalCallInterval, animalPopulation, animalWarningCalls, isSlug, isElk, isBrowser, isFox, foxBoundRate, AnimalDiscoveries } from './wildlife';
+import { createAnimal, animateAnimal, animalRules, advanceAnimalWarning, advanceIdleWander, birdIdleStance, animalMovement, isRemoteAnimal, remoteDens, remoteAnimalLocation, birdSpecies, isBird, birdSongInterval, birdSongDelay, animalCallInterval, animalPopulation, animalWarningCalls, isSlug, isElk, isBrowser, isFox, isHedgehog, foxBoundRate, AnimalDiscoveries } from './wildlife';
+import { advanceHedgehog, newHedgehogBehavior, poseHedgehog } from './hedgehog';
 import type { AnimalInstance, AnimalKind, RemoteAnimalKind } from './wildlife';
 import { FishLife, rippleGlsl } from './fish';
+import type { WaterField } from './fish';
 import { TurtleLife, createPondProps, poseTortoiseHead } from './turtle';
 import type { TurtleHooks } from './turtle';
 import { SnakeLife, isSnake, snakePopulation } from './snake';
+import { EagleLife } from './eagles';
+import { createTower, towerBaseHalf } from './tower';
+import type { Ladder, Tower } from './tower';
+import type { EagleSound } from './eagle-voice';
+import { FrogLife, createFrogStones, frogLoudness, planRiverStones } from './frog';
+import type { FrogHooks } from './frog';
+import { BeaverLife } from './beavers';
 import { Forester, FORESTER_MODEL_URL, animateForester, attachForesterModel, createForesterMesh } from './forester';
 import { TreeClimbSurface } from './tree-climbing';
 import { loadTreeModels, pickSpecies } from './trees';
@@ -19,6 +28,8 @@ import { AcornField } from './acorns';
 import { abandonForage, advanceForage } from './squirrel-forage';
 import { abandonBrowse, advanceBrowse } from './browsing';
 import type { MushroomHost } from './browsing';
+import { abandonRooting, advanceRooting, digPose } from './rooting';
+import { DigDebris } from './dig-debris';
 import type { BarkRoute } from './tree-climbing';
 import { BushLayer, bushAt, bushKinds, bushModel, bushSpecies, planBushes } from './bushes';
 import type { Bush, BushKind, BushModel } from './bushes';
@@ -65,20 +76,64 @@ export function pondField(x: number, z: number): number {
   return Math.hypot(dx / pond.rx, dz / pond.rz) / (1 + Math.sin(angle * 3 + 1) * 0.12 + Math.sin(angle * 5) * 0.07);
 }
 const riverEdge = 0.76;
+
+/** Beaver dam: a straight crest across the river. The river runs toward +z, so the pool lies at lower z and the starved reach at higher z. */
+export const damSite = { z: 8 };
+export const damState = { progress: 0.9 };
+const poolFade = { from: -24, full: -12 };
+let riverEdges: Float32Array | null = null;
+const edgeStep = 0.25, edgeFrom = -34, edgeTo = 70;
+export function setDamProgress(progress: number): void { damState.progress = THREE.MathUtils.clamp(progress, 0, 1); riverEdges = null; }
+/** How far the pool stands above the natural river at the dam. */
+export function poolRise(progress = damState.progress): number { return 0.08 + 0.22 * progress; }
+/** Water-surface shift caused by the dam at a river position: raised behind it, lowered below it. */
+export function damLift(z: number): number {
+  if (z < damSite.z - 0.5) return poolRise() * THREE.MathUtils.smoothstep(z, poolFade.from, poolFade.full);
+  const toTail = THREE.MathUtils.smoothstep(z, damSite.z - 0.5, damSite.z + 0.7);
+  return poolRise() * (1 - toTail) - (0.22 * toTail) * Math.exp(-Math.max(0, z - damSite.z - 0.7) / 12);
+}
+function naturalRiverSurface(z: number): number { return naturalGround(streamCenter(z), z) - 0.32; }
+export function riverSurface(z: number): number { return naturalRiverSurface(z) + damLift(z); }
+/** Height of the finished dam's crest, a little above the highest the pool will stand. */
+export const damCrest = () => naturalRiverSurface(damSite.z) + poolRise(1) + 0.42;
+/** The beavers have cleared the bank around their work: no trees or shrubs grow within this circle. */
+export const beaverClearing = () => ({ x: streamCenter(damSite.z) - 5, z: damSite.z - 4, radius: 14 });
+export function inBeaverClearing(x: number, z: number, margin = 0): boolean { const area = beaverClearing(); return Math.hypot(x - area.x, z - area.z) < area.radius + margin; }
+/** Edge of the water on one side of the river: the natural bank, or where the raised or lowered surface meets the real ground. */
+export function riverHalfWidth(z: number, side = 1): number {
+  const natural = streamHalfWidth(z, side), lift = Math.abs(damLift(z));
+  if (z < edgeFrom || z > edgeTo || lift < 0.004) return natural;
+  if (!riverEdges) {
+    const rows = Math.round((edgeTo - edgeFrom) / edgeStep) + 1;
+    riverEdges = new Float32Array(rows * 2);
+    for (let row = 0; row < rows; row++) {
+      const rowZ = edgeFrom + row * edgeStep, centre = streamCenter(rowZ), level = riverSurface(rowZ), lift = Math.abs(damLift(rowZ));
+      for (const [slot, sign] of [[0, -1], [1, 1]] as const) {
+        const nat = streamHalfWidth(rowZ, sign);
+        let found = 5.5;
+        for (let distance = nat * 0.4; distance < 5.5; distance += 0.1) {
+          if (groundHeight(centre + sign * distance, rowZ) >= level) { found = distance; break; }
+        }
+        riverEdges[row * 2 + slot] = nat + (found - nat) * Math.min(1, lift / 0.04);
+      }
+    }
+  }
+  const position = (z - edgeFrom) / edgeStep, row = Math.min(Math.floor(position), Math.round((edgeTo - edgeFrom) / edgeStep) - 1), fraction = position - row, slot = side < 0 ? 0 : 1;
+  return riverEdges[row * 2 + slot] * (1 - fraction) + riverEdges[(row + 1) * 2 + slot] * fraction;
+}
 /** Distance to open water, measured so that earlier thresholds tuned for a 0.76 m half-width river still keep clear of the banks. */
 export function streamDistance(x: number, z: number): number {
-  const river = Math.abs(z) <= streamExtent ? Math.abs(x - streamCenter(z)) - (streamHalfWidth(z, Math.sign(x - streamCenter(z)) || 1) - riverEdge) : Infinity;
+  const river = Math.abs(z) <= streamExtent ? Math.abs(x - streamCenter(z)) - (riverHalfWidth(z, Math.sign(x - streamCenter(z)) || 1) - riverEdge) : Infinity;
   const pondDistance = (pondField(x, z) - 1) * Math.min(pond.rx, pond.rz) + riverEdge;
   return Math.min(river, pondDistance);
 }
-export function riverSurface(z: number): number { return naturalGround(streamCenter(z), z) - 0.32; }
 export const pondSurface = () => naturalGround(pond.x, pond.z) - 0.3;
 /** Height of the water surface at a point, or undefined on dry land. */
 export function waterSurface(x: number, z: number): number | undefined {
   if (pondField(x, z) < 1) return pondSurface();
   if (Math.abs(z) > streamExtent) return undefined;
   const dx = x - streamCenter(z);
-  return Math.abs(dx) < streamHalfWidth(z, Math.sign(dx) || 1) ? riverSurface(z) : undefined;
+  return Math.abs(dx) < riverHalfWidth(z, Math.sign(dx) || 1) ? riverSurface(z) : undefined;
 }
 export function waterDepth(x: number, z: number): number {
   const surface = waterSurface(x, z);
@@ -241,6 +296,7 @@ export class ForestWorld {
   /** Set by the mushroom collection: lets deer and elk find and nibble boletes and fly agarics. */
   mushroomHost: MushroomHost | null = null;
   private readonly mushroomClaims = new Map<number, AnimalInstance>();
+  private readonly digDebris = new DigDebris(groundHeight);
   readonly discoveries = new AnimalDiscoveries();
   /** Low outer-branch perches, near enough to eye level that a walker can see the bird. */
   readonly birdPerches: { trunk: THREE.Vector3; position: THREE.Vector3 }[] = [];
@@ -256,7 +312,7 @@ export class ForestWorld {
   private foresterYaw = Number.NaN;
   readonly bushes: Bush[] = [];
   acorns!: AcornField;
-  onAnimalCall?: (kind: AnimalKind, distance: number, repeats?: number) => void;
+  onAnimalCall?: (kind: AnimalKind, distance: number, repeats?: number, volume?: number) => void;
   private grass: THREE.InstancedMesh | undefined;
   private bushLayer: BushLayer | undefined;
   private readonly occupiedBushes = new Set<Bush>();
@@ -279,6 +335,23 @@ export class ForestWorld {
   fish: FishLife | null = null;
   turtles: TurtleLife | null = null;
   snakes: SnakeLife | null = null;
+  /** Two eagles that hunt rats, frogs and snakes near the walker and feed them to four eaglets in a big nest. */
+  eagles: EagleLife | null = null;
+  /** Timber lookout tower beside the eyrie, and its climbable ladders. */
+  tower: Tower | null = null;
+  get ladders(): Ladder[] { return this.tower ? [this.tower.ladder] : []; }
+  /** Horizontal direction the walker faces, so the eagles hunt where it can be watched. */
+  readonly viewDirection = new THREE.Vector3(0, 0, -1);
+  private ratTemplate: { source: THREE.Group; chin: ReturnType<typeof splitRatChin> } | null = null;
+  onEagleSound?: (sound: EagleSound, distance: number, volume?: number) => void;
+  frogs: FrogLife | null = null;
+  beavers: BeaverLife | null = null;
+  private riverGeometry: THREE.BufferGeometry | undefined;
+  /** Frogs croak at their own pace and go off loudly when the walker draws near; being startled costs the walker nothing with the forester. */
+  private readonly frogHooks: FrogHooks = {
+    cry: (animal, distance, loud) => this.onAnimalCall?.('frog', distance, 1, loud ? frogLoudness : 1),
+    flee: animal => { this.discoveries.discover(animal); },
+  };
   private readonly turtleHooks: TurtleHooks = {
     advance: (animal, distance, delta) => advanceAnimalWarning(animal, distance, delta),
     cry: (animal, distance, first) => { if (first) this.disturbances++; this.onAnimalCall?.(animal.kind, distance, 1); },
@@ -290,6 +363,7 @@ export class ForestWorld {
 
   constructor() {
     this.scene.background = new THREE.Color('#c7d9d6');
+    this.scene.add(this.digDebris.group);
     this.scene.fog = new THREE.FogExp2('#c7d9d6', 0.015);
     this.scene.add(new THREE.HemisphereLight('#e4f2fa', '#63744a', 2.4));
     this.sun = new THREE.DirectionalLight('#fff2d2', 3.2);
@@ -342,6 +416,8 @@ export class ForestWorld {
     this.buildAcorns();
     this.buildWildlife(rodent.scene);
     this.buildFish();
+    this.buildBeavers();
+    this.buildEagles();
     return { glove: glove.scene, hand: handModel.scene, basket: basket.scene };
   }
 
@@ -420,7 +496,7 @@ export class ForestWorld {
     for (let attempt = 0; attempt < 10000 && this.treePositions.length < 900; attempt++) {
       const x = (random() - 0.5) * 230, z = (random() - 0.5) * 230;
       const habitat = habitatAt(x, z);
-      if (habitat === 'meadow' || streamDistance(x, z) < 2 || pathDistance(x, z) < 2.2 || Math.hypot(x, z - 26) < 4) continue;
+      if (habitat === 'meadow' || streamDistance(x, z) < 2 || pathDistance(x, z) < 2.2 || Math.hypot(x, z - 26) < 4 || inBeaverClearing(x, z)) continue;
       if (random() > (habitat === 'dense' ? 0.98 : habitat === 'sparse' ? 0.10 : 0.54)) continue;
       const spacing = habitat === 'dense' ? 1.8 : habitat === 'sparse' ? 9 : 4.3;
       if (this.treePositions.some(point => Math.hypot(point.x - x, point.z - z) < spacing)) continue;
@@ -433,7 +509,7 @@ export class ForestWorld {
     for (let attempt = 0, young = 0; attempt < 8000 && young < 420; attempt++) {
       const x = (random() - 0.5) * 230, z = (random() - 0.5) * 230;
       const habitat = habitatAt(x, z);
-      if (habitat === 'meadow' || streamDistance(x, z) < 2 || pathDistance(x, z) < 1.8 || Math.hypot(x, z - 26) < 4) continue;
+      if (habitat === 'meadow' || streamDistance(x, z) < 2 || pathDistance(x, z) < 1.8 || Math.hypot(x, z - 26) < 4 || inBeaverClearing(x, z)) continue;
       if (random() > (habitat === 'dense' ? 0.9 : habitat === 'sparse' ? 0.2 : 0.5)) continue;
       if (this.treePositions.some((point, index) => Math.hypot(point.x - x, point.z - z) < (index < this.adultTreeCount ? 2.2 + this.treeRadii[index] : 1.3))) continue;
       const options = youngModels(pickSpecies(x, z, habitatMix(habitat), random()));
@@ -523,7 +599,7 @@ export class ForestWorld {
         return { x: (random() - 0.5) * 200, z: (random() - 0.5) * 200 };
       },
       accept: (kind, x, z, radius) => {
-        if (Math.abs(x) > 100 || Math.abs(z) > 100) return false;
+        if (Math.abs(x) > 100 || Math.abs(z) > 100 || inBeaverClearing(x, z)) return false;
         const habitat = habitatAt(x, z);
         if (habitat === 'meadow' && !(kind === 'blackthorn' && meadows.some(area => Math.hypot(x - area.x, z - area.z) > area.radius - 1.5))) return false;
         if (kind === 'willow' ? streamDistance(x, z) < 1.8 : streamDistance(x, z) < radius * 0.6 + 1.4) return false;
@@ -561,6 +637,7 @@ export class ForestWorld {
     const bounds = new THREE.Box3().setFromObject(source);
     const center = bounds.getCenter(new THREE.Vector3());
     source.position.sub(new THREE.Vector3(center.x, bounds.min.y, center.z));
+    this.ratTemplate = { source, chin };
     for (let index = 0; index < 9; index++) {
       const rodent = new THREE.Group();
       const body = source.clone();
@@ -586,9 +663,13 @@ export class ForestWorld {
       ...remoteDens,
       ...Array.from({ length: animalPopulation.squirrel }, () => ({ kind: 'squirrel' as const, x: 0, z: 0 })),
       ...Array.from({ length: animalPopulation.tortoise }, () => ({ kind: 'tortoise' as const, x: 0, z: 0 })),
+      // Hoglets are placed after the adults and stay near the first two of them.
+      ...Array.from({ length: animalPopulation.hedgehog }, () => ({ kind: 'hedgehog' as const, x: 0, z: 0 })),
+      ...Array.from({ length: animalPopulation['hedgehog-juvenile'] }, () => ({ kind: 'hedgehog-juvenile' as const, x: 0, z: 0 })),
     ];
     const spawnRandom = randomGenerator(this.runSeed + 103);
     let remoteIndex = 0, sow: AnimalInstance | undefined, litter = 0, cow: AnimalInstance | undefined, calves = 0;
+    const hedgehogs: AnimalInstance[] = []; let hoglets = 0;
     for (const [index, placement] of placements.entries()) {
       const mesh = createAnimal(placement.kind, { cow: placement.cow });
       if (placement.kind === 'wild-boar') litter = 0;
@@ -596,6 +677,9 @@ export class ForestWorld {
         ? { x: sow.mesh.position.x + Math.sin(++litter * 2.4) * 1.1, z: sow.mesh.position.z + Math.cos(litter * 2.4) * 1.1, bush: sow.resting }
         : placement.kind === 'elk-calf' && cow
         ? { x: cow.mesh.position.x + Math.sin(++calves * 3.1) * 3, z: cow.mesh.position.z + Math.cos(calves * 3.1) * 3 }
+        : placement.kind === 'hedgehog-juvenile' && hedgehogs.length
+        ? this.hoglet(hedgehogs[hoglets++ % Math.min(2, hedgehogs.length)].mesh.position, spawnRandom)
+        : placement.kind === 'hedgehog' && !hedgehogs.length ? this.hedgehogStart(spawnRandom)
         : isRemoteAnimal(placement.kind)
         ? remoteAnimalLocation(remoteIndex++, spawnRandom)
         : placement.kind === 'hare' && !this.wildlife.some(animal => animal.kind === 'hare')
@@ -611,6 +695,8 @@ export class ForestWorld {
       const instance: AnimalInstance = { kind: placement.kind, mesh, mood: concealed ? 'hidden' : 'idle', direction: new THREE.Vector3(0, 0, 1), phase: index * 1.7, home: mesh.position.clone(), resting: location.bush };
       if (placement.cow) cow = instance;
       if (placement.kind === 'wild-boar') sow = instance; else if (placement.kind === 'boar-piglet') instance.mother = sow;
+      if (placement.kind === 'hedgehog') hedgehogs.push(instance);
+      else if (placement.kind === 'hedgehog-juvenile') instance.mother = hedgehogs[(hoglets - 1) % Math.min(2, hedgehogs.length)];
       this.wildlife.push(instance);
     }
     for (const animal of this.wildlife.filter(item => item.kind === 'rodent')) {
@@ -685,6 +771,16 @@ export class ForestWorld {
       });
   }
 
+  /** Fires one spray of soil and leaves at the snout each time a boar's tusks strike the ground. */
+  private throwSoil(animal: AnimalInstance): void {
+    const data = animal.mesh.userData, pose = digPose(animal, this.elapsed, animalCallInterval);
+    if (!pose) { data.digKey = undefined; return; }
+    if (pose.stroke < 0.9 || data.digKey === pose.key) return;
+    data.digKey = pose.key;
+    const yaw = animal.mesh.rotation.y, reach = animal.kind === 'wild-boar' ? 1.2 : 0.55, point = new THREE.Vector3(animal.mesh.position.x + Math.sin(yaw) * reach, 0, animal.mesh.position.z + Math.cos(yaw) * reach);
+    this.digDebris.burst(point, yaw, this.idleRandom, animal.kind === 'wild-boar' ? 1 : 0.5);
+  }
+
   private cry(animal: AnimalInstance, distance: number, repeats = 1): void {
     animal.mesh.userData.callAt = this.elapsed; animal.mesh.userData.callRepeats = repeats;
     this.onAnimalCall?.(animal.kind, distance, repeats);
@@ -733,6 +829,46 @@ export class ForestWorld {
     animateAnimal(animal, this.elapsed, moving, gait);
     poseTortoiseHead(mesh, this.elapsed, animal.phase, { moving, fleeing, hidden: state.hidden });
     mesh.userData.mood = animal.mood;
+  }
+
+  /**
+   * Hedgehogs forage all the time: they walk, sniff the ground and root in the leaf litter. Within a few metres of the walker they stop, face them and snort;
+   * closer than a metre they roll into a bristling ball and keep still until the walker has gone.
+   */
+  private updateHedgehog(animal: AnimalInstance, delta: number, camera: THREE.Vector3): void {
+    const mesh = animal.mesh, position = mesh.position;
+    const step = advanceHedgehog(animal, { elapsed: this.elapsed, delta, camera, random: this.idleRandom, blocked: point => this.blocksHedgehog(point) });
+    if (step.startedHuff || step.startedBall) this.discoveries.discover(animal);
+    if (step.cry) this.cry(animal, Math.hypot(position.x - camera.x, position.z - camera.z));
+    position.x = THREE.MathUtils.clamp(position.x, -worldLimit + 1, worldLimit - 1); position.z = THREE.MathUtils.clamp(position.z, -worldLimit + 1, worldLimit - 1);
+    position.y = groundHeight(position.x, position.z);
+    const behavior = animal.hedgehog!;
+    animal.mood = behavior.mode === 'huff' || behavior.mode === 'ball' ? 'alert' : 'idle';
+    poseHedgehog(mesh, this.elapsed, behavior, step.moving);
+    mesh.userData.mood = animal.mood;
+  }
+
+  private blocksHedgehog(point: THREE.Vector3): boolean {
+    return Math.abs(point.x) > worldLimit - 2 || Math.abs(point.z) > worldLimit - 2 || streamDistance(point.x, point.z) < 2.5 || pondField(point.x, point.z) < 1.15
+      || this.treePositions.some(tree => Math.hypot(point.x - tree.x, point.z - tree.z) < 0.7)
+      || this.bushes.some(bush => Math.hypot(point.x - bush.x, point.z - bush.z) < bush.radius + 0.15);
+  }
+
+  /** The first hedgehog lives close to the start, so the walker meets it early. */
+  private hedgehogStart(random: () => number): { x: number; z: number } {
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const x = -16 + random() * 10, z = 6 + random() * 12;
+      if (!this.blocksHedgehog(new THREE.Vector3(x, 0, z))) return { x, z };
+    }
+    return { x: -10, z: 12 };
+  }
+
+  private hoglet(mother: THREE.Vector3, random: () => number): { x: number; z: number } {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const angle = random() * Math.PI * 2, reach = 0.8 + random() * 1.2, x = mother.x + Math.sin(angle) * reach, z = mother.z + Math.cos(angle) * reach;
+      if (!this.blocksHedgehog(new THREE.Vector3(x, 0, z))) return { x, z };
+    }
+    return { x: mother.x + 1, z: mother.z };
   }
 
   private blocksTortoise(point: THREE.Vector3, fleeing: boolean): boolean {
@@ -909,24 +1045,30 @@ export class ForestWorld {
     this.waterTime.value = this.elapsed;
     this.fish?.update(delta, cameraPosition);
     this.acorns?.update(this.elapsed, this.idleRandom);
+    this.digDebris.update(delta);
     this.turtles?.update(delta, cameraPosition, this.turtleHooks);
+    this.beavers?.update(delta, cameraPosition, this.turtleHooks);
     this.snakes?.update(delta, cameraPosition, this.turtleHooks);
+    this.frogs?.update(delta, cameraPosition, this.frogHooks);
+    if (this.eagles) { this.eagles.facing.copy(this.viewDirection); this.eagles.update(delta, cameraPosition); }
     if (this.streamTexture) this.streamTexture.offset.y -= delta * 0.035;
     if (this.pondTexture) { this.pondTexture.offset.x += delta * 0.004; this.pondTexture.offset.y += delta * 0.0025; }
     for (const animal of this.wildlife) {
       if (isBird(animal.kind)) { this.updateBird(animal, delta, cameraPosition); continue; }
       if (animal.kind === 'squirrel') { this.updateSquirrel(animal, delta, cameraPosition); continue; }
-      if (animal.kind === 'pond-turtle' || isSnake(animal.kind)) continue;
+      if (animal.kind === 'pond-turtle' || animal.kind === 'frog' || animal.kind === 'beaver' || isSnake(animal.kind)) continue;
       if (animal.mother) {
         // Piglets stay with their mother: she is their home, and they lie down where she lies.
         animal.home.copy(animal.mother.mesh.position);
         if (animal.mother.mood === 'idle' || animal.mother.mood === 'alert') animal.resting = animal.mother.resting;
       }
       if (animal.kind === 'tortoise') { this.updateTortoise(animal, delta, cameraPosition); continue; }
+      if (isHedgehog(animal.kind)) { this.updateHedgehog(animal, delta, cameraPosition); continue; }
       const position = animal.mesh.position;
       const away = new THREE.Vector3(position.x - cameraPosition.x, 0, position.z - cameraPosition.z);
       const distance = away.length();
       if (animal.browse && animal.browse.task !== 'idle' && animal.mood !== 'idle') abandonBrowse(animal, { claims: this.mushroomClaims, elapsed: this.elapsed, random: this.idleRandom });
+      if (animal.rooting && animal.rooting.task !== 'idle' && animal.mood !== 'idle') abandonRooting(animal, { field: this.acorns, elapsed: this.elapsed, random: this.idleRandom });
       const alreadyFleeing = animal.mood === 'fleeing';
       const alreadyWarning = !!animal.warning;
       if (delta > 0 && advanceAnimalWarning(animal, distance, delta)) {
@@ -954,8 +1096,12 @@ export class ForestWorld {
       }
       let moving = false, walking = false;
       if (isSlug(animal.kind)) {
-        position.x += Math.sin(animal.phase) * animalRules.slug.speed * delta;
-        position.z += Math.cos(animal.phase) * animalRules.slug.speed * delta;
+        // Slugs wander: the heading drifts slowly and the glide pauses and resumes.
+        if (delta > 0) animal.phase += Math.sin(this.elapsed * 0.17 + animal.phase * 5) * delta * 0.35;
+        const glide = 0.15 + 0.85 * Math.max(0, Math.sin(this.elapsed * 0.4 + animal.phase * 3));
+        position.x += Math.sin(animal.phase) * animalRules.slug.speed * glide * delta;
+        position.z += Math.cos(animal.phase) * animalRules.slug.speed * glide * delta;
+        animal.mesh.rotation.y = animal.phase;
       } else if (animal.mood === 'fleeing') {
         animal.wander = undefined;
         const preferred = animalMovement(animal.kind, animal.mood, away, this.elapsed, animal.phase);
@@ -996,10 +1142,14 @@ export class ForestWorld {
         }
         if (!animal.resting) {
           const from = position.clone();
-          const browsing = delta > 0 && this.mushroomHost && isBrowser(animal.kind)
+          const digging = !!animal.rooting && animal.rooting.task !== 'idle';
+          const browsing = delta > 0 && !digging && this.mushroomHost && isBrowser(animal.kind)
             ? advanceBrowse(animal, { host: this.mushroomHost, claims: this.mushroomClaims, elapsed: this.elapsed, delta, random: this.idleRandom, calm: distance > animalRules[animal.kind].alert + 4 && animal.mood === 'idle', blocked: point => this.blocksWander(point, from) })
             : undefined;
-          walking = browsing ?? advanceIdleWander(animal, this.elapsed, delta, this.idleRandom, point => this.blocksWander(point, from));
+          const rooting = delta > 0 && browsing === undefined && animal.kind === 'wild-boar'
+            ? advanceRooting(animal, { field: this.acorns, elapsed: this.elapsed, delta, random: this.idleRandom, calm: distance > animalRules[animal.kind].alert + 4 && animal.mood === 'idle', blocked: point => this.blocksWander(point, from) })
+            : undefined;
+          walking = browsing ?? rooting ?? advanceIdleWander(animal, this.elapsed, delta, this.idleRandom, point => this.blocksWander(point, from));
         }
       }
       position.x = THREE.MathUtils.clamp(position.x, -worldLimit + 1, worldLimit - 1);
@@ -1008,6 +1158,7 @@ export class ForestWorld {
       if (animal.mood === 'fleeing') animal.resting = undefined;
       else if (alreadyFleeing && animal.mood === 'idle' && !isSlug(animal.kind) && animal.kind !== 'red-deer' && !isElk(animal.kind)) animal.resting = bushAt(this.bushes, position.x, position.z, 0.7);
       this.poseResting(animal, delta);
+      this.throwSoil(animal);
       animateAnimal(animal, this.elapsed, moving || walking, walking && !moving ? 0.4 : 1);
       animal.mesh.userData.mood = animal.mood;
     }
@@ -1044,6 +1195,7 @@ export class ForestWorld {
     this.lowQuality = low;
     this.lastCull = -1;
     this.sun.castShadow = !low;
+    if (this.eagles) this.eagles.nestRange = low ? 34 : 58;
     if (this.grass) this.grass.count = low ? 23000 : 75000;
     this.update(0, this.lastViewPosition);
   }
@@ -1058,13 +1210,13 @@ export class ForestWorld {
     this.forester.reset();
     this.foresterMesh.visible = false; this.foresterSpeaking = false; this.foresterYaw = Number.NaN; this.foresterJump = null; this.foresterAir = 0; this.foresterSide = 0; this.foresterSpeed = 0; this.foresterHeading = Number.NaN;
     let remoteIndex = 0;
-    let hareIndex = 0;
+    let hareIndex = 0, hedgehogIndex = 0;
     const usedPerches = new Set<THREE.Vector3>();
     this.occupiedBushes.clear();
-    this.turtles?.reset(); this.snakes?.reset();
+    this.turtles?.reset(); this.snakes?.reset(); this.frogs?.reset(); this.beavers?.reset(); this.eagles?.reset(this.lastViewPosition);
     this.acorns?.scatter(random);
     for (const animal of this.wildlife) {
-      if (animal.kind === 'pond-turtle' || isSnake(animal.kind)) continue;
+      if (animal.kind === 'pond-turtle' || animal.kind === 'frog' || animal.kind === 'beaver' || isSnake(animal.kind)) continue;
       if (isBird(animal.kind)) {
         const startIndex = animal.mesh.userData.startBird as number | undefined;
         if (startIndex !== undefined) {
@@ -1080,6 +1232,7 @@ export class ForestWorld {
       const mother = animal.mother?.mesh.position;
       const location: { x: number; z: number; bush?: Bush } = mother ? { x: mother.x + Math.sin(animal.phase * 3.1) * 1.1, z: mother.z + Math.cos(animal.phase * 3.1) * 1.1, bush: animal.mother!.resting }
         : den ? remoteAnimalLocation(remoteIndex - 1, random)
+        : animal.kind === 'hedgehog' && hedgehogIndex++ === 0 ? this.hedgehogStart(random)
         : animal.kind === 'hare' && hareIndex++ === 0 ? { x: 6 + random() * 14, z: 8 + random() * 8 } : this.animalLocation(animal.kind, random);
       animal.phase = random() * Math.PI * 2;
       animal.home.set(location.x, groundHeight(location.x, location.z), location.z);
@@ -1090,11 +1243,12 @@ export class ForestWorld {
       this.poseResting(animal, 0);
       animal.warning = undefined;
       abandonBrowse(animal, { claims: this.mushroomClaims, elapsed: this.elapsed, random: random });
-      animal.browse = undefined;
-      animal.squirrel = undefined; animal.tortoise = undefined; animal.wander = undefined; animal.mesh.rotation.x = 0;
+      animal.browse = undefined; abandonRooting(animal, { field: this.acorns, elapsed: this.elapsed, random }); animal.rooting = undefined;
+      animal.squirrel = undefined; animal.tortoise = undefined; animal.hedgehog = undefined; animal.wander = undefined; animal.mesh.rotation.x = 0;
       animal.mesh.visible = !isRemoteAnimal(animal.kind);
       animal.direction.set(0, 0, 1);
       animateAnimal(animal, 0, false);
+      if (isHedgehog(animal.kind)) poseHedgehog(animal.mesh, 0, newHedgehogBehavior(animal.home, 0), false);
     }
   }
 
@@ -1124,6 +1278,7 @@ export class ForestWorld {
       if (Math.hypot(x, z - 26) < 7) continue;
       // Tortoises live on dry ground, well away from the river and the pond.
       if (kind === 'tortoise' && (streamDistance(x, z) < 8 || habitatAt(x, z) === 'meadow')) continue;
+      if (isHedgehog(kind) && this.blocksHedgehog(new THREE.Vector3(x, 0, z))) continue;
       return { x, z };
     }
     return { x: 10 + random() * 8, z: 8 + random() * 8 };
@@ -1281,7 +1436,7 @@ export class ForestWorld {
     return closest;
   }
 
-  spawns(): { kind: MushroomKind; position: Position; scale?: number; yaw?: number }[] {
+  spawns(): { kind: MushroomKind; position: Position; scale?: number; yaw?: number; young?: boolean }[] {
     const random = randomGenerator(this.runSeed);
     const positions = [[(random() - 0.5) * 0.04, 23.4 + (random() - 0.5) * 0.12], [-1.45 + (random() - 0.5) * 0.10, 22 + (random() - 0.5) * 0.10], [1.4 + random(), 20.8 + random()]];
     for (let index = 0; index < 200; index++) {
@@ -1294,11 +1449,19 @@ export class ForestWorld {
     }
     const first: MushroomKind[] = ['porcini', 'fly-agaric', 'chanterelle'];
     const others = (Object.keys(species) as MushroomKind[]).filter(kind => !['porcini', 'fly-agaric', 'chanterelle', 'hen-of-the-woods'].includes(kind));
-    return [
+    const adults: { kind: MushroomKind; position: Position; scale?: number; yaw?: number; young?: boolean }[] = [
       ...positions.map(([x, z], index) => ({ kind: index < 3 ? first[index] : others[(index - 3) % others.length], position: { x, y: groundHeight(x, z), z } })),
       ...this.chanterelleGroups(),
-      ...this.henSpawns(),
+      ...this.porciniSpawns(),
     ];
+    // Mushrooms rarely grow alone: beside every second full-grown one stands a young, half-size, closed-capped sibling.
+    const youngRandom = randomGenerator(this.runSeed + 9127);
+    const young = adults.filter(spawn => hasYoungForm(spawn.kind) && (spawn.scale ?? 1) >= 0.9).filter((_, index) => index % 2 === 0).map(parent => {
+      const angle = youngRandom() * Math.PI * 2, distance = 0.22 + youngRandom() * 0.18;
+      const x = parent.position.x + Math.cos(angle) * distance, z = parent.position.z + Math.sin(angle) * distance;
+      return { kind: parent.kind, position: { x, y: groundHeight(x, z), z }, scale: (parent.scale ?? 1) * (0.42 + youngRandom() * 0.16), yaw: youngRandom() * Math.PI * 2, young: true };
+    });
+    return [...adults, ...young, ...this.henSpawns()];
   }
 
   /** Chanterelles fruit in groups: fourteen patches beside the trail holding between one and nine mushrooms each, in mixed sizes. */
@@ -1322,6 +1485,21 @@ export class ForestWorld {
     return result;
   }
 
+  /** Seven extra porcini beside the trail, from a small young button to a full-grown cap. */
+  private porciniSpawns(): { kind: MushroomKind; position: Position; scale: number; yaw: number }[] {
+    const random = randomGenerator(this.runSeed + 7013);
+    const sizes = [0.55, 0.68, 0.8, 0.92, 1.05, 1.18, 0.74];
+    const result: { kind: MushroomKind; position: Position; scale: number; yaw: number }[] = [];
+    for (let attempts = 0; result.length < sizes.length && attempts < 600; attempts++) {
+      const point = trail.getPoint(random()), angle = random() * Math.PI * 2, distance = 1.4 + random() * 5;
+      const x = point.x + Math.cos(angle) * distance, z = point.z + Math.sin(angle) * distance;
+      if (streamDistance(x, z) > 1.2 && Math.hypot(x, z - 26) > 5 && !this.treePositions.some(tree => Math.hypot(tree.x - x, tree.z - z) < 0.8) && !this.bushes.some(bush => Math.hypot(bush.x - x, bush.z - z) < bush.radius + 0.4)) {
+        result.push({ kind: 'porcini', position: { x, y: groundHeight(x, z), z }, scale: sizes[result.length], yaw: random() * Math.PI * 2 });
+      }
+    }
+    return result;
+  }
+
   /** Ten hens of the woods, each hugging the foot of a different tree beside the trail, in ten sizes. */
   private henSpawns(): { kind: MushroomKind; position: Position; scale: number; yaw: number }[] {
     const random = randomGenerator(this.runSeed + 6007);
@@ -1339,14 +1517,91 @@ export class ForestWorld {
     return chosen.map((tree, index) => {
       const angle = random() * Math.PI * 2;
       const x = tree.trunk.x + Math.cos(angle) * tree.girth, z = tree.trunk.z + Math.sin(angle) * tree.girth;
-      return { kind: 'hen-of-the-woods' as MushroomKind, position: { x, y: groundHeight(x, z), z }, scale: 0.5 + (index + random() * 0.6) / 10 * 0.9, yaw: Math.atan2(Math.cos(angle), Math.sin(angle)) };
+      return { kind: 'hen-of-the-woods' as MushroomKind, position: { x, y: groundHeight(x, z), z }, scale: 0.8 + (index + random() * 0.6) / 10 * 0.6, yaw: Math.atan2(Math.cos(angle), Math.sin(angle)) };
     });
+  }
+
+  /** The eyrie sits near the top of the tallest sparse-woodland tree beside the first stretch of trail; the eagles live around it. */
+  private buildEagles(): void {
+    const template = this.ratTemplate; if (!template) return;
+    let best = -1, bestScore = -Infinity;
+    for (let index = 0; index < this.adultTreeCount; index++) {
+      const trunk = this.treePositions[index], model = this.treeModels[index], fromStart = Math.hypot(trunk.x, trunk.z - 26), trail = pathDistance(trunk.x, trunk.z), habitat = habitatAt(trunk.x, trunk.z);
+      if (fromStart < 20 || fromStart > 60 || trail < 5 || trail > 18 || streamDistance(trunk.x, trunk.z) < 6 || (habitat !== 'woodland' && habitat !== 'sparse')) continue;
+      const height = model.height * this.treeMatrices[index].elements[5];
+      const crowd = this.treePositions.reduce((count, other, otherIndex) => otherIndex < this.adultTreeCount && otherIndex !== index && Math.hypot(other.x - trunk.x, other.z - trunk.z) < 7 ? count + 1 : count, 0);
+      const score = height * 1.5 - crowd * 1.3 - Math.abs(fromStart - 36) * 0.12 + (model.species === 'pine' ? 3 : model.species === 'spruce' ? -2 : 0);
+      if (score > bestScore) { bestScore = score; best = index; }
+    }
+    if (best < 0) return;
+    const trunk = this.treePositions[best], model = this.treeModels[best], height = model.height * this.treeMatrices[best].elements[5];
+    // The nest leans out toward the nearest bit of trail, so it is seen from below as one walks by.
+    let nearest = pathSamples[0];
+    for (const point of pathSamples) if (Math.hypot(point.x - trunk.x, point.z - trunk.z) < Math.hypot(nearest.x - trunk.x, nearest.z - trunk.z)) nearest = point;
+    const side = Math.atan2(nearest.z - trunk.z, nearest.x - trunk.x);
+    this.eagles = new EagleLife(this.scene, {
+      ground: groundHeight, limit: worldLimit,
+      clearance: (x, z) => {
+        if (Math.abs(x) > worldLimit - 4 || Math.abs(z) > worldLimit - 4) return -1;
+        let gap = Math.min(8, streamDistance(x, z) - 1.6);
+        for (let index = 0; index < this.treePositions.length; index++) {
+          const tree = this.treePositions[index], dx = Math.abs(tree.x - x), dz = Math.abs(tree.z - z);
+          if (dx < gap + 3 && dz < gap + 3) gap = Math.min(gap, Math.hypot(dx, dz) - this.treeRadii[index] - 0.4);
+        }
+        for (const bush of this.bushes) gap = Math.min(gap, Math.hypot(bush.x - x, bush.z - z) - bush.radius);
+        return gap;
+      },
+      makeRat: () => {
+        const rodent = new THREE.Group(), body = template.source.clone();
+        rodent.add(body);
+        if (template.chin) rodent.userData.jaw = attachRatJaw(body, template.chin);
+        rodent.scale.setScalar(2.1);
+        return rodent;
+      },
+      nest: { trunk: trunk.clone(), trunkRadius: Math.max(0.12, model.baseRadius * 0.3), height: height * 0.9, side },
+    }, randomGenerator(this.runSeed + 1777));
+    this.eagles.onSound = (sound, distance, volume) => this.onEagleSound?.(sound, distance, volume);
+    this.buildTower(this.eagles.nestOrigin, side);
+  }
+
+  /** A lookout tower on open ground a few metres from the eyrie, to one side of the eagles' approach, its platform level with the nest. */
+  private buildTower(nest: THREE.Vector3, side: number): void {
+    const field = this.eagles; if (!field) return;
+    let best: { x: number; z: number; score: number } | null = null;
+    for (let step = 0; step < 90; step++) {
+      const angle = side + (step % 2 ? 1 : -1) * (Math.PI / 2 + (Math.floor(step / 2) - 22) * 0.09), radius = 6.5 + (step % 5) * 1.4;
+      const x = nest.x + Math.cos(angle) * radius, z = nest.z + Math.sin(angle) * radius;
+      const height = nest.y - groundHeight(x, z) + 1.1, half = towerBaseHalf(height) + 1.4;
+      if (height < 4 || Math.abs(x) > worldLimit - 8 || Math.abs(z) > worldLimit - 8 || streamDistance(x, z) < half + 3) continue;
+      let clear = Infinity;
+      for (let index = 0; index < this.treePositions.length; index++) {
+        const tree = this.treePositions[index], gap = Math.hypot(tree.x - x, tree.z - z) - this.treeRadii[index];
+        if (gap < clear) clear = gap;
+      }
+      for (const bush of this.bushes) clear = Math.min(clear, Math.hypot(bush.x - x, bush.z - z) - bush.radius);
+      if (clear < half) continue;
+      let low = Infinity, high = -Infinity;
+      for (const [dx, dz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const g = groundHeight(x + dx * half, z + dz * half); low = Math.min(low, g); high = Math.max(high, g); }
+      const score = -(high - low) * 2 - Math.abs(radius - 7.5) * 0.5 - pathDistance(x, z) * 0.15 - Math.abs(step) * 0.01;
+      if (!best || score > best.score) best = { x, z, score };
+    }
+    if (!best) return;
+    // The ladder faces the nearest bit of trail, so walkers meet it as they approach.
+    let nearest = pathSamples[0];
+    for (const point of pathSamples) if (Math.hypot(point.x - best.x, point.z - best.z) < Math.hypot(nearest.x - best.x, nearest.z - best.z)) nearest = point;
+    const yaw = Math.atan2(nearest.x - best.x, nearest.z - best.z);
+    const tower = createTower({ x: best.x, z: best.z, ground: groundHeight, yaw, platformHeight: nest.y - groundHeight(best.x, best.z) + 1.1 });
+    this.scene.add(tower.group);
+    for (const box of tower.colliders) {
+      this.physics.createCollider(RAPIER.ColliderDesc.cuboid(box.half.x, box.half.y, box.half.z).setTranslation(box.position.x, box.position.y, box.position.z).setRotation({ x: box.quaternion.x, y: box.quaternion.y, z: box.quaternion.z, w: box.quaternion.w }));
+    }
+    this.tower = tower;
   }
 
   private buildFish(): void {
     const field = {
       surface: waterSurface, ground: groundHeight, pond,
-      river: (z: number) => ({ x: streamCenter(z), half: Math.min(streamHalfWidth(z, -1), streamHalfWidth(z, 1)) }),
+      river: (z: number) => ({ x: streamCenter(z), half: Math.min(riverHalfWidth(z, -1), riverHalfWidth(z, 1)) }),
       riverZ: [-112, 112] as [number, number],
     };
     this.fish = new FishLife(this.scene, field, randomGenerator(this.runSeed + 509));
@@ -1370,7 +1625,58 @@ export class ForestWorld {
     this.snakes.disturb = (x, z, size) => this.fish?.ripple(x, z, size);
     this.snakes.onBite = kind => { this.encounter ??= kind as 'adder'; };
     for (const animal of this.snakes.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
+    this.buildFrogs(field);
     this.fish.onSplash = (x, y, z, strength) => this.onFishSplash?.(x, y, z, strength);
+  }
+
+  /** Twenty edible frogs in the grass along the pond and the river, with flat stones in the river for them to bask on. */
+  private buildFrogs(field: WaterField): void {
+    const stones = planRiverStones(field, Array.from({ length: 16 }, (_, index) => -76 + index * 10.5));
+    this.scene.add(createFrogStones(stones));
+    // Open ground for a frog to hop over: clear of trees and bushes (the frogs themselves keep out of open water).
+    const open = (x: number, z: number) => Math.abs(x) < worldLimit - 3 && Math.abs(z) < worldLimit - 3
+      && !this.treePositions.some(tree => Math.hypot(x - tree.x, z - tree.z) < 0.7) && !this.bushes.some(bush => Math.hypot(bush.x - x, bush.z - z) < bush.radius * 0.8 + 0.2);
+    const dry = (x: number, z: number) => open(x, z) && streamDistance(x, z) > 0.95 && pondField(x, z) > 1.03 && pathDistance(x, z) > 0.9 && Math.hypot(x, z - 26) > 3;
+    this.frogs = new FrogLife(this.scene, field, randomGenerator(this.runSeed + 1301), this.turtles!.props, {
+      stones, walkable: open,
+      spot: (habitat, random) => {
+        for (let attempt = 0; attempt < 300; attempt++) {
+          if (habitat === 'pond') {
+            const x = pond.x + (random() * 2 - 1) * pond.rx * 1.55, z = pond.z + (random() * 2 - 1) * pond.rz * 1.55, edge = pondField(x, z);
+            if (edge > 1.08 && edge < 1.45 && dry(x, z)) return { x, z };
+          } else {
+            const z = -82 + random() * 160, side = random() < 0.5 ? -1 : 1, x = streamCenter(z) + side * (streamHalfWidth(z, side) + 0.3 + random() * 3.8);
+            if (streamDistance(x, z) > 1 && streamDistance(x, z) < 4.5 && dry(x, z)) return { x, z };
+          }
+        }
+        return { x: pond.x, z: pond.z + pond.rz * 1.3 };
+      },
+    });
+    this.frogs.disturb = (x, z, size) => this.fish?.ripple(x, z, size);
+    this.frogs.splash = (x, y, z, strength) => this.onFishSplash?.(x, y, z, strength);
+    for (const animal of this.frogs.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
+  }
+
+  /** The beaver pair and their half-built dam; the river's water level and width follow the dam as sticks go in. */
+  private buildBeavers(): void {
+    const field = {
+      surface: waterSurface, ground: groundHeight, center: streamCenter, edge: riverHalfWidth, damZ: damSite.z, crest: damCrest(),
+      setProgress: (progress: number) => { setDamProgress(progress); this.refreshRiver(); },
+    };
+    this.beavers = new BeaverLife(this.scene, field, randomGenerator(this.runSeed + 1701));
+    this.beavers.disturb = (x, z, size) => this.fish?.ripple(x, z, size);
+    for (const animal of this.beavers.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
+  }
+
+  /** Re-lays the river ribbon after the dam changed the water level. */
+  private refreshRiver(): void {
+    const geometry = this.riverGeometry; if (!geometry) return;
+    const position = geometry.getAttribute('position') as THREE.BufferAttribute;
+    for (let index = 0; index <= 800; index++) {
+      const z = -streamExtent + index / 800 * streamExtent * 2, center = streamCenter(z);
+      for (const side of [-1, 1]) position.setXYZ(index * 2 + (side + 1) / 2, center + side * riverHalfWidth(z, side), riverSurface(z), z);
+    }
+    position.needsUpdate = true; geometry.computeVertexNormals(); geometry.computeBoundingSphere();
   }
 
   private buildPond(): void {
@@ -1420,7 +1726,7 @@ export class ForestWorld {
     for (let index = 0; index <= 800; index++) {
       const z = -streamExtent + index / 800 * streamExtent * 2;
       const center = streamCenter(z);
-      for (const side of [-1, 1]) { positions.push(center + side * streamHalfWidth(z, side), riverSurface(z), z); uv.push((side + 1) / 2, index / 800); }
+      for (const side of [-1, 1]) { positions.push(center + side * riverHalfWidth(z, side), riverSurface(z), z); uv.push((side + 1) / 2, index / 800); }
       if (index < 800) { const base = index * 2; indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2); }
     }
     const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geometry.setIndex(indices); geometry.computeVertexNormals();
@@ -1466,6 +1772,7 @@ export class ForestWorld {
       `);
       shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + rippleGlsl.normal);
     };
+    this.riverGeometry = geometry;
     const water = new THREE.Mesh(geometry, waterMaterial); water.name = 'River'; this.scene.add(water);
     this.buildPond();
     const riverStones = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshStandardMaterial({ color: '#687368', roughness: 0.68 }), streamRocks.length);
@@ -1479,7 +1786,7 @@ export class ForestWorld {
     const stones = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.13, 1), new THREE.MeshStandardMaterial({ color: '#7f8971', roughness: 1 }), 150);
     const transform = new THREE.Object3D();
     for (let index = 0; index < stones.count; index++) {
-      const z = -streamExtent + 2 + random() * (streamExtent * 2 - 4), side = index % 2 ? -1 : 1, x = streamCenter(z) + side * (streamHalfWidth(z, side) + 0.12 + random() * 0.25);
+      const z = -streamExtent + 2 + random() * (streamExtent * 2 - 4), side = index % 2 ? -1 : 1, x = streamCenter(z) + side * (riverHalfWidth(z, side) + 0.12 + random() * 0.25);
       transform.position.set(x, groundHeight(x, z) - 0.02, z); transform.scale.set(0.6 + random(), 0.4 + random() * 0.5, 0.6 + random()); transform.rotation.set(random(), random(), random()); transform.updateMatrix(); stones.setMatrixAt(index, transform.matrix);
     }
     stones.receiveShadow = true; this.scene.add(stones);

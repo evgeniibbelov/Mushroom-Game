@@ -175,3 +175,18 @@ body[data-input-mode=controls] #forest{cursor:default}
 #language button[aria-pressed="true"]{background:#d3e5b3;border-color:#d3e5b3;color:#15392c;font-weight:600}
 #language[hidden]{display:none}
 html[lang="ru"] #animal-score-value::after{content:' оч.'}
+
+.map-legend-item{cursor:default;padding:1px 4px;border-radius:10px}
+.map-legend-item.active{background:#d9e8c4;outline:1px solid #49634c}
+#map-markers.map-focus .map-marker:not(.map-player):not(.map-hit){opacity:.22}
+#map-markers.map-focus .map-marker.map-hit{z-index:6;transform:translate(-50%,-50%) scale(1.5);border-color:#fff7a8;box-shadow:0 0 0 4px #fff7a8aa,0 0 14px 6px #ffe45acc;animation:map-pulse .8s ease-in-out infinite alternate}
+@keyframes map-pulse{to{box-shadow:0 0 0 7px #fff7a855,0 0 20px 9px #ffe45a88}}
+.map-marker.map-mushroom{width:22px;height:22px;font-size:9px;text-shadow:0 1px 2px #000a}
+
+#controls-panel{position:fixed;z-index:16;right:0;top:0;bottom:0;width:490px;max-width:100%;padding:28px;background:#f5f7ef;color:var(--ink);display:flex;flex-direction:column;box-shadow:-15px 0 80px #102f2444}
+#controls-panel h2{font:40px 'Newsreader','Palatino Linotype',serif;margin:26px 0 12px}
+#controls-panel[hidden]{display:none}
+.controls-table{border-collapse:collapse;width:100%;font-size:13px;text-align:left}.controls-table th{width:44%;padding:11px 8px 11px 0;font-weight:400;vertical-align:top;border-bottom:1px solid #203e2520}.controls-table td{padding:11px 0;line-height:1.5;border-bottom:1px solid #203e2520}
+.controls-table kbd{display:inline-block;width:auto;height:auto;margin:0 3px 3px 0;white-space:nowrap;padding:3px 8px;border-radius:5px;background:#e3ead6;border:1px solid #9aab8a;border-bottom-width:2px;font:600 12px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#173b29}
+#controls-resume{margin-top:18px}
+@media(max-width:700px){#controls-panel{padding:20px}}

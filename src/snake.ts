@@ -17,6 +17,8 @@ export const isSnake = (kind: string): kind is SnakeKind => (snakeKinds as strin
 export const snakePopulation: Record<SnakeKind, number> = { 'grass-snake': 2, 'smooth-snake': 5, adder: 3 };
 
 const RINGS = 30, SIDES = 12;
+/** Number of rings along a snake body: the length `shapeBody` expects of its spine (xyz triples). */
+export const snakeRings = RINGS;
 const smooth = (t: number) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
 const angleDifference = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 const clamp = THREE.MathUtils.clamp;

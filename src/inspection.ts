@@ -16,7 +16,7 @@ const reachSeconds = 1.2, releaseSeconds = 0.75;
 const approachStart = new THREE.Vector3(0.34, -0.42, -0.42);
 // Thickness of the stem where it is gripped, by cap family.
 const stemRadius = { bolete: 0.032, funnel: 0.014, russula: 0.034, frond: 0.03, puffball: 0.03 };
-const heldScale = 0.55;
+const baseHeldScale = 0.55;
 
 export class InspectionController {
   readonly meshes = new Map<number, THREE.Group>();
@@ -62,7 +62,7 @@ export class InspectionController {
       },
     };
     for (const specimen of this.collection.specimens) {
-      const mesh = createMushroom(specimen.kind);
+      const mesh = createMushroom(specimen.kind, specimen.young);
       mesh.scale.setScalar(0.7 * specimen.scale);
       mesh.rotation.y = specimen.yaw;
       mesh.position.copy(specimen.position);
@@ -75,7 +75,7 @@ export class InspectionController {
     light.position.set(-2, 4, 3);
     this.foreground.add(light);
     if (assets.hand) this.rig.useModel(assets.hand);
-    this.rig.group.rotation.set(0.7, 0.55, 0);
+    this.rig.group.rotation.set(0.25, 1.15, -0.3);
     this.handPose.add(this.rig.group);
     this.hand.add(this.handPose);
     this.hand.visible = false;
@@ -130,7 +130,8 @@ export class InspectionController {
     this.hand.visible = true;
     this.hand.position.copy(approachStart);
     this.heldDisplay.clear();
-    const held = createMushroom(specimen.kind);
+    const held = createMushroom(specimen.kind, specimen.young);
+    const heldScale = specimen.young ? baseHeldScale * 0.72 : baseHeldScale;
     if (specimen.eaten) biteMushroom(held, specimen.eaten, specimen.id);
     // Each finger closes on the stem thickness at its own height; the hand also backs off from the cap.
     if (species[specimen.kind].shape === 'honey') tightenCluster(held);
@@ -138,7 +139,9 @@ export class InspectionController {
     const plan = planGrip(held, this.rig.fingerOffsets, heldScale, fallback);
     // The mushroom hangs along the hand's own grip axis so the fingers wrap the stem, not cut across it.
     const size = this.rig.handSize;
-    held.scale.setScalar(heldScale / size);
+    // A full-grown hen of the woods is as big as one or two heads: much bigger than a hand, and bigger still the larger the clump grew.
+    const boost = species[specimen.kind].shape === 'frond' ? 2.2 * Math.sqrt(specimen.scale / 1.1) : 1;
+    held.scale.setScalar(heldScale / size * boost);
     this.rig.mount(this.heldDisplay, new THREE.Vector3(0, this.rig.gripCenter - plan.grip * heldScale / size, 0));
     held.position.y = 0;
     this.heldDisplay.add(held);
@@ -221,7 +224,7 @@ export class InspectionController {
   private addBasketContents(): void {
     for (const child of [...this.basketView.children]) if (child.userData.basketSpecimen) this.basketView.remove(child);
     [...this.collection.basket].slice(-8).forEach((id, index) => {
-      const mushroom = createMushroom(this.collection.specimens[id].kind);
+      const mushroom = createMushroom(this.collection.specimens[id].kind, this.collection.specimens[id].young);
       mushroom.scale.setScalar(0.25);
       mushroom.position.set((index % 3 - 1) * 0.08, 0.015 + Math.floor(index / 3) * 0.012, (Math.floor(index / 3) - 1) * 0.055);
       mushroom.rotation.set(0.4, index * 1.4, -0.3);
@@ -302,7 +305,7 @@ export class InspectionController {
     this.meshes.clear();
     this.collection.reset(this.world.spawns());
     for (const specimen of this.collection.specimens) {
-      const mesh = createMushroom(specimen.kind); mesh.scale.setScalar(0.7 * specimen.scale); mesh.userData.specimenId = specimen.id;
+      const mesh = createMushroom(specimen.kind, specimen.young); mesh.scale.setScalar(0.7 * specimen.scale); mesh.userData.specimenId = specimen.id;
       this.meshes.set(specimen.id, mesh); this.world.scene.add(mesh);
     }
     this.mode = 'walking';

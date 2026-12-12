@@ -1,3 +1,4 @@
+import { warningDigStart, warningDigLength } from './rooting';
 import { describe, expect, it } from 'vitest';
 import { animalRules, nextAnimalMood, isRemoteAnimal, remoteDens, advanceAnimalWarning, animalMovement, animalCallInterval, animalCallDuration, animalPopulation, isSlug, advanceIdleWander, animateAnimal, birdIdleStance, createAnimal, birdSpecies, idleWanderRules, isFox } from './wildlife';
 import type { AnimalKind, AnimalInstance } from './wildlife';
@@ -56,7 +57,7 @@ describe('idle wandering', () => {
 
 describe('voices', () => {
   // Piglets squeal with the boar recording, played higher.
-  const synthesised = ['tortoise', 'pond-turtle', 'grass-snake', 'smooth-snake', 'adder', 'boar-piglet'];
+  const synthesised = ['tortoise', 'pond-turtle', 'beaver', 'frog', 'grass-snake', 'smooth-snake', 'adder', 'boar-piglet', 'hedgehog', 'hedgehog-juvenile'];
   for (const kind of Object.keys(animalRules) as AnimalKind[]) {
     if (isSlug(kind)) continue;
     it(`${kind} has a voice and gives exactly three warning calls`, () => {
@@ -126,7 +127,8 @@ describe('woodland animal behavior', () => {
       expect(advanceAnimalWarning(animal, 1, animalCallInterval - 0.02)).toBe(false);
       expect(advanceAnimalWarning(animal, 1, 0.02)).toBe(true);
       expect(animal.mood).toBe('alert');
-      expect(advanceAnimalWarning(animal, 1, animalCallDuration)).toBe(false);
+      // A boar spends the end of its third call stamping the ground.
+      expect(advanceAnimalWarning(animal, 1, kind === 'wild-boar' ? warningDigStart + warningDigLength : animalCallDuration)).toBe(false);
       expect(animal.mood).toBe('fleeing');
       expect(advanceAnimalWarning(animal, 1, 0.1)).toBe(false);
       expect(animal.warning).toBeUndefined();

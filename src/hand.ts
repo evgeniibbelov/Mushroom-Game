@@ -543,6 +543,7 @@ export class HandRig {
   private solveThumb(radius: number, radiusAt: (x: number) => number): void {
     const model = this.model!;
     const everyThird = (group: number[]) => group.filter((_, index) => index % 3 === 0);
+    const xs = model.fingers.map(finger => finger.spec.x);
     const body = everyThird(model.groups.thumb), pad = everyThird(model.groups.thumbTip);
     const rotation = (x: number, y: number, z: number) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z));
     // Base roll/swing/twist, then the two bending joints.
@@ -562,7 +563,7 @@ export class HandRig {
       const behind = Math.max(0, position.z - this.axisZ);
       // A natural grip lays the thumb across the stem, towards the fingertips, not along it like a second finger.
       const along = this.thumbAlong(model, 2) ** 2 + 0.6 * this.thumbAlong(model, 1) ** 2;
-      return along * 5e-4 + reach * reach * 12 + sink * sink * 300 + (position.x - this.bandCenter - 0.01) ** 2 * 0.3 + behind * behind * 2 + values.reduce((sum, value) => sum + value * value, 0) * 2e-5;
+      return along * 1.2e-2 + reach * reach * 12 + sink * sink * 300 + (position.x - (xs[0] + xs[1]) / 2) ** 2 * 0.6 + behind * behind * 2 + values.reduce((sum, value) => sum + value * value, 0) * 2e-5;
     };
     let winner = [0, 0, 0, 0, 0], winnerCost = Infinity;
     const seeds = [[0, 0, 0, 0, 0], [0.6, 0, -0.5, 0.5, 0.4], [0.9, 0.3, -0.3, 0.8, 0.6], [0.3, -0.3, -0.8, 0.4, 0.2], [1.1, 0, 0, 0.3, 0.9], [0.5, 0.6, -0.9, 0.9, 0.5], [1.3, -0.4, -0.6, 0.6, 0.3], [-0.4, 0.2, -0.4, 0.7, 0.7], [0.8, 0.5, 0.3, 0.2, 0.2]];

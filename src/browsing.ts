@@ -38,7 +38,7 @@ export interface BrowseContext {
 export const browseRange = 18;
 export const biteInterval = 1.7;
 /** Distance from the body centre to the mushroom while eating, so the lowered muzzle lands on the cap. */
-export const browseReach: Partial<Record<AnimalKind, number>> = { 'red-deer': 1.0, 'roe-deer': 0.6, elk: 1.2, 'elk-calf': 0.6 };
+export const browseReach: Partial<Record<AnimalKind, number>> = { 'red-deer': 1.0, 'roe-deer': 0.6, 'wild-boar': 1.0, elk: 1.2, 'elk-calf': 0.6 };
 const up = new THREE.Vector3(0, 1, 0);
 
 export function createBrowse(elapsed: number, random: () => number): BrowseState {

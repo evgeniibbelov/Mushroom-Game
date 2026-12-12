@@ -20,6 +20,7 @@ const touchDevice = matchMedia('(pointer: coarse)').matches;
 const audio = new ForestAudio();
 const attempts = new AttemptHistory();
 let historyOpen = false;
+let controlsOpen = false;
 let mapOpen = false;
 let animalOverviewOpen = false;
 let active = false;
@@ -63,7 +64,7 @@ function captureMouse(): void {
 }
 
 function resume(): void {
-	if (!ready || inspection.collection.gameOver || foresterOpen || historyOpen || mapOpen || animalOverviewOpen) return;
+	if (!ready || inspection.collection.gameOver || foresterOpen || historyOpen || controlsOpen || mapOpen || animalOverviewOpen) return;
 	if (!started) { attempts.begin(); audio.enabled = true; setSoundIcon(true); }
 	active = true;
 	started = true;
@@ -82,7 +83,7 @@ function resume(): void {
 }
 
 function pause(showBasket = false): void {
-	if (!ready || !started || inspection.collection.gameOver || foresterOpen || historyOpen || mapOpen || animalOverviewOpen) return;
+	if (!ready || !started || inspection.collection.gameOver || foresterOpen || historyOpen || controlsOpen || mapOpen || animalOverviewOpen) return;
 	active = false;
 	needsRender = true;
 	basketOpen = showBasket;
@@ -219,7 +220,7 @@ function restartWalk(): void {
 element('reset').addEventListener('click', restartWalk);
 element('restart-game').addEventListener('click', restartWalk);
 function openHistory(): void {
-	if (foresterOpen || mapOpen || animalOverviewOpen) return;
+	if (foresterOpen || mapOpen || controlsOpen || animalOverviewOpen) return;
 	if (active) pause();
 	historyOpen = true;
 	element('menu').hidden = true;
@@ -237,11 +238,27 @@ function closeHistory(resumeAfter = true): void {
 }
 for (const id of ['history-button', 'menu-history', 'results-history']) element(id).addEventListener('click', openHistory);
 element('close-history').addEventListener('click', () => closeHistory());
-function openMap(): void {
-	if (!ready || foresterOpen || historyOpen || animalOverviewOpen) return;
+function openControls(): void {
+	if (!ready || foresterOpen || historyOpen || mapOpen || animalOverviewOpen || controlsOpen) return;
+	if (active) pause();
+	controlsOpen = true; element('menu').hidden = true; element('controls-panel').hidden = false; element('close-controls').focus();
+}
+function closeControls(resumeAfter = true): void {
+	controlsOpen = false; element('controls-panel').hidden = true;
+	if (!started) element('menu').hidden = false;
+	else if (!inspection.collection.gameOver) {
+		if (resumeAfter) resume();
+		else { element('menu').hidden = false; element('start').focus(); }
+	}
+}
+element('controls-button').addEventListener('click', () => (controlsOpen ? closeControls() : openControls()));
+element('close-controls').addEventListener('click', () => closeControls(false));
+element('controls-resume').addEventListener('click', () => closeControls());
+function openMap(mode: 'animals' | 'mushrooms' = 'animals'): void {
+	if (!ready || foresterOpen || historyOpen || controlsOpen || animalOverviewOpen) return;
 	if (active) pause();
 	mapOpen = true; element('menu').hidden = true;
-	updateForestMap(world, player.camera.position, player.heading());
+	updateForestMap(world, player.camera.position, player.heading(), mode, inspection.collection.specimens);
 	element('map-panel').hidden = false; element('close-map').focus();
 }
 function closeMap(resumeAfter = true): void {
@@ -252,11 +269,12 @@ function closeMap(resumeAfter = true): void {
 		else { element('menu').hidden = false; element('start').focus(); }
 	}
 }
-element('map-button').addEventListener('click', openMap);
+element('map-button').addEventListener('click', () => openMap('animals'));
+element('mushroom-map-button').addEventListener('click', () => openMap('mushrooms'));
 element('close-map').addEventListener('click', () => closeMap(false));
 element('map-resume').addEventListener('click', () => closeMap());
 function openAnimalOverview(): void {
-	if (!ready || foresterOpen || historyOpen || mapOpen || inspection.collection.gameOver) return;
+	if (!ready || foresterOpen || historyOpen || controlsOpen || mapOpen || inspection.collection.gameOver) return;
 	if (active) pause();
 	basketOpen = false; element('basket-panel').hidden = true;
 	animalOverviewOpen = true; needsRender = true;
@@ -320,16 +338,19 @@ addEventListener('keydown', event => {
 		if (animalOverviewOpen) closeAnimalOverview(true);
 		else if (mapOpen) closeMap();
 		else if (historyOpen) closeHistory();
+		else if (controlsOpen) closeControls();
 		else if (active) pause();
 		else resume();
 		return;
 	}
 	if (event.code === 'KeyV' && !(event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)) { event.preventDefault(); toggleSound(); return; }
 	if (event.target instanceof HTMLSelectElement) return;
+	if (controlsOpen) { if (event.code === 'Escape' || event.code === 'KeyH') closeControls(false); return; }
 	if (animalOverviewOpen) { if (event.code === 'Escape') closeAnimalOverview(); return; }
 	if (mapOpen) { if (event.code === 'Escape' || event.code === 'KeyM') closeMap(false); return; }
 	if (historyOpen) { if (event.code === 'Escape') closeHistory(false); return; }
-	if (event.code === 'KeyM') { openMap(); return; }
+	if (event.code === 'KeyM') { openMap('animals'); return; }
+	if (event.code === 'KeyH') { openControls(); return; }
 	if (event.code === 'Escape') {
 		if (active) pause();
 		return;
@@ -405,13 +426,16 @@ async function boot(): Promise<void> {
 		resize();
 		await RAPIER.init();
 		world = new ForestWorld();
-		world.onAnimalCall = (kind, distance, repeats) => audio.animalCry(kind, distance, repeats);
+		world.onAnimalCall = (kind, distance, repeats, volume) => audio.animalCry(kind, distance, repeats, volume);
+		world.onEagleSound = (sound, distance, volume) => audio.eagleSound(sound, distance, volume);
 		world.onFishSplash = (x, y, z, strength) => audio.splash(Math.hypot(x - player.camera.position.x, y - player.camera.position.y, z - player.camera.position.z), strength);
 		const [assets] = await Promise.all([
 			world.initialize(fraction => { element('loading-progress').style.width = `${Math.round(fraction * 100)}%`; }),
 			audio.preloadAnimalCalls(),
 		]);
 		player = new PlayerController(world.physics);
+		player.ladders = world.ladders;
+		if (import.meta.env.DEV) (window as unknown as { __dbg: unknown }).__dbg = { world, player };
 		inspection = new InspectionController(world, player.camera, assets, finding => {
 			if (finding.decision === 'keep') audio.collection(finding.edible);
 			showFeedback(finding);
@@ -420,6 +444,7 @@ async function boot(): Promise<void> {
 				finishWalk(t('Your score fell below zero.'));
 			}
 		});
+		if (import.meta.env.DEV) (window as unknown as { __dbg: Record<string, unknown> }).__dbg.inspection = inspection;
 		world.setQuality(qualityLow);
 		ready = true;
 		resize();
@@ -446,6 +471,7 @@ async function boot(): Promise<void> {
 				player.syncCamera(delta);
 				inspection.update(delta, player.moving);
 				inspection.updateTarget();
+				player.camera.getWorldDirection(world.viewDirection).setY(0).normalize();
 				world.update(delta, player.camera.position);
 				world.updateForester(delta, player.camera.position, player.moving, player.quiet, player.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize());
 				if (world.encounter && inspection.collection.endWalk(world.encounter)) {

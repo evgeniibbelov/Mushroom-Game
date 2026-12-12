@@ -68,7 +68,7 @@ function collect(root: THREE.Object3D, name: string): TreePart[] {
 }
 
 /** Move the base to the origin, centre on the trunk and scale to the nominal height. */
-function normalise(parts: TreePart[], targetHeight: number): { height: number; baseRadius: number } {
+function normalise(parts: TreePart[], targetHeight: number, straighten = false): { height: number; baseRadius: number } {
   const box = new THREE.Box3();
   for (const part of parts) { part.geometry.computeBoundingBox(); box.union(part.geometry.boundingBox!); }
   const rawHeight = box.max.y - box.min.y, scale = targetHeight / rawHeight;
@@ -81,7 +81,9 @@ function normalise(parts: TreePart[], targetHeight: number): { height: number; b
   if (count) centre.divideScalar(count); else { centre.x = (box.min.x + box.max.x) / 2; centre.y = (box.min.z + box.max.z) / 2; }
   const transform = new THREE.Matrix4().makeScale(scale, scale, scale).multiply(new THREE.Matrix4().makeTranslation(-centre.x, -box.min.y, -centre.y));
   for (const part of parts) { part.geometry.applyMatrix4(transform); part.geometry.computeBoundingBox(); part.geometry.computeBoundingSphere(); }
-  const trunkRadius = reshapeBase(parts, targetHeight);
+  // Pines are recentred on the trunk first (their ground plate is off-axis), then share the base reshaping.
+  const straightRadius = straighten ? straightenTrunk(parts, targetHeight) : undefined;
+  const trunkRadius = reshapeBase(parts, targetHeight, straightRadius === undefined ? undefined : straightRadius * 1.1);
   // Sink the whole tree a little so no trunk ever hangs above uneven ground.
   const sink = Math.max(0.12, trunkRadius * 0.35);
   for (const part of parts) { part.geometry.translate(0, -sink, 0); part.geometry.computeBoundingBox(); part.geometry.computeBoundingSphere(); }
@@ -89,10 +91,91 @@ function normalise(parts: TreePart[], targetHeight: number): { height: number; b
 }
 
 /**
+ * Some scanned trunks (the pines) jog sideways and step from thin to wide a little above the ground. Track the
+ * trunk's centre and radius up its lower part, then pull the centre onto a straight line, make the radius never
+ * widen going up, and shift everything above rigidly so the crown stays attached.
+ */
+function straightenTrunk(parts: TreePart[], height: number): number | undefined {
+  const wood = parts.filter(part => isWood(part.material));
+  if (!wood.length) return;
+  const slices = 36, top = height * 0.5, step = top / slices;
+  const centre: THREE.Vector2[] = [], radius: number[] = [];
+  const near = (y: number, cx: number, cz: number, gate: number, visit: (x: number, z: number, dist: number) => void) => {
+    for (const part of wood) {
+      const position = part.geometry.getAttribute('position');
+      for (let index = 0; index < position.count; index++) {
+        if (Math.abs(position.getY(index) - y) > step * 0.6) continue;
+        const x = position.getX(index), z = position.getZ(index), dist = Math.hypot(x - cx, z - cz);
+        if (dist < gate) visit(x, z, dist);
+      }
+    }
+  };
+  let cx = 0, cz = 0, r = height * 0.03, seeded = false;
+  for (let k = 0; k <= slices; k++) {
+    const y = k * step;
+    let gate = seeded ? r * 1.8 + step : height * 0.05;
+    for (let pass = 0; pass < 4; pass++) {
+      let sx = 0, sz = 0, count = 0; const dists: number[] = [];
+      near(y, cx, cz, gate, (x, z, dist) => { sx += x; sz += z; count++; dists.push(dist); });
+      if (!count) break;
+      cx = sx / count; cz = sz / count; seeded = true;
+      const ring: number[] = [];
+      near(y, cx, cz, gate, (_x, _z, dist) => ring.push(dist));
+      ring.sort((first, second) => first - second);
+      r = Math.max(0.02, ring[Math.floor(ring.length * 0.6)]);
+      gate = r * 1.6;
+    }
+    centre.push(new THREE.Vector2(cx, cz)); radius.push(r);
+  }
+  // Tracking is only trustworthy while the trunk is the sole thing near the axis: stop at the first branch whorl.
+  let valid = slices;
+  for (let k = 3; k <= slices; k++) {
+    const ref = radius.slice(Math.max(2, k - 4), k).sort((first, second) => first - second)[1] ?? radius[k - 1];
+    if (radius[k] > ref * 1.7 + 0.01 || centre[k].distanceTo(centre[k - 1]) > Math.max(ref * 2.5, height * 0.004)) { valid = k - 1; break; }
+  }
+  if (valid < 5) return undefined;
+  // The ground-plate flare is off-axis on some models: centre the tree on the trunk above it, not on the plate.
+  const origin = centre[3].clone();
+  for (const part of parts) {
+    const position = part.geometry.getAttribute('position');
+    for (let index = 0; index < position.count; index++) { position.setX(index, position.getX(index) - origin.x); position.setZ(index, position.getZ(index) - origin.y); }
+  }
+  for (const point of centre) point.sub(origin);
+  for (let k = 1; k < valid; k++) radius[k] = [radius[k - 1], radius[k], radius[k + 1]].sort((first, second) => first - second)[1];
+  const start = 2, first = centre[start], last = centre[valid];
+  const target = [...radius];
+  for (let k = valid - 1; k >= start; k--) target[k] = Math.max(radius[k], target[k + 1]);
+  const along = (k: number) => Math.min(valid, Math.max(start, k));
+  const sample = (y: number): { dx: number; dz: number; scale: number; k: number } => {
+    const f = THREE.MathUtils.clamp(y / step, start, valid), a = Math.floor(f), b = Math.min(valid, a + 1), t = f - a;
+    const line = (i: number) => first.clone().lerp(last, (i - start) / (valid - start)).sub(centre[i]);
+    const da = line(a), db = line(b), ra = target[a] / radius[a], rb = target[b] / radius[b];
+    return { dx: da.x + (db.x - da.x) * t, dz: da.y + (db.y - da.y) * t, scale: ra + (rb - ra) * t, k: f };
+  };
+  const reachTop = valid * step;
+  for (const part of parts) {
+    const position = part.geometry.getAttribute('position'), wooden = isWood(part.material);
+    for (let index = 0; index < position.count; index++) {
+      const y = position.getY(index);
+      if (y < start * step) continue;
+      const { dx, dz, scale, k } = sample(Math.min(y, reachTop));
+      let x = position.getX(index), z = position.getZ(index);
+      if (wooden && y <= reachTop) {
+        const i = along(Math.round(k)), c = centre[i], dist = Math.hypot(x - c.x, z - c.y), reach = radius[i] * 1.6;
+        if (dist < reach) { const blend = 1 - THREE.MathUtils.smoothstep(dist, reach * 0.7, reach), factor = 1 + (scale - 1) * blend; x = c.x + (x - c.x) * factor; z = c.y + (z - c.y) * factor; }
+      }
+      position.setX(index, x + dx); position.setZ(index, z + dz);
+    }
+    position.needsUpdate = true; part.geometry.computeVertexNormals();
+  }
+  return Math.max(...radius.slice(start, 7));
+}
+
+/**
  * Real trees do not stand on a wide flat plate: pull any plate-like flare at the foot in to a gentle swell
  * around the trunk and return the trunk radius just above it.
  */
-function reshapeBase(parts: TreePart[], height: number): number {
+function reshapeBase(parts: TreePart[], height: number, knownTrunk?: number): number {
   const wood = parts.filter(part => isWood(part.material));
   const band: number[] = [], ground: number[] = [];
   for (const part of wood) {
@@ -107,7 +190,7 @@ function reshapeBase(parts: TreePart[], height: number): number {
   ground.sort((first, second) => first - second);
   // Branches can cross the band, and a flare inflates the ground ring: the smaller reading is the trunk.
   const reading = (values: number[], rank: number) => values.length ? values[Math.floor(values.length * rank)] : Infinity;
-  const trunk = Math.max(0.05, Math.min(reading(band, 0.3), reading(ground, 0.8), height * 0.025, 0.4));
+  const trunk = knownTrunk ?? Math.max(0.05, Math.min(reading(band, 0.3), reading(ground, 0.8), height * 0.025, 0.4));
   for (const part of wood) {
     const position = part.geometry.getAttribute('position');
     for (let index = 0; index < position.count; index++) {
@@ -167,7 +250,7 @@ export async function loadTreeModels(loader: GLTFLoader): Promise<TreeModel[]> {
     const spec = treeSpecs[species];
     const [adults, youngs] = await Promise.all([loader.loadAsync(spec.url), spec.youngUrl ? loader.loadAsync(spec.youngUrl) : undefined]);
     const build = (scene: THREE.Object3D, name: string, young: boolean) => {
-      const parts = collect(scene, name), size = normalise(parts, young ? spec.youngHeight : spec.adultHeight);
+      const parts = collect(scene, name), size = normalise(parts, young ? spec.youngHeight : spec.adultHeight, species === 'pine');
       models.push({ species, young, parts, ...size, ...(!young && spec.climbable ? branchSpots(parts, size.height) : {}) });
     };
     for (const name of spec.adultNodes) build(adults.scene, name, false);

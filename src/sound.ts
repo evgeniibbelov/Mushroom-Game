@@ -1,6 +1,10 @@
 import { animalCallDuration, animalCallInterval, isBird, isFox } from './wildlife';
 import type { AnimalKind } from './wildlife';
-import { synthSnakeHiss, synthTortoiseCall, synthTurtleCall } from './turtle-voice';
+import { synthEagleSound } from './eagle-voice';
+import type { EagleSound } from './eagle-voice';
+import { synthHedgehogHuff } from './hedgehog-voice';
+import { synthSnakeHiss, synthTailSlap, synthTortoiseCall, synthTurtleCall } from './turtle-voice';
+import { synthFrogCall } from './frog-voice';
 
 export const animalRecordings = {
   hare: '/assets/audio/hare.mp3',
@@ -120,7 +124,11 @@ export class ForestAudio {
         const samples = synth(44100, seed, animalCallDuration), buffer = context.createBuffer(1, samples.length, 44100); buffer.copyToChannel(samples as Float32Array<ArrayBuffer>, 0); return buffer;
       });
       this.animalBuffers.set('tortoise', Promise.resolve(clips(synthTortoiseCall)));
+      this.animalBuffers.set('hedgehog', Promise.resolve(clips(synthHedgehogHuff)));
+      this.animalBuffers.set('hedgehog-juvenile', this.animalBuffers.get('hedgehog')!);
       this.animalBuffers.set('pond-turtle', Promise.resolve(clips(synthTurtleCall)));
+      this.animalBuffers.set('beaver', Promise.resolve(clips(synthTailSlap)));
+      this.animalBuffers.set('frog', Promise.resolve(clips(synthFrogCall)));
       this.animalBuffers.set('grass-snake', Promise.resolve(clips((rate, seed, seconds) => synthSnakeHiss(rate, seed, seconds, 1))));
       this.animalBuffers.set('smooth-snake', Promise.resolve(clips((rate, seed, seconds) => synthSnakeHiss(rate, seed, seconds, 0))));
       this.animalBuffers.set('adder', Promise.resolve(clips((rate, seed, seconds) => synthSnakeHiss(rate, seed, seconds, 2))));
@@ -180,7 +188,7 @@ export class ForestAudio {
     }
   }
 
-  animalCry(kind: AnimalKind, distance: number, repeats = 1): void {
+  animalCry(kind: AnimalKind, distance: number, repeats = 1, volume = 1): void {
     if (!this.enabled || !this.playing || distance > 60) return;
     const epoch = this.audioEpoch;
     void this.animalBuffers.get(kind)?.then(clips => {
@@ -190,14 +198,39 @@ export class ForestAudio {
       for (let call = 0; call < repeats; call++) {
         const source = context.createBufferSource(), gain = context.createGain();
         source.buffer = clips[Math.floor(Math.random() * clips.length)];
-        source.playbackRate.value = (0.94 + Math.random() * 0.12) * (kind === 'boar-piglet' ? 1.75 : kind === 'elk-calf' ? 1.55 : 1);
-        gain.gain.value = (0.8 + Math.random() * 0.4) * (kind === 'bear' || kind === 'wolf' ? 1.3 : isFox(kind) ? 1.25 : kind === 'squirrel' ? Math.max(0.8, 1.15 - distance / 150) : isBird(kind) ? Math.max(0.12, 0.5 * (1 - distance / 75)) : Math.max(0.55, 1 - distance / 90));
+        source.playbackRate.value = (0.94 + Math.random() * 0.12) * (kind === 'frog' ? 0.9 + Math.random() * 0.22 : 1) * (kind === 'boar-piglet' ? 1.75 : kind === 'elk-calf' ? 1.55 : kind === 'hedgehog-juvenile' ? 1.4 : 1);
+        gain.gain.value = (0.8 + Math.random() * 0.4) * (kind === 'bear' || kind === 'wolf' ? 1.3 : isFox(kind) ? 1.25 : kind === 'squirrel' ? Math.max(0.8, 1.15 - distance / 150) : isBird(kind) ? Math.max(0.12, 0.5 * (1 - distance / 75)) : kind === 'hedgehog' || kind === 'hedgehog-juvenile' ? Math.max(0.3, 1.1 - distance / 14) : kind === 'frog' ? 0.5 * volume * Math.max(0.1, 1 - distance / 55) : Math.max(0.55, 1 - distance / 90));
         source.connect(gain).connect(this.animalMaster!);
         this.animalSources.add(source);
         source.onended = () => { this.animalSources.delete(source); source.disconnect(); gain.disconnect(); };
         source.start(start + call * animalCallInterval);
       }
     });
+  }
+
+  private eagleBuffers = new Map<EagleSound, AudioBuffer[]>();
+  /** The eagles' hunt: their cry, the screams of caught prey, hungry eaglets and the rush of a dive. Synthesised on first use; louder when closer. */
+  eagleSound(sound: EagleSound, distance: number, volume = 1): void {
+    const reach = sound === 'eagle-cry' ? 150 : sound === 'eaglet-peep' ? 80 : sound === 'dive' ? 70 : 100;
+    if (!this.enabled || !this.playing || !this.context || !this.animalMaster || distance > reach) return;
+    const context = this.context;
+    let clips = this.eagleBuffers.get(sound);
+    if (!clips) {
+      clips = [1, 2, 3].map(seed => {
+        const samples = synthEagleSound(sound, context.sampleRate, seed), buffer = context.createBuffer(1, samples.length, context.sampleRate);
+        buffer.copyToChannel(samples as Float32Array<ArrayBuffer>, 0); return buffer;
+      });
+      this.eagleBuffers.set(sound, clips);
+    }
+    const source = context.createBufferSource(), gain = context.createGain();
+    source.buffer = clips[Math.floor(Math.random() * clips.length)];
+    source.playbackRate.value = (sound === 'eaglet-peep' ? 0.92 : 0.95) + Math.random() * 0.1;
+    const base = sound === 'eagle-cry' ? 0.9 : sound === 'dive' ? 0.7 : sound === 'eaglet-peep' ? 0.55 : 1.15;
+    gain.gain.value = base * volume * Math.max(0.04, (1 - distance / reach) ** 1.4);
+    source.connect(gain).connect(this.animalMaster);
+    this.animalSources.add(source);
+    source.onended = () => { this.animalSources.delete(source); source.disconnect(); gain.disconnect(); };
+    source.start();
   }
 
   private noise(duration: number, frequency: number, volume: number): void {

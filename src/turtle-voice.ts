@@ -74,3 +74,20 @@ export function synthSnakeHiss(rate: number, seed: number, seconds = 2, deep = 1
   }
   return normalise(out, 0.75);
 }
+
+/** A beaver's alarm: the flat tail smacked on the water, a hard crack and a low thump, then a short wash of spray. */
+export function synthTailSlap(rate: number, seed: number, seconds = 2): Float32Array {
+  const random = generator(seed * 3571 + 19), length = Math.floor(rate * seconds), out = new Float32Array(length), hit = Math.floor(rate * 0.26);
+  let low = 0, band = 0, previous = 0;
+  for (let index = hit; index < length; index++) {
+    const t = (index - hit) / rate, white = random() * 2 - 1;
+    // Crack: bright noise that dies in about 60 ms. Thump: a falling sine. Spray: softer high noise that lingers.
+    low += (white - low) * 0.35; band += (white - band) * 0.75; const high = band - previous; previous = band;
+    out[index] += (low * 0.9 + high * 0.6) * Math.exp(-t * 55);
+    out[index] += Math.sin(2 * Math.PI * (48 + 70 * Math.exp(-t * 18)) * t) * 1.1 * Math.exp(-t * 14);
+    out[index] += high * 0.22 * Math.exp(-t * 6) * Math.min(1, t * 40);
+  }
+  // A faint lead-in swish as the tail lifts.
+  for (let index = Math.floor(rate * 0.04); index < hit; index++) { const t = (index / rate - 0.04) / 0.22; out[index] += (random() * 2 - 1) * 0.05 * Math.sin(Math.PI * t) ** 2; }
+  return normalise(out, 0.9);
+}

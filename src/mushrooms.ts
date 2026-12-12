@@ -37,7 +37,7 @@ export const species = {
   'green-russula': { name: 'Green-cracking russula', edible: true, shape: 'russula', cap: '#7f9d5d', stem: '#f1efe6', underside: '#f0ecdc', spots: false, weightRange: [20, 70] },
   sickener: { name: 'The sickener', edible: false, shape: 'russula', cap: '#c42a28', stem: '#f3efe8', underside: '#f1ede0', spots: false, weightRange: [15, 50] },
   'milk-mushroom': { name: 'Milk mushroom', edible: true, shape: 'russula', cap: '#e9e2cb', stem: '#eee8d6', underside: '#ece4c9', spots: false, weightRange: [60, 200] },
-  'hen-of-the-woods': { name: 'Hen of the woods', edible: true, shape: 'frond', cap: '#a98240', stem: '#d9c58f', underside: '#e6d6a6', spots: false, weightRange: [150, 450] },
+  'hen-of-the-woods': { name: 'Hen of the woods', edible: true, shape: 'frond', cap: '#a98240', stem: '#d9c58f', underside: '#e6d6a6', spots: false, weightRange: [900, 3200] },
   'common-puffball': { name: 'Common puffball', edible: true, shape: 'puffball', cap: '#e6dcc4', stem: '#e6dcc4', underside: '#e6dcc4', spots: false, weightRange: [8, 30] },
   earthball: { name: 'Common earthball', edible: false, shape: 'puffball', cap: '#a98a3e', stem: '#a98a3e', underside: '#a98a3e', spots: false, weightRange: [20, 70] },
 } satisfies Record<string, SpeciesDefinition>;
@@ -86,6 +86,8 @@ export interface Specimen {
   scale: number;
   /** Rotation about the vertical axis of the world model. */
   yaw: number;
+  /** A young fruiting body growing beside an adult: smaller, with a closed rounded cap. */
+  young?: boolean;
   /** Share (0-1) of the cap that deer or elk have eaten. */
   eaten?: number;
   /** Weight before any animal took a bite. */
@@ -112,7 +114,7 @@ export class MushroomCollection {
   gameOverReason: 'score' | 'wolf' | 'bear' | 'adder' | null = null;
   private readonly rewardedRejections = new Set<number>();
 
-  constructor(spawns: { kind: MushroomKind; position: Position; scale?: number; yaw?: number }[]) {
+  constructor(spawns: { kind: MushroomKind; position: Position; scale?: number; yaw?: number; young?: boolean }[]) {
     this.specimens = spawns.map((spawn, index) => ({
       id: index,
       kind: spawn.kind,
@@ -124,6 +126,7 @@ export class MushroomCollection {
       fallen: false,
       scale: spawn.scale ?? 1,
       yaw: spawn.yaw ?? 0,
+      young: spawn.young,
       // A sized spawn weighs in proportion to its size across the species range.
       weightGrams: Math.round(species[spawn.kind].weightRange[0] + (spawn.scale === undefined ? ((index * 9301 + Object.keys(species).indexOf(spawn.kind) * 49297 + 6781) % 233280) / 233280 : Math.min(1, Math.max(0, spawn.scale - 0.5))) * (species[spawn.kind].weightRange[1] - species[spawn.kind].weightRange[0])),
     }));
@@ -209,7 +212,7 @@ export class MushroomCollection {
     return [...grouped.values()];
   }
 
-  reset(spawns?: { kind: MushroomKind; position: Position; scale?: number; yaw?: number }[]): void {
+  reset(spawns?: { kind: MushroomKind; position: Position; scale?: number; yaw?: number; young?: boolean }[]): void {
     this.heldId = null;
     this.basket.clear();
     this.score = 0;

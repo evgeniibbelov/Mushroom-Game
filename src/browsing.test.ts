@@ -13,7 +13,7 @@ describe('mushroom nibbling by deer and elk', () => {
     for (const kind of ['porcini', 'bay-bolete', 'birch-bolete', 'fly-agaric'] as MushroomKind[]) expect(grazedByDeer(kind)).toBe(true);
     for (const kind of ['chanterelle', 'death-cap', 'devils-bolete', 'morel'] as MushroomKind[]) expect(grazedByDeer(kind)).toBe(false);
   });
-  for (const kind of ['red-deer', 'roe-deer', 'elk', 'elk-calf'] as AnimalKind[]) {
+  for (const kind of ['red-deer', 'roe-deer', 'elk', 'elk-calf', 'wild-boar'] as AnimalKind[]) {
     it(`a calm ${kind} walks to a nearby mushroom, faces it and eats the cap in bites`, () => {
       const site = new THREE.Vector3(6, 0, 3), bites: number[] = []; let present = true;
       const host: MushroomHost = { sites: () => present ? [{ id: 4, position: site.clone() }] : [], site: id => present && id === 4 ? site.clone() : undefined, bite: (_id, amount) => { bites.push(amount); } };

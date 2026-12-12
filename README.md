@@ -41,6 +41,12 @@ During desktop exploration the operating-system cursor is hidden and captured. T
 
 Sound starts enabled on each new walk. V toggles it without releasing the mouse; muting is preserved across pause/resume. Graphics can be reduced from the pause menu. Losing focus or pointer capture pauses simulation and clears queued movement.
 
+## Eagles
+
+Twenty edible frogs (Wasserfrosch, `src/frog.ts`) live in the grass along the pond and the river, and some sit out on the pond's logs and stones or on flat river stones. They croak now and then (a synthesised, pulsed "kwek" in `src/frog-voice.ts`, with vocal sacs that swell in time). When the walker comes within 7.5 m they turn, look at them and croak very loudly; closer than 1 m they leap away toward the nearest water, dive in, swim a breaststroke to a free log or stone, climb out, rest and croak, and after a while swim back to the bank. Startling a frog does not count as a disturbance for the forester.
+
+Two golden eagles soar above the forest on wide circles that follow the walker, so they pass overhead when you look up. Each hunts only every few minutes (about 2.5-4.5 min; the first hunts come after roughly 50 s and 2 min): it picks a rat, frog or snake on open ground 14-34 m from the walker, circles lower and lower, stoops with folded wings, seizes the animal in its talons and carries it, shrieking and thrashing, to a large stick eyrie near the top of a tall tree beside the first stretch of trail. Four downy eaglets beg and are fed there. Everything is procedural (no bundled assets): see `src/eagle-model.ts` (eagle, nest, eaglets, frog), `src/eagles.ts` (flight and hunt behaviour) and `src/eagle-voice.ts` (synthesised cries, squeals and peeps).
+
 ## Mushroom Decisions
 
 Species names and the game's edible/poisonous classification are revealed only after keeping or discarding. Put back cancels without revealing anything. A poisonous specimen is not automatically rejected from the basket. Discarded specimens are physically thrown, settle on the terrain, and remain available for inspection. A previously identified specimen retains its revealed name. Inventory is in memory only; New walk or a reload resets it.

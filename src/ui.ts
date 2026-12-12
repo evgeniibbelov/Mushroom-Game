@@ -1,25 +1,32 @@
+import type { IconNode } from 'lucide';
 import {
-  createIcons, Sprout, ShoppingBasket, VolumeX, Volume2, Pause, Play, Hand, Sun, Map as MapIcon,
+  createIcons, Dog, Sprout, ShoppingBasket, VolumeX, Volume2, Pause, Play, Hand, Sun, Map as MapIcon,
   RotateCcw, RotateCw, FlipVertical2, ZoomOut, ZoomIn, Undo2, MoveDownRight,
-  ArrowRight, TriangleAlert, X, Leaf, Check, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, History, Footprints, Feather, ArrowUpFromLine,
+  ArrowRight, TriangleAlert, X, Leaf, Check, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, History, Keyboard, Footprints, Feather, ArrowUpFromLine,
 } from 'lucide';
-import type { Finding } from './mushrooms';
+import type { Finding, Specimen, MushroomKind } from './mushrooms';
 import { species, mushroomName } from './mushrooms';
 import { t, translateDom, collectedText, unit, pointsWord, language, setLanguage } from './i18n';
 import type { Language } from './i18n';
 import type { InspectionController } from './inspection';
 import type { AttemptHistory } from './history';
-import { habitatAt, pond, streamCenter, streamExtent, trail, worldLimit } from './world';
+import { damSite, habitatAt, pond, streamCenter, streamExtent, trail, worldLimit } from './world';
 import type { ForestWorld } from './world';
 import { animalName, isSlug } from './wildlife';
 import type { AnimalKind } from './wildlife';
 import type { AnimalInstance } from './wildlife';
 import * as THREE from 'three';
 
+/** Lucide has no mushroom glyph; drawn here in the same 24px stroke style. */
+const Mushroom: IconNode = ['svg', { xmlns: 'http://www.w3.org/2000/svg', width: 24, height: 24, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, [
+  ['path', { d: 'M12 3C6.5 3 3 7 3 11.5c0 .8.6 1.5 1.5 1.5h15c.9 0 1.5-.7 1.5-1.5C21 7 17.5 3 12 3Z' }],
+  ['path', { d: 'M9.5 13v5.5a2.5 2.5 0 0 0 5 0V13' }],
+  ['path', { d: 'M8 8.2h.01M13 6.5h.01M16 9.5h.01' }],
+]];
 const icons = {
-  Sprout, ShoppingBasket, VolumeX, Volume2, Pause, Play, Hand, Sun, Map: MapIcon, RotateCcw, RotateCw,
+  Mushroom, Dog, Sprout, ShoppingBasket, VolumeX, Volume2, Pause, Play, Hand, Sun, Map: MapIcon, RotateCcw, RotateCw,
   FlipVertical2, ZoomOut, ZoomIn, Undo2, MoveDownRight, ArrowRight, TriangleAlert,
-  X, Leaf, Check, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, History, Footprints, Feather, ArrowUpFromLine,
+  X, Leaf, Check, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, History, Keyboard, Footprints, Feather, ArrowUpFromLine,
 };
 
 export function mountUI(): void {
@@ -34,7 +41,9 @@ export function mountUI(): void {
         <button id="sound-button" class="icon-button" aria-label="Mute forest sound" title="Forest sound" aria-pressed="true"><i data-lucide="volume-2"></i></button>
         <button id="pause-button" class="icon-button" aria-label="Pause walk" title="Pause (Escape)"><i data-lucide="pause"></i></button>
         <button id="history-button" class="icon-button" aria-label="Attempt history" title="Attempt history"><i data-lucide="history"></i></button>
-        <button id="map-button" class="icon-button" aria-label="Forest map" title="Forest map (M)"><i data-lucide="map"></i></button>
+        <button id="mushroom-map-button" class="icon-button" aria-label="Mushroom map" title="Mushroom map"><i data-lucide="mushroom"></i></button>
+        <button id="map-button" class="icon-button" aria-label="Animal map" title="Animal map (M)"><i data-lucide="dog"></i></button>
+        <button id="controls-button" class="icon-button" aria-label="Controls" title="Controls (H)"><i data-lucide="keyboard"></i></button>
       </nav>
     </header>
     <div id="weight-alert" role="alert" hidden><i data-lucide="triangle-alert"></i><span>Basket exceeds 2 kg</span><strong id="alert-weight"></strong></div>
@@ -83,7 +92,8 @@ export function mountUI(): void {
     <aside id="history-panel" role="dialog" aria-modal="true" aria-labelledby="history-title" hidden><div class="panel-top"><span class="eyebrow">PAST WALKS</span><button id="close-history" class="icon-button" aria-label="Close history" title="Close history"><i data-lucide="x"></i></button></div><h2 id="history-title">Attempt history</h2><p id="history-storage"></p><div class="history-scroll"><table><thead><tr><th>Attempt</th><th>Started</th><th>Score</th><th>Result</th></tr></thead><tbody id="history-rows"></tbody></table><p id="history-empty">No attempts yet.</p></div></aside>
     <div id="touch-controls" aria-label="Movement controls" hidden><div class="dpad"><button data-move="forward" aria-label="Walk forward"><i data-lucide="chevron-up"></i></button><button data-move="left" aria-label="Walk left"><i data-lucide="chevron-left"></i></button><button data-move="back" aria-label="Walk backward"><i data-lucide="chevron-down"></i></button><button data-move="right" aria-label="Walk right"><i data-lucide="chevron-right"></i></button></div><div class="touch-actions"><button id="run-toggle" class="icon-button" aria-label="Run" aria-pressed="false" title="Run"><i data-lucide="footprints"></i></button><button id="quiet-toggle" class="icon-button" aria-label="Quiet movement" aria-pressed="false" title="Quiet movement"><i data-lucide="feather"></i></button><button id="jump-button" class="icon-button" aria-label="Jump" title="Jump"><i data-lucide="arrow-up-from-line"></i></button></div></div>
   `;
-  document.querySelector('#app')!.insertAdjacentHTML('beforeend', '<aside id="map-panel" role="dialog" aria-modal="true" aria-labelledby="map-title" hidden><div class="panel-top"><span class="eyebrow">FERNWOOD RESERVE</span><button id="close-map" class="icon-button" aria-label="Close map" title="Close map"><i data-lucide="x"></i></button></div><h2 id="map-title">Forest map</h2><div class="map-surface"><canvas id="forest-map" width="1200" height="1200" aria-label="Forest paths, meadows and river"></canvas><div id="map-markers"></div><span class="map-north">N</span><div id="map-tip" hidden></div></div><div class="map-legend"><span>You (cone = facing)</span></div><p id="map-status"></p><button id="map-resume" class="primary-button">Resume walk</button></aside>');
+  document.querySelector('#app')!.insertAdjacentHTML('beforeend', '<aside id="controls-panel" role="dialog" aria-modal="true" aria-labelledby="controls-title" hidden><div class="panel-top"><span class="eyebrow">HOW TO PLAY</span><button id="close-controls" class="icon-button" aria-label="Close controls" title="Close controls"><i data-lucide="x"></i></button></div><h2 id="controls-title">Controls</h2><div class="history-scroll"><table class="controls-table"><tbody><tr><th scope="row"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></th><td>Walk</td></tr><tr><th scope="row"><kbd>Mouse</kbd></th><td>Look around</td></tr><tr><th scope="row"><kbd>Mouse wheel</kbd></th><td>Walk forward / back</td></tr><tr><th scope="row"><kbd>Shift (hold)</kbd></th><td>Run</td></tr><tr><th scope="row"><kbd>C (hold)</kbd></th><td>Move quietly</td></tr><tr><th scope="row"><kbd>Space</kbd></th><td>Jump</td></tr><tr><th scope="row"><kbd>E</kbd> <kbd>Left click</kbd></th><td>Inspect a mushroom, or name an animal</td></tr><tr><th scope="row"><kbd>B</kbd></th><td>Open the basket</td></tr><tr><th scope="row"><kbd>M</kbd></th><td>Animal map</td></tr><tr><th scope="row"><kbd>V</kbd></th><td>Forest sound on / off</td></tr><tr><th scope="row"><kbd>Esc</kbd> <kbd>Tab</kbd></th><td>Pause / resume</td></tr><tr><th scope="row"><kbd>H</kbd></th><td>This list of controls</td></tr><tr><th scope="row"><kbd>W</kbd> <kbd>S</kbd> <kbd>on a ladder</kbd></th><td>Climb up / down: walk into the foot of the ladder; on the tower, walk to the gap in the rail</td></tr></tbody></table></div><button id="controls-resume" class="primary-button">Resume walk</button></aside>');
+  document.querySelector('#app')!.insertAdjacentHTML('beforeend', '<aside id="map-panel" role="dialog" aria-modal="true" aria-labelledby="map-title" hidden><div class="panel-top"><span class="eyebrow">FERNWOOD RESERVE</span><button id="close-map" class="icon-button" aria-label="Close map" title="Close map"><i data-lucide="x"></i></button></div><h2 id="map-title">Animal map</h2><div class="map-surface"><canvas id="forest-map" width="1200" height="1200" aria-label="Forest paths, meadows and river"></canvas><div id="map-markers"></div><span class="map-north">N</span><div id="map-tip" hidden></div></div><div class="map-legend"><span>You (cone = facing)</span></div><p id="map-status"></p><button id="map-resume" class="primary-button">Resume walk</button></aside>');
   document.querySelector('#app')!.insertAdjacentHTML('beforeend', '<aside id="minimap" aria-label="Live forest map" hidden><canvas id="minimap-canvas" width="400" height="400" aria-label="Forest paths, river and animals"></canvas><span class="minimap-north">N</span><span id="minimap-player" aria-label="Your map position and facing direction"><svg class="map-arrow" viewBox="-20 -20 40 40" aria-hidden="true"><path class="arrow-cone" d="M0 0 L-13 -19 A23 23 0 0 1 13 -19 Z"/><path class="arrow-head" d="M0 -14 L8 7 L0 3 L-8 7 Z"/></svg></span></aside>');
   document.querySelector('#app')!.insertAdjacentHTML('beforeend', '<aside id="animal-overview" role="dialog" aria-modal="true" aria-labelledby="animal-overview-title" hidden><div class="panel-top"><span class="eyebrow">WILDLIFE DISCOVERIES</span><button id="close-animal-overview" class="icon-button" aria-label="Close animal overview" title="Close animal overview"><i data-lucide="x"></i></button></div><h2 id="animal-overview-title">Animal overview</h2><div class="animal-score-columns" aria-hidden="true"><span>Animal</span><span>Found / total</span><span>Points</span></div><div id="animal-score-rows"></div><button id="animal-overview-resume" class="primary-button">Resume walk</button></aside><div id="animal-discovery-marks" aria-label="Discovered animal markers"></div>');
   translateDom(document.getElementById('app')!);
@@ -169,8 +179,15 @@ export function updateHistory(history: AttemptHistory): void {
 const arrowSvg = '<svg class="map-arrow" viewBox="-20 -20 40 40" aria-hidden="true"><path class="arrow-cone" d="M0 0 L-13 -19 A23 23 0 0 1 13 -19 Z"/><path class="arrow-head" d="M0 -14 L8 7 L0 3 L-8 7 Z"/></svg>';
 export const markerColors: Record<AnimalKind | 'forester', string> = {
   wolf: '#a14d45', bear: '#665350', hare: '#8c7844', slug: '#30251d', 'orange-slug': '#f36d18', rodent: '#7a6a58', 'red-deer': '#9b5a2c', elk: '#4a3a2e', 'elk-calf': '#9a6540', 'roe-deer': '#c18a4a', 'wild-boar': '#4a3a30', 'boar-piglet': '#8a6a45',
-  squirrel: '#aa5436', tortoise: '#8a7a3a', 'pond-turtle': '#3f5a3a', 'grass-snake': '#6b7a45', 'smooth-snake': '#8a6a48', adder: '#a33a2a', 'red-fox': '#d9611c', 'dark-fox': '#5b3a26', blackbird: '#262826', robin: '#d4602a', 'great-tit': '#d6c326', jay: '#6f8fc4', woodpecker: '#c0262d', forester: '#2c7059',
+  squirrel: '#aa5436', hedgehog: '#7b5f45', 'hedgehog-juvenile': '#a58865', tortoise: '#8a7a3a', 'pond-turtle': '#3f5a3a', beaver: '#6b4a2e', frog: '#5e8a34', 'grass-snake': '#6b7a45', 'smooth-snake': '#8a6a48', adder: '#a33a2a', 'red-fox': '#d9611c', 'dark-fox': '#5b3a26', blackbird: '#262826', robin: '#d4602a', 'great-tit': '#d6c326', jay: '#6f8fc4', woodpecker: '#c0262d', forester: '#2c7059',
 };
+let highlightKind: string | null = null;
+function applyHighlight(): void {
+  const markers = element('map-markers');
+  markers.classList.toggle('map-focus', highlightKind !== null);
+  markers.querySelectorAll<HTMLElement>('.map-marker').forEach(node => node.classList.toggle('map-hit', highlightKind !== null && node.dataset.kind === highlightKind));
+  document.querySelectorAll<HTMLElement>('.map-legend-item').forEach(item => item.classList.toggle('active', highlightKind !== null && item.dataset.kind === highlightKind));
+}
 function wireMapTip(): void {
   const markers = element('map-markers'), tip = element('map-tip');
   if (markers.dataset.tip) return; markers.dataset.tip = '1';
@@ -183,7 +200,11 @@ function wireMapTip(): void {
   });
   markers.addEventListener('pointerleave', () => { tip.hidden = true; });
 }
-export function updateForestMap(world: ForestWorld, player: { x: number; z: number }, heading: number): void {
+export type MapMode = 'animals' | 'mushrooms';
+const mushroomSymbols: Record<MushroomKind, string> = {
+  porcini: 'Pc', chanterelle: 'Ch', 'fly-agaric': 'FA', 'bay-bolete': 'BB', parasol: 'Pa', morel: 'Mo', 'saffron-milkcap': 'SM', hedgehog: 'WH', 'death-cap': 'DC', 'destroying-angel': 'DA', 'panther-cap': 'PC', 'deadly-webcap': 'DW', 'sulphur-tuft': 'ST', 'birch-bolete': 'Bi', 'aspen-bolete': 'As', 'slippery-jack': 'SJ', 'devils-bolete': 'Dv', 'honey-fungus': 'HF', 'green-russula': 'GR', sickener: 'Si', 'milk-mushroom': 'MM', 'hen-of-the-woods': 'Hn', 'common-puffball': 'Pf', earthball: 'Eb',
+};
+export function updateForestMap(world: ForestWorld, player: { x: number; z: number }, heading: number, mode: MapMode = 'animals', specimens: readonly Specimen[] = []): void {
   const canvas = element<HTMLCanvasElement>('forest-map'), context = canvas.getContext('2d')!;
   context.setTransform(2, 0, 0, 2, 0, 0);
   const project = (value: number) => (value + worldLimit) / (worldLimit * 2) * 600;
@@ -195,37 +216,53 @@ export function updateForestMap(world: ForestWorld, player: { x: number; z: numb
   trail.getPoints(600).forEach((point, index) => { if (!index) context.moveTo(project(point.x), project(point.z)); else context.lineTo(project(point.x), project(point.z)); }); context.stroke();
   context.strokeStyle = '#78c3cf'; context.lineWidth = 8; context.beginPath();
   for (let z = -streamExtent; z <= streamExtent; z++) { if (z === -streamExtent) context.moveTo(project(streamCenter(z)), project(z)); else context.lineTo(project(streamCenter(z)), project(z)); } context.stroke();
+  // The beavers' dam: a short brown bar across the river.
+  context.strokeStyle = '#8b6a3f'; context.lineWidth = 3; context.beginPath(); context.moveTo(project(streamCenter(damSite.z)) - 8, project(damSite.z)); context.lineTo(project(streamCenter(damSite.z)) + 8, project(damSite.z)); context.stroke();
   context.fillStyle = '#78c3cf'; context.beginPath(); context.ellipse(project(pond.x), project(pond.z), pond.rx / (worldLimit * 2) * 600, pond.rz / (worldLimit * 2) * 600, 0, 0, Math.PI * 2); context.fill();
   wireMapTip();
+  element('map-title').textContent = t(mode === 'animals' ? 'Animal map' : 'Mushroom map');
   const markers = element('map-markers'); markers.replaceChildren();
-  const marker = (name: string, kind: string, x: number, z: number, symbol: string) => {
-    const node = document.createElement('span'); node.className = `map-marker map-${kind}`; node.dataset.kind = kind; if (kind in markerColors) node.style.background = markerColors[kind as keyof typeof markerColors]; node.dataset.name = name; node.setAttribute('aria-label', name); node.textContent = symbol;
+  highlightKind = null;
+  const marker = (name: string, kind: string, x: number, z: number, symbol: string, color?: string) => {
+    const node = document.createElement('span'); node.className = `map-marker map-${kind}`; node.dataset.kind = kind; if (color) node.style.background = color; else if (kind in markerColors) node.style.background = markerColors[kind as keyof typeof markerColors]; node.dataset.name = name; node.setAttribute('aria-label', name); node.textContent = symbol;
     node.style.left = `${Math.max(1, Math.min(99, project(x) / 6))}%`; node.style.top = `${Math.max(1, Math.min(99, project(z) / 6))}%`; markers.append(node); return node;
   };
   const you = marker(t('You'), 'player', player.x, player.z, ''); you.innerHTML = `${arrowSvg}`; you.style.transform = `translate(-50%, -50%) rotate(${heading}deg)`;
-  const symbols: Record<AnimalKind, string> = { wolf: 'W', bear: 'B', hare: 'H', slug: 'Sl', 'orange-slug': 'Or', rodent: 'Ra', 'red-deer': 'Rd', elk: 'El', 'elk-calf': 'Ec', 'roe-deer': 'Ro', 'wild-boar': 'Bo', 'boar-piglet': 'Pg', squirrel: 'Sq', tortoise: 'To', 'pond-turtle': 'Tu', 'grass-snake': 'Gs', 'smooth-snake': 'Sm', adder: 'Ad', 'red-fox': 'Fx', 'dark-fox': 'Dx', blackbird: 'Bl', robin: 'Rb', 'great-tit': 'Gt', jay: 'J', woodpecker: 'Wp' };
-  const counts = new Map<AnimalKind, number>();
-  for (const animal of world.wildlife) {
-    const count = (counts.get(animal.kind) ?? 0) + 1;
-    counts.set(animal.kind, count);
-    const node = marker(`${animalName(animal.kind)} ${count}`, animal.kind, animal.mesh.position.x, animal.mesh.position.z, symbols[animal.kind]);
-    if (world.discoveries.individuals.has(animal)) {
-      const tick = document.createElement('span'); tick.className = 'map-found-tick'; tick.textContent = '✓'; tick.setAttribute('aria-label', t('Already found')); node.append(tick);
+  const counts = new Map<string, number>();
+  const symbols: Record<AnimalKind, string> = { wolf: 'W', bear: 'B', hare: 'H', slug: 'Sl', 'orange-slug': 'Or', rodent: 'Ra', 'red-deer': 'Rd', elk: 'El', 'elk-calf': 'Ec', 'roe-deer': 'Ro', 'wild-boar': 'Bo', 'boar-piglet': 'Pg', squirrel: 'Sq', hedgehog: 'He', 'hedgehog-juvenile': 'Hj', tortoise: 'To', 'pond-turtle': 'Tu', beaver: 'Bv', frog: 'Fr', 'grass-snake': 'Gs', 'smooth-snake': 'Sm', adder: 'Ad', 'red-fox': 'Fx', 'dark-fox': 'Dx', blackbird: 'Bl', robin: 'Rb', 'great-tit': 'Gt', jay: 'J', woodpecker: 'Wp' };
+  const entries: { symbol: string; name: string; color?: string; kind: string }[] = [{ symbol: '▲', name: t('You'), kind: 'player' }];
+  if (mode === 'animals') {
+    for (const animal of world.wildlife) {
+      const count = (counts.get(animal.kind) ?? 0) + 1;
+      counts.set(animal.kind, count);
+      const node = marker(`${animalName(animal.kind)} ${count}`, animal.kind, animal.mesh.position.x, animal.mesh.position.z, symbols[animal.kind]);
+      if (world.discoveries.individuals.has(animal)) {
+        const tick = document.createElement('span'); tick.className = 'map-found-tick'; tick.textContent = '✓'; tick.setAttribute('aria-label', t('Already found')); node.append(tick);
+      }
     }
+    for (const [kind, count] of counts) entries.push({ symbol: symbols[kind as AnimalKind], name: `${animalName(kind as AnimalKind)} (${count})`, color: markerColors[kind as AnimalKind], kind });
+    entries.push({ symbol: 'F', name: t('Forester'), color: markerColors.forester, kind: 'forester' });
+  } else {
+    for (const specimen of specimens) {
+      if (specimen.location !== 'world') continue;
+      counts.set(specimen.kind, (counts.get(specimen.kind) ?? 0) + 1);
+      const node = marker(mushroomName(specimen.kind), `m-${specimen.kind}`, specimen.position.x, specimen.position.z, mushroomSymbols[specimen.kind], species[specimen.kind].cap);
+      node.classList.add('map-mushroom');
+    }
+    for (const [kind, count] of counts) entries.push({ symbol: mushroomSymbols[kind as MushroomKind], name: `${mushroomName(kind as MushroomKind)} (${count})`, color: species[kind as MushroomKind].cap, kind: `m-${kind}` });
   }
   const legend = document.querySelector('.map-legend')!; legend.replaceChildren();
-  const entries: { symbol: string; name: string; color?: string }[] = [
-    { symbol: '▲', name: t('You') },
-    ...Array.from(counts, ([kind, count]) => ({ symbol: symbols[kind], name: `${animalName(kind)} (${count})`, color: markerColors[kind] })),
-    { symbol: 'F', name: t('Forester'), color: markerColors.forester },
-  ];
   for (const entry of entries) {
-    const item = document.createElement('span'); item.className = 'map-legend-item';
+    const item = document.createElement('span'); item.className = 'map-legend-item'; item.dataset.kind = entry.kind;
+    item.addEventListener('pointerenter', () => { highlightKind = entry.kind; applyHighlight(); });
+    item.addEventListener('pointerleave', () => { highlightKind = null; applyHighlight(); });
     const chip = document.createElement('b'); chip.className = 'map-legend-chip'; chip.textContent = entry.symbol; if (entry.color) chip.style.background = entry.color;
     item.append(chip, entry.name); legend.append(item);
   }
-  if (world.forester.mode !== 'absent') marker(t('Forester'), 'forester', world.forester.position.x, world.forester.position.z, 'F');
-  element('map-status').textContent = language === 'ru' ? `Животных: ${world.wildlife.length} · Лесник ${world.forester.mode === 'absent' ? 'не на обходе' : 'на обходе'}` : `${world.wildlife.length} animals · Forester ${world.forester.mode === 'absent' ? 'not on patrol' : 'on patrol'}`;
+  if (mode === 'animals' && world.forester.mode !== 'absent') marker(t('Forester'), 'forester', world.forester.position.x, world.forester.position.z, 'F');
+  applyHighlight();
+  const total = [...counts.values()].reduce((sum, value) => sum + value, 0);
+  element('map-status').textContent = mode === 'mushrooms' ? (language === 'ru' ? `Грибов на земле: ${total}` : `${total} mushrooms on the ground`) : language === 'ru' ? `Животных: ${world.wildlife.length} · Лесник ${world.forester.mode === 'absent' ? 'не на обходе' : 'на обходе'}` : `${world.wildlife.length} animals · Forester ${world.forester.mode === 'absent' ? 'not on patrol' : 'on patrol'}`;
 }
 
 let minimapTerrain: HTMLCanvasElement | null = null;

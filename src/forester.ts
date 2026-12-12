@@ -11,10 +11,10 @@ const lines: typeof englishLines = language === 'ru' ? russianLines : englishLin
 export interface DialogueLine { id: keyof typeof englishLines; kind: DialogueKind; text: string }
 const line = (id: keyof typeof englishLines, kind: DialogueKind): DialogueLine => ({ id, kind, text: lines[id] });
 export interface ForestInspection { messages: string[]; fine: number; totalFines: number; firstMeeting: boolean; dialogue: DialogueLine[] }
-export interface PlayerState { x: number; z: number; moving: boolean; quiet: boolean; fx?: number; fz?: number }
+export interface PlayerState { x: number; z: number; moving: boolean; quiet: boolean; fx?: number; fz?: number; wet?: boolean }
 
 /** Distance in metres at which the forester stands in front of the person he is speaking to. */
-export const MEETING_DISTANCE = 3.4;
+export const MEETING_DISTANCE = 4.2;
 
 const repeatGreetings = ['greeting-1', 'greeting-2', 'greeting-3', 'greeting-4'] as const;
 
@@ -62,7 +62,7 @@ export class Forester {
       const offsetX = this.position.x - player.x, offsetZ = this.position.z - player.z;
       const ahead = offsetX * front.x + offsetZ * front.z;
       if (distance > 58 || (distance > 22 && player.quiet && !visible)) this.mode = 'patrolling';
-      else if (Math.hypot(spot.x - this.position.x, spot.z - this.position.z) < 0.4 || (distance < MEETING_DISTANCE + 0.5 && ahead > 1.2)) {
+      else if (!player.wet && (Math.hypot(spot.x - this.position.x, spot.z - this.position.z) < 0.4 || (distance < MEETING_DISTANCE + 0.5 && ahead > 1.2))) {
         this.position = { ...spot }; this.destination = { x: player.x, z: player.z }; this.mode = 'questioning'; this.speed = 0; return;
       } else if (ahead < 1.0 && distance < 14) {
         // Behind or beside the person: walk round at arm's length so the meeting happens face to face.

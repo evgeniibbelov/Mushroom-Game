@@ -458,7 +458,7 @@ async function boot(): Promise<void> {
 		let footstep = 0;
 		renderer.setAnimationLoop(() => {
 			const delta = Math.min(clock.getDelta(), 0.1);
-			if (foresterOpen) { world.foresterMouth = voiceLevel(); world.animateForesterBody(delta); needsRender = true; }
+			if (foresterOpen) { world.foresterMouth = voiceLevel(); world.animateForesterBody(delta); player.aimAt(world.foresterMesh.position.clone().setY(world.foresterMesh.position.y + 0.95), delta); needsRender = true; }
 			if (!active && !needsRender) return;
 			needsRender = false;
 			if (active) {

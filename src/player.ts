@@ -15,6 +15,15 @@ export class PlayerController {
   private readonly collider: RAPIER.Collider;
   private readonly controller: RAPIER.KinematicCharacterController;
   private readonly physics: RAPIER.World;
+  /** Eases the view toward a point (used so the forester is framed head to foot during a talk). */
+  aimAt(target: THREE.Vector3, delta: number): void {
+    const dx = target.x - this.camera.position.x, dy = target.y - this.camera.position.y, dz = target.z - this.camera.position.z;
+    const yaw = Math.atan2(-dx, -dz), pitch = Math.atan2(dy, Math.hypot(dx, dz)), k = 1 - Math.exp(-delta * 4);
+    this.yaw += Math.atan2(Math.sin(yaw - this.yaw), Math.cos(yaw - this.yaw)) * k;
+    this.pitch += (pitch - this.pitch) * k;
+    this.camera.rotation.set(this.pitch, this.yaw, 0);
+  }
+
   private yaw = 0;
   private pitch = -0.48;
   private walkingTime = 0;

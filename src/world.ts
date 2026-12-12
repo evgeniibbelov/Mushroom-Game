@@ -1292,7 +1292,7 @@ export class ForestWorld {
     const visible = policy.mode !== 'absent' && !ray.intersectObjects(this.obstacles, false).length;
     const before = { ...policy.position };
     this.foresterFocus.copy(camera);
-    policy.update(delta, { x: camera.x, z: camera.z, moving, quiet, fx: forward.x, fz: forward.z }, visible);
+    policy.update(delta, { x: camera.x, z: camera.z, moving, quiet, fx: forward.x, fz: forward.z, wet: !!this.wetAt(camera.x, camera.z) }, visible);
     if (policy.mode !== 'absent') this.keepForesterClear(before, delta);
     // Animate by the distance actually covered, so he never runs on the spot when something blocks the way.
     const covered = delta > 0 ? Math.hypot(policy.position.x - before.x, policy.position.z - before.z) / delta : 0;

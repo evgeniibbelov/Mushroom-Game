@@ -88,8 +88,10 @@ describe('animals resting in bushes', () => {
     for (let frame = 0; frame < 60; frame++) world.update(1 / 60, new THREE.Vector3(0, 1.7, 80));
     expect(hare.mesh.scale.y).toBeLessThan(0.8); expect(hare.resting).toBe(bush);
     const camera = new THREE.Vector3(0, 1.7, 36);
-    for (let frame = 0; frame < 600; frame++) world.update(1 / 60, camera);
-    expect(hare.mood).toBe('fleeing'); expect(hare.resting).toBeUndefined();
+    let bolted = false;
+    for (let frame = 0; frame < 600 && !bolted; frame++) { world.update(1 / 60, camera); bolted = hare.mood === 'fleeing'; }
+    for (let frame = 0; frame < 60; frame++) world.update(1 / 60, camera);
+    expect(bolted).toBe(true); expect(hare.resting).toBeUndefined();
     expect(hare.mesh.scale.y).toBeGreaterThan(0.95); expect(world.discoveries.individuals.has(hare)).toBe(true);
     world.physics.free();
   });

@@ -4,7 +4,7 @@ import { ForestWorld } from './world';
 import { PlayerController } from './player';
 import { InspectionController } from './inspection';
 import { ForestAudio } from './sound';
-import { speakDialogue, stopSpeaking, voiceLevel, warmUpVoices } from './forester-voice';
+import { speakDialogue, stopSpeaking, unlockVoice, voiceLevel, warmUpVoices } from './forester-voice';
 import voiceLines from './forester-lines.json';
 import type { DialogueLine } from './forester';
 import { t, language, bearings, unit, pointsWord } from './i18n';
@@ -408,6 +408,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-move]')
 }
 
 warmUpVoices(Object.keys(voiceLines));
+for (const type of ['pointerdown', 'keydown'] as const) addEventListener(type, () => unlockVoice(), { passive: true });
 async function boot(): Promise<void> {
 	try {
 		renderer = new THREE.WebGLRenderer({ canvas, antialias: !touchDevice, powerPreference: 'high-performance' });

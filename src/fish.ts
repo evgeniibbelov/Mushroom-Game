@@ -277,6 +277,8 @@ export interface Fish {
   x: number; z: number; y: number; heading: number; speed: number; depthFraction: number;
   home: THREE.Vector2; leash: number; phase: number; wiggle: number; seed: number;
   wakeAt: number; turnA: number; turnB: number; nextJump: number; scare: number; jump?: Jump; school: Fish[]; pitch: number; roll: number; turn: number;
+  /** Anti-spin: where the fish was a moment ago, and a heading it commits to when it has barely moved. */
+  anchorX: number; anchorZ: number; anchorAt: number; escape?: number; escapeUntil: number;
 }
 interface Ripple { age: number; life: number; size: number; x: number; z: number; active: boolean }
 export const rippleSlots = 48, rippleLife = 2.2;
@@ -370,7 +372,7 @@ export class FishLife {
       kind, habitat, mesh, x, z, y: 0, heading: species.upstream ? Math.PI + (this.random() - 0.5) : this.random() * Math.PI * 2, speed: species.length * species.cruise,
       depthFraction: 0.12 + this.random() * 0.3, home: home.clone(), leash: habitat === 'pond' ? 9 : kind === 'brown-trout' || kind === 'grayling' ? 10 : 16,
       phase: this.random() * 10, wiggle: 0, seed: this.random() * 100, turnA: 0.5 + this.random() * 0.5, turnB: 0.9 + this.random() * 0.8,
-      nextJump: 4 + this.random() * (species.jumpEvery || 1) * 1.5, scare: 0, wakeAt: 0, school, pitch: 0, roll: 0, turn: 0,
+      nextJump: 4 + this.random() * (species.jumpEvery || 1) * 1.5, scare: 0, wakeAt: 0, school, pitch: 0, roll: 0, turn: 0, anchorX: 0, anchorZ: 0, anchorAt: 0, escapeUntil: 0,
     };
     const surface = this.field.surface(x, z) ?? 0; fish.y = surface - (surface - this.field.ground(x, z)) * fish.depthFraction;
     school.push(fish); this.fish.push(fish); this.root.add(mesh); this.pose(fish);
@@ -456,13 +458,31 @@ export class FishLife {
       fish.scare -= delta;
       turn -= Math.max(-1, Math.min(1, angleDifference(fish.heading, Math.atan2(fish.x - viewer.x, fish.z - viewer.z)))) * 3;
     }
+    // A fish that has hardly moved for a while is circling in a pocket too shallow to turn in: commit to the deepest way out and swim it.
+    if (this.elapsed >= fish.anchorAt) {
+      const moved = Math.hypot(fish.x - fish.anchorX, fish.z - fish.anchorZ);
+      if (fish.anchorAt > 0 && moved < species.length * 0.8 && fish.scare <= 0) {
+        let best = fish.heading, bestDepth = -1;
+        for (let step = 0; step < 16; step++) {
+          const angle = step / 16 * Math.PI * 2, reach = Math.max(1.5, species.length * 3);
+          const d = this.depth(fish.x + Math.sin(angle) * reach, fish.z + Math.cos(angle) * reach) + this.depth(fish.x + Math.sin(angle) * reach * 2, fish.z + Math.cos(angle) * reach * 2) * 0.5;
+          if (d > bestDepth) { bestDepth = d; best = angle; }
+        }
+        fish.escape = best; fish.escapeUntil = this.elapsed + 3;
+      }
+      fish.anchorX = fish.x; fish.anchorZ = fish.z; fish.anchorAt = this.elapsed + 2.5;
+    }
+    const escaping = fish.escape !== undefined && this.elapsed < fish.escapeUntil;
+    if (escaping) turn = -Math.max(-1, Math.min(1, angleDifference(fish.heading, fish.escape!))) * 2.4;
     fish.turn += (turn - fish.turn) * Math.min(1, delta * 4);
     fish.heading += fish.turn * delta;
     const cruise = species.length * species.cruise * (0.75 + 0.25 * Math.sin(t * 0.7)) * (fish.scare > 0 ? 2.8 : 1);
     fish.speed += (cruise - fish.speed) * Math.min(1, delta * 2.5);
     const current = fish.habitat === 'river' ? 0.22 : 0;
     const nx = fish.x + Math.sin(fish.heading) * fish.speed * delta, nz = fish.z + Math.cos(fish.heading) * fish.speed * delta + current * delta;
-    if (this.depth(nx, nz) >= minimum * 0.8) { fish.x = nx; fish.z = nz; } else fish.heading += 0.9 * delta * 4;
+    // Normally stay in water deep enough; while escaping a pocket, any step that is not shallower than here will do. A blocked fish slows and turns toward open water instead of spinning in place.
+    if (this.depth(nx, nz) >= minimum * 0.8 || (escaping && this.depth(nx, nz) >= Math.max(0.22, this.depth(fish.x, fish.z) - 0.01))) { fish.x = nx; fish.z = nz; }
+    else { fish.heading += (left > right ? -1 : 1) * 0.9 * delta * 2; fish.speed *= 0.9; }
     // Cruise between a third and two thirds of the way down; dart a little shallower when startled.
     const surface = this.field.surface(fish.x, fish.z) ?? fish.y, ground = this.field.ground(fish.x, fish.z), depth = Math.max(0.1, surface - ground);
     const fraction = fish.depthFraction + Math.sin(t * 0.31) * 0.16;

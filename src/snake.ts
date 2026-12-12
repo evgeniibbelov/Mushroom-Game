@@ -218,7 +218,7 @@ export type SnakeState = 'swim' | 'toBank' | 'crawlOut' | 'rest' | 'crawlIn' | '
 export interface Snake {
   kind: SnakeKind; mesh: THREE.Group; animal: AnimalInstance; state: SnakeState; x: number; z: number; heading: number; speed: number; turn: number;
   seed: number; index: number; length: number; k: number; timer: number; swimUntil: number; fleeUntil: number; fast: boolean; wave: number; raise: number;
-  stuck: number; bank?: Bank; target?: { x: number; z: number }; home: { x: number; z: number }; trail: { x: number; z: number }[]; wakeAt: number; flickAt: number;
+  stuck: number; bank?: Bank; target?: { x: number; z: number }; home: { x: number; z: number }; trail: { x: number; z: number }[]; wakeAt: number; flickAt: number; wasWet?: boolean;
   spine: Float32Array; body: THREE.Mesh; head: THREE.Object3D; jaw: THREE.Object3D; tongue: THREE.Object3D;
 }
 
@@ -428,7 +428,11 @@ export class SnakeLife {
   private crawl(snake: Snake, delta: number, targetX: number, targetZ: number, speed: number, arrive: number, next: 'rest' | 'swim'): void {
     const distance = Math.hypot(targetX - snake.x, targetZ - snake.z);
     this.steer(snake, delta, targetX, targetZ, 2.6, speed);
-    if (this.depth(snake.x, snake.z) > 0.1) this.wake(snake);
+    // Ring the water from the very first wet moment (not once the snake is well afloat), then keep wakes coming.
+    if (this.depth(snake.x, snake.z) > 0.02) {
+      if (!snake.wasWet) { snake.wasWet = true; snake.wakeAt = 0; this.disturb?.(snake.x, snake.z, 0.9); }
+      this.wake(snake);
+    } else snake.wasWet = false;
     if (distance >= arrive) return;
     if (next === 'rest') { snake.state = 'rest'; snake.timer = 40 + this.random() * 60; return; }
     const bank = snake.bank!;
@@ -437,7 +441,7 @@ export class SnakeLife {
   }
 
   private rest(snake: Snake, delta: number): void {
-    snake.speed *= 0.8; snake.timer -= delta;
+    snake.speed *= 0.8; snake.timer -= delta; snake.wasWet = false;
     if (snake.timer > 0) return;
     if (snake.kind === 'grass-snake') { snake.state = 'crawlIn'; snake.fast = false; } else this.pickTarget(snake);
   }

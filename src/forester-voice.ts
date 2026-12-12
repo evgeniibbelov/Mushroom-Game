@@ -77,6 +77,12 @@ export function warmUpVoices(ids: readonly string[] = []): void {
   for (const id of ids) void loadClip(id);
 }
 
+/** Resumes the voice's audio context; call from a user gesture so the forester can be heard later (browsers keep it muted until then). */
+export function unlockVoice(): void {
+  const audio = audioContext();
+  if (audio?.state === 'suspended') void audio.resume();
+}
+
 export function speechAvailable(): boolean { return typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined'; }
 
 export function stopSpeaking(): void {
@@ -119,7 +125,10 @@ export function speakDialogue(lines: readonly DialogueLine[], handlers: SpeechHa
     };
     const buffer = await loadClip(lines[index].id);
     if (mine !== session) return;
-    if (buffer && audio && analyser) {
+    // A context still suspended would play nothing and never finish: give it a moment to wake, else use the browser voice.
+    if (audio && audio.state !== 'running') await Promise.race([audio.resume().catch(() => undefined), new Promise(resolve => setTimeout(resolve, 700))]);
+    if (mine !== session) return;
+    if (buffer && audio && analyser && audio.state === 'running') {
       const source = audio.createBufferSource();
       source.buffer = buffer; source.connect(analyser); source.onended = finish;
       current = source; handlers.onLine?.(index); handlers.onSpeaking?.(true); source.start();

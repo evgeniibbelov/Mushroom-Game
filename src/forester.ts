@@ -14,7 +14,7 @@ export interface ForestInspection { messages: string[]; fine: number; totalFines
 export interface PlayerState { x: number; z: number; moving: boolean; quiet: boolean; fx?: number; fz?: number }
 
 /** Distance in metres at which the forester stands in front of the person he is speaking to. */
-export const MEETING_DISTANCE = 1.9;
+export const MEETING_DISTANCE = 3.4;
 
 const repeatGreetings = ['greeting-1', 'greeting-2', 'greeting-3', 'greeting-4'] as const;
 
@@ -63,7 +63,7 @@ export class Forester {
       const ahead = offsetX * front.x + offsetZ * front.z;
       if (distance > 58 || (distance > 22 && player.quiet && !visible)) this.mode = 'patrolling';
       else if (Math.hypot(spot.x - this.position.x, spot.z - this.position.z) < 0.4 || (distance < MEETING_DISTANCE + 0.5 && ahead > 1.2)) {
-        this.position = { ...spot }; this.destination = { x: player.x, z: player.z }; this.mode = 'questioning'; return;
+        this.position = { ...spot }; this.destination = { x: player.x, z: player.z }; this.mode = 'questioning'; this.speed = 0; return;
       } else if (ahead < 1.0 && distance < 14) {
         // Behind or beside the person: walk round at arm's length so the meeting happens face to face.
         if (!this.rounding) this.rounding = offsetX * -front.z + offsetZ * front.x >= 0 ? 1 : -1;

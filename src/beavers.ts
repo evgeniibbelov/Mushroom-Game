@@ -255,11 +255,13 @@ function buildBeaver(): THREE.Group {
   const head = new THREE.Group(); head.name = 'head'; head.position.set(0, 0.27, 0.32); rig.add(head);
   const skull = new THREE.Mesh(loft([st(0, 0, 0, 0.11, 0.1), st(0, -0.005, 0.1, 0.12, 0.1), st(0, -0.025, 0.2, 0.09, 0.075), st(0, -0.04, 0.265, 0.058, 0.052)], { radial: 14, steps: 5, capStart: 0.5, capEnd: 0.7, color: '#523620', belly: '#6e4e32', tint: coat }), fur);
   skull.castShadow = true; head.add(skull);
-  const dark = new THREE.MeshStandardMaterial({ color: '#1b1511', roughness: 0.5 }), eyeMat = new THREE.MeshStandardMaterial({ color: '#080605', roughness: 0.15 });
+  const dark = new THREE.MeshStandardMaterial({ color: '#1b1511', roughness: 0.5 }), eyeMat = new THREE.MeshStandardMaterial({ color: '#050403', roughness: 0.1 }), glintMat = new THREE.MeshBasicMaterial({ color: '#f4efe6' });
   const nose = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), dark); nose.scale.set(1.1, 0.8, 0.8); nose.position.set(0, -0.034, 0.318); head.add(nose);
   for (const side of [-1, 1]) {
     const ear = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), dark); ear.scale.set(0.55, 1.1, 1); ear.position.set(side * 0.074, 0.085, 0.045); ear.rotation.z = -side * 0.4; head.add(ear);
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.0115, 8, 6), eyeMat); eye.position.set(side * 0.078, 0.035, 0.13); head.add(eye);
+    // The skull is ~0.105 wide here, so the eye must sit on the surface (it used to be buried inside the head); a glint makes it read as an eye.
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.019, 12, 8), eyeMat); eye.position.set(side * 0.099, 0.03, 0.13); head.add(eye);
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.0055, 6, 5), glintMat); glint.position.set(side * 0.113, 0.04, 0.14); head.add(glint);
   }
   // Orange incisors: the beaver's one conspicuous feature, set just under the muzzle.
   const incisor = new THREE.MeshStandardMaterial({ color: '#c8651f', roughness: 0.4 });
@@ -398,10 +400,23 @@ export class BeaverLife {
     const zd = this.field.damZ, z = zd - 3 - this.random() * 9, cx = this.field.center(z);
     return { x: cx + (this.random() * 2 - 1) * Math.max(0.5, Math.min(this.field.edge(z, -1), this.field.edge(z, 1)) - 1), z };
   }
-  private hidePoint(viewer: THREE.Vector3): Pt {
-    const zd = this.field.damZ, options = [-14, -10, -6].map(offset => { const z = zd + offset, cx = this.field.center(z); return [{ x: cx - 1.2, z }, { x: cx + 1.2, z }]; }).flat();
+  /** Where a scared beaver swims to vanish: somewhere in the pool away from the walker (either bank, varying distance), or into its lodge in the dam. */
+  private hidePoint(viewer: THREE.Vector3, from: Pt): Pt {
+    const zd = this.field.damZ, here = Math.hypot(from.x - viewer.x, from.z - viewer.z);
+    const options: Pt[] = [];
+    for (const offset of [-16, -12, -8, -5]) {
+      const z = zd + offset, cx = this.field.center(z), room = Math.max(0.6, Math.min(this.field.edge(z, -1), this.field.edge(z, 1)) - 1);
+      for (const side of [-1, 1]) options.push({ x: cx + side * Math.min(1.4, room), z });
+    }
+    // Never swim toward the walker: keep only spots at least as far from them as the beaver is now (fall back to the farthest few).
     options.sort((a, b) => Math.hypot(b.x - viewer.x, b.z - viewer.z) - Math.hypot(a.x - viewer.x, a.z - viewer.z));
-    return options[0];
+    const away = options.filter(point => Math.hypot(point.x - viewer.x, point.z - viewer.z) >= here);
+    const pool = away.length ? away : options.slice(0, 3);
+    const lodgeZ = zd - 0.9, lodgeX = this.field.center(lodgeZ) + (this.random() * 2 - 1) * Math.max(0.3, Math.min(this.field.edge(lodgeZ, -1), this.field.edge(lodgeZ, 1)) - 1.2);
+    const lodge = { x: lodgeX, z: lodgeZ };
+    const lodgeOk = Math.hypot(lodge.x - viewer.x, lodge.z - viewer.z) >= here * 0.8;
+    if (lodgeOk && this.random() < 0.4) return lodge;
+    return pool[Math.floor(this.random() * pool.length)];
   }
 
   private dropCarry(beaver: Beaver): void {
@@ -518,7 +533,7 @@ export class BeaverLife {
       for (const sapling of this.saplings) if (sapling.state === 'standing' && sapling.claimed && !this.beavers.some(other => other !== beaver && other.steps.some(step => step.type === 'fell' && step.sapling === sapling))) sapling.claimed = false;
       const path: Pt[] = [];
       if (!this.deep(beaver.x, beaver.z)) path.push(...this.toWater(beaver));
-      path.push(this.hidePoint(viewer));
+      path.push(this.hidePoint(viewer, beaver));
       beaver.steps = [{ type: 'go', path, speed: 2.6, hurry: true }, { type: 'hide' }];
     }
     this.run(beaver, delta);
@@ -612,7 +627,7 @@ export class BeaverLife {
         beaver.mode = 'swim'; beaver.phase += beaver.speed * delta * 5;
         break;
       }
-      case 'hide': beaver.speed = 0; beaver.mode = 'dive'; beaver.hidden = true; break;
+      case 'hide': if (!beaver.hidden) this.disturb?.(beaver.x, beaver.z, 0.9); beaver.speed = 0; beaver.mode = 'dive'; beaver.hidden = true; break;
     }
     this.pose(beaver, delta);
   }
@@ -621,7 +636,7 @@ export class BeaverLife {
   private pose(beaver: Beaver, delta: number): void {
     const { rig, mesh } = beaver, t = this.elapsed + beaver.seed, field = this.field;
     const level = field.surface(beaver.x, beaver.z), floor = field.ground(beaver.x, beaver.z);
-    const wet = level !== undefined && level - floor > 0.16;
+    const wet = level !== undefined && level - floor > 0.16, wading = level !== undefined && level - floor > 0.03;
     beaver.swimming = wet;
     const mode = beaver.mode;
     const targetY = wet ? level! : floor;
@@ -667,7 +682,7 @@ export class BeaverLife {
     }
     rig.tail.rotation.x = approach(rig.tail.rotation.x, tailPitch, delta > 0 ? 14 : 100, delta || 1); rig.tail.position.y = tailY;
     beaver.wake -= delta;
-    if (wet && beaver.speed > 0.2 && beaver.wake <= 0) { this.disturb?.(beaver.x - Math.sin(beaver.heading) * 0.2, beaver.z - Math.cos(beaver.heading) * 0.2, 0.28 + beaver.speed * 0.2); beaver.wake = 0.45; }
+    if (wading && beaver.speed > 0.2 && beaver.wake <= 0) { this.disturb?.(beaver.x - Math.sin(beaver.heading) * 0.2, beaver.z - Math.cos(beaver.heading) * 0.2, 0.28 + beaver.speed * 0.2); beaver.wake = 0.45; }
     // A carried stick rides across the mouth; while placed it is positioned by the step logic.
     if (beaver.carry && mode !== 'place') beaver.carry.position.set(0, 0, 0);
     if (mode === 'dive' && beaver.hidden) mesh.visible = false;

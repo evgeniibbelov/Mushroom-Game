@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { loft, st } from './animal-models';
 import type { Station } from './animal-models';
 
-export type FishKind = 'brown-trout' | 'grayling' | 'perch' | 'roach' | 'carp';
-export type FishHabitat = 'river' | 'pond';
+export type FishKind = 'brown-trout' | 'grayling' | 'perch' | 'roach' | 'carp' | 'bleak' | 'ruffe' | 'rudd' | 'crucian' | 'bream' | 'tench' | 'pike' | 'zander';
+export type FishHabitat = 'river' | 'pond' | 'brook';
 type Paint = (context: CanvasRenderingContext2D, width: number, height: number, random: () => number) => void;
 interface FinSpec { s0: number; s1: number; height: number; rake: number }
 
@@ -123,6 +123,102 @@ export const fishSpecies: Record<FishKind, FishSpecies> = {
     anal: { s0: 0.7, s1: 0.78, height: 0.08, rake: 0.3 }, pectoral: 0.1, fork: 0.05, tailHeight: 0.15,
     jumpEvery: 40, jumpSpeed: 2.9, cruise: 0.8, upstream: false,
     habitats: [{ habitat: 'river', count: 3, school: 1 }, { habitat: 'pond', count: 8, school: 2 }],
+  },
+  bleak: {
+    english: 'Bleak', german: 'Ukelei', length: 0.13, depth: 0.065, width: 0.03, peak: 0.36, waist: 0.22,
+    paint: (context, width, height) => {
+      base(context, width, height, '#4f747c', '#a2bcbc', '#e2e9e6', '#eff2ee', '#fbfbf7');
+      context.strokeStyle = 'rgba(255,255,255,0.4)'; context.lineWidth = 1.4; context.beginPath(); context.moveTo(0, height * 0.55); context.lineTo(width, height * 0.55); context.stroke();
+    },
+    finColor: '#d6d2c4', finOpacity: 0.7, eye: '#e8e0b8',
+    dorsal: [{ s0: 0.46, s1: 0.56, height: 0.1, rake: 0.3 }],
+    anal: { s0: 0.6, s1: 0.8, height: 0.07, rake: 0.3 }, pectoral: 0.08, fork: 0.07, tailHeight: 0.16,
+    jumpEvery: 14, jumpSpeed: 2.3, cruise: 2.2, upstream: false, habitats: [],
+  },
+  ruffe: {
+    english: 'Ruffe', german: 'Kaulbarsch', length: 0.13, depth: 0.12, width: 0.055, peak: 0.3, waist: 0.3,
+    paint: (context, width, height, random) => {
+      base(context, width, height, '#4a4a26', '#7a763a', '#a49a52', '#bfb472', '#e6e0b8');
+      dots(context, width, height, random, 70, (x, y, size) => circle(context, x, y, 1.6 * size, 'rgba(36,30,18,0.8)'), 0.2);
+    },
+    finColor: '#8a8248', finOpacity: 0.85, eye: '#d8b454',
+    dorsal: [{ s0: 0.26, s1: 0.64, height: 0.1, rake: 0.1 }],
+    anal: { s0: 0.7, s1: 0.78, height: 0.06, rake: 0.3 }, pectoral: 0.08, fork: 0.02, tailHeight: 0.13,
+    jumpEvery: 0, jumpSpeed: 0, cruise: 0.9, upstream: false, habitats: [],
+  },
+  rudd: {
+    english: 'Rudd', german: 'Rotfeder', length: 0.26, depth: 0.13, width: 0.055, peak: 0.4, waist: 0.32,
+    paint: (context, width, height) => { base(context, width, height, '#4f5b2c', '#9a8a3e', '#d5bf68', '#e6d68a', '#f4ecc8'); },
+    finColor: '#d8402a', finOpacity: 0.9, eye: '#e0a42c',
+    dorsal: [{ s0: 0.56, s1: 0.68, height: 0.1, rake: 0.3 }],
+    anal: { s0: 0.62, s1: 0.78, height: 0.085, rake: 0.3 }, pectoral: 0.08, fork: 0.06, tailHeight: 0.16,
+    jumpEvery: 20, jumpSpeed: 2.6, cruise: 1.5, upstream: false, habitats: [],
+  },
+  crucian: {
+    english: 'Crucian carp', german: 'Karausche', length: 0.3, depth: 0.17, width: 0.075, peak: 0.42, waist: 0.4,
+    paint: (context, width, height, random) => {
+      base(context, width, height, '#4a4a22', '#8a7a34', '#c9a246', '#dcb85c', '#efe0a8');
+      for (let index = 0; index < 300; index++) { const x = random() * width, y = (0.2 + random() * 0.78) * height; context.strokeStyle = `rgba(120,86,26,${0.1 + random() * 0.2})`; context.beginPath(); context.arc(x, y, 3.2, 0.1, Math.PI - 0.1); context.stroke(); }
+    },
+    finColor: '#a8683a', finOpacity: 0.85, eye: '#c08a2c',
+    dorsal: [{ s0: 0.3, s1: 0.74, height: 0.12, rake: 0.2 }],
+    anal: { s0: 0.7, s1: 0.78, height: 0.08, rake: 0.3 }, pectoral: 0.09, fork: 0.0, tailHeight: 0.15,
+    jumpEvery: 30, jumpSpeed: 2.6, cruise: 0.8, upstream: false, habitats: [],
+  },
+  bream: {
+    english: 'Common bream', german: 'Brachse', length: 0.45, depth: 0.215, width: 0.055, peak: 0.4, waist: 0.3,
+    paint: (context, width, height, random) => {
+      base(context, width, height, '#46483a', '#7a7a60', '#aeab88', '#c8c4a0', '#e9e6cd');
+      context.strokeStyle = 'rgba(255,255,255,0.18)'; context.lineWidth = 1;
+      for (let index = 0; index < 300; index++) { const x = random() * width, y = (0.2 + random() * 0.78) * height; context.beginPath(); context.arc(x, y, 3.4, 0.2, Math.PI - 0.2); context.stroke(); }
+    },
+    finColor: '#6a6658', finOpacity: 0.85, eye: '#cfd2c4',
+    dorsal: [{ s0: 0.42, s1: 0.56, height: 0.13, rake: 0.3 }],
+    anal: { s0: 0.56, s1: 0.8, height: 0.09, rake: 0.3 }, pectoral: 0.09, fork: 0.09, tailHeight: 0.18,
+    jumpEvery: 36, jumpSpeed: 2.8, cruise: 0.9, upstream: false, habitats: [],
+  },
+  tench: {
+    english: 'Tench', german: 'Schleie', length: 0.4, depth: 0.14, width: 0.095, peak: 0.42, waist: 0.46,
+    paint: (context, width, height, random) => {
+      base(context, width, height, '#2e3d1c', '#4f6428', '#7d8a36', '#a09a46', '#cbc27a');
+      for (let index = 0; index < 120; index++) { const x = random() * width, y = (0.2 + random() * 0.78) * height; context.fillStyle = `rgba(210,190,90,${0.08 + random() * 0.12})`; context.fillRect(x, y, 3, 2); }
+    },
+    finColor: '#3e4a26', finOpacity: 0.92, eye: '#d84a24',
+    dorsal: [{ s0: 0.5, s1: 0.64, height: 0.1, rake: 0.2 }],
+    anal: { s0: 0.66, s1: 0.76, height: 0.07, rake: 0.2 }, pectoral: 0.09, fork: 0.0, tailHeight: 0.17,
+    jumpEvery: 50, jumpSpeed: 2.4, cruise: 0.7, upstream: false, habitats: [],
+  },
+  pike: {
+    english: 'Northern pike', german: 'Hecht', length: 0.85, depth: 0.088, width: 0.06, peak: 0.55, waist: 0.4,
+    paint: (context, width, height, random) => {
+      base(context, width, height, '#2c3a1c', '#4d5e26', '#7a8a3a', '#a2a850', '#e8e8c8');
+      context.fillStyle = 'rgba(226,222,140,0.55)';
+      for (let index = 0; index < 90; index++) { const x = random() * width, y = (0.24 + random() * 0.55) * height; context.fillRect(x, y, 5 + random() * 8, 2 + random() * 3); }
+    },
+    finColor: '#8a7a3a', finOpacity: 0.88, eye: '#d4b23a',
+    dorsal: [{ s0: 0.72, s1: 0.84, height: 0.075, rake: 0.3 }],
+    anal: { s0: 0.74, s1: 0.84, height: 0.06, rake: 0.3 }, pectoral: 0.07, fork: 0.03, tailHeight: 0.12,
+    jumpEvery: 80, jumpSpeed: 3.6, cruise: 1.2, upstream: false, habitats: [],
+  },
+  zander: {
+    english: 'Zander', german: 'Zander', length: 0.62, depth: 0.098, width: 0.052, peak: 0.4, waist: 0.3,
+    paint: (context, width, height, random) => {
+      base(context, width, height, '#3f4a38', '#6b7658', '#a9b090', '#cdd0b0', '#f0f0e0');
+      // Soft dark saddles crossing the back and flanks, the zander's blurred bars, plus fine dark spots on the back.
+      for (const u of [0.55, 0.6, 0.665, 0.73, 0.795, 0.86, 0.92]) {
+        const bar = context.createLinearGradient((u - 0.022) * width, 0, (u + 0.022) * width, 0);
+        bar.addColorStop(0, 'rgba(36,42,30,0)'); bar.addColorStop(0.5, 'rgba(36,42,30,0.5)'); bar.addColorStop(1, 'rgba(36,42,30,0)');
+        context.fillStyle = bar; context.fillRect((u - 0.022) * width, height * 0.3, 0.044 * width, height * 0.5);
+      }
+      dots(context, width, height, random, 70, (x, y, size) => circle(context, x, y, 1.1 * size, 'rgba(30,34,24,0.55)'), 0.3);
+      context.strokeStyle = 'rgba(255,255,255,0.12)'; context.lineWidth = 1;
+      for (let index = 0; index < 220; index++) { const x = random() * width, y = (0.3 + random() * 0.6) * height; context.beginPath(); context.arc(x, y, 2.6, 0.2, Math.PI - 0.2); context.stroke(); }
+    },
+    finColor: '#8a9170', finOpacity: 0.78, eye: '#d8e4c0',
+    // Two separate dorsal fins: a tall spiny one in front and a lower soft one behind it.
+    dorsal: [{ s0: 0.3, s1: 0.5, height: 0.105, rake: 0.3 }, { s0: 0.56, s1: 0.72, height: 0.075, rake: 0.3 }],
+    anal: { s0: 0.7, s1: 0.8, height: 0.06, rake: 0.3 }, pectoral: 0.085, fork: 0.05, tailHeight: 0.13,
+    jumpEvery: 60, jumpSpeed: 3.0, cruise: 1.1, upstream: false, habitats: [],
   },
 };
 export const fishKinds = Object.keys(fishSpecies) as FishKind[];
@@ -308,6 +404,8 @@ const GRAVITY = 9.8;
 const angleDifference = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
 /** Fish that wander in curved paths below the surface and now and then leap clear of the water. */
+/** Where small fish live in a brook: the centres of its calm pools. */
+export interface BrookFish { pools: { x: number; z: number }[]; kinds: FishKind[]; perPool: number; scale: number; /** How far a fish may stray from its spot; a brook pool keeps them tight, a lake lets them roam. */ leash?: number }
 export class FishLife {
   readonly fish: Fish[] = [];
   onSplash?: (x: number, y: number, z: number, strength: number) => void;
@@ -323,7 +421,7 @@ export class FishLife {
   private readonly field: WaterField;
   private readonly random: () => number;
 
-  constructor(parent: THREE.Object3D, field: WaterField, random: () => number) {
+  constructor(parent: THREE.Object3D, field: WaterField, random: () => number, brook?: BrookFish) {
     this.field = field; this.random = random;
     this.root.name = 'Fish'; parent.add(this.root);
     for (let index = 0; index < rippleSlots; index++) this.ripples.push({ age: 0, life: rippleLife, size: 1, x: 0, z: 0, active: false });
@@ -332,7 +430,7 @@ export class FishLife {
     const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     this.dropletPoints = new THREE.Points(geometry, new THREE.PointsMaterial({ color: '#e8f6f4', size: 0.07, transparent: true, opacity: 0.9, depthWrite: false }));
     this.dropletPoints.frustumCulled = false; this.root.add(this.dropletPoints);
-    this.populate();
+    if (brook) this.populateBrook(brook); else this.populate();
   }
 
   private place(habitat: FishHabitat, center?: THREE.Vector2): { x: number; z: number } | undefined {
@@ -353,6 +451,17 @@ export class FishLife {
     return undefined;
   }
 
+  /** Small trout and grayling in the calm pools of a mountain brook: a few little groups, each kept near its pool. */
+  private populateBrook(brook: BrookFish): void {
+    brook.pools.forEach((pool, poolIndex) => {
+      const school: Fish[] = [], kind = brook.kinds[poolIndex % brook.kinds.length], home = new THREE.Vector2(pool.x, pool.z);
+      for (let index = 0; index < brook.perPool; index++) {
+        this.add(kind, 'brook', pool.x + (this.random() - 0.5) * 0.4, pool.z + (this.random() - 0.5) * 0.4, school, home);
+        const fish = this.fish[this.fish.length - 1]; fish.mesh.scale.multiplyScalar(brook.scale); if (brook.leash) fish.leash = brook.leash;
+      }
+    });
+  }
+
   private populate(): void {
     for (const kind of fishKinds) for (const spec of fishSpecies[kind].habitats) {
       let school: Fish[] = [], center: THREE.Vector2 | undefined;
@@ -369,8 +478,8 @@ export class FishLife {
     const species = fishSpecies[kind], mesh = createFish(kind);
     mesh.scale.multiplyScalar(1 + (this.random() - 0.5) * 0.25); mesh.rotation.order = 'YXZ';
     const fish: Fish = {
-      kind, habitat, mesh, x, z, y: 0, heading: species.upstream ? Math.PI + (this.random() - 0.5) : this.random() * Math.PI * 2, speed: species.length * species.cruise,
-      depthFraction: 0.12 + this.random() * 0.3, home: home.clone(), leash: habitat === 'pond' ? 9 : kind === 'brown-trout' || kind === 'grayling' ? 10 : 16,
+      kind, habitat, mesh, x, z, y: 0, heading: species.upstream ? (this.random() - 0.5) : this.random() * Math.PI * 2, speed: species.length * species.cruise,
+      depthFraction: 0.12 + this.random() * 0.3, home: home.clone(), leash: habitat === 'brook' ? 2.6 : habitat === 'pond' ? 9 : kind === 'brown-trout' || kind === 'grayling' ? 10 : 16,
       phase: this.random() * 10, wiggle: 0, seed: this.random() * 100, turnA: 0.5 + this.random() * 0.5, turnB: 0.9 + this.random() * 0.8,
       nextJump: 4 + this.random() * (species.jumpEvery || 1) * 1.5, scare: 0, wakeAt: 0, school, pitch: 0, roll: 0, turn: 0, anchorX: 0, anchorZ: 0, anchorAt: 0, escapeUntil: 0,
     };
@@ -401,7 +510,7 @@ export class FishLife {
           if (this.depth(tryX, tryZ) > 0.35) { x = tryX; z = tryZ; break; }
         }
         const surface = this.field.surface(x, z) ?? fish.y, species = fishSpecies[fish.kind];
-        Object.assign(fish, { x, z, jump: undefined, scare: 0, heading: species.upstream ? Math.PI + (this.random() - 0.5) : this.random() * Math.PI * 2, nextJump: this.elapsed + 2 + this.random() * (species.jumpEvery || 1) });
+        Object.assign(fish, { x, z, jump: undefined, scare: 0, heading: species.upstream ? (this.random() - 0.5) : this.random() * Math.PI * 2, nextJump: this.elapsed + 2 + this.random() * (species.jumpEvery || 1) });
         fish.y = surface - Math.max(0.1, surface - this.field.ground(x, z)) * fish.depthFraction; fish.home.set(x0, z0);
       }
     }
@@ -439,7 +548,7 @@ export class FishLife {
     else if (left < minimum) turn += 2.2; else if (right < minimum) turn -= 2.2;
     const toHome = Math.atan2(fish.home.x - fish.x, fish.home.y - fish.z), away = Math.hypot(fish.home.x - fish.x, fish.home.y - fish.z);
     if (away > fish.leash) turn -= Math.max(-1, Math.min(1, angleDifference(fish.heading, toHome))) * 1.6;
-    if (species.upstream && fish.habitat === 'river') turn -= angleDifference(fish.heading, Math.PI) * 0.22;
+    if (species.upstream && fish.habitat === 'river') turn -= angleDifference(fish.heading, 0) * 0.22;
     // Schooling: drift toward neighbours, but keep a body length apart.
     if (fish.school.length > 1) {
       let cx = 0, cz = 0;

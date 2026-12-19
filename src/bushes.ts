@@ -42,6 +42,12 @@ export interface Bush {
   sprigs: Sprig[];
 }
 
+/** A smaller copy of a planned bush, for scrub that thins out onto open ground: sprigs, spread and height all shrink about its centre. */
+export function shrinkBush(bush: Bush, factor: number): Bush {
+  const sprigs = bush.sprigs.map(sprig => ({ ...sprig, scale: sprig.scale * factor, base: new THREE.Vector3(bush.x + (sprig.base.x - bush.x) * factor, 0, bush.z + (sprig.base.z - bush.z) * factor) }));
+  return { ...bush, radius: bush.radius * factor, height: bush.height * factor, sprigs };
+}
+
 export type VariantHeights = Record<BushKind, number[]>;
 
 export function planBush(kind: BushKind, x: number, z: number, random: () => number, variantHeights: number[]): Bush {

@@ -4,12 +4,14 @@ import { biteMushroom, createMushroom } from './models';
 import { grazedByDeer } from './mushrooms';
 import { MushroomCollection, species } from './mushrooms';
 import type { Decision, Finding } from './mushrooms';
-import { groundHeight, worldLimit } from './world';
+import { groundHeight, clampToWorld } from './world';
 import type { ForestAssets, ForestWorld } from './world';
 import { HandRig } from './hand';
 import { createCollider, planGrip, tightenCluster } from './stem';
+import { berrySpecies, buildBerryGeometry } from './berries';
+import type { BerryPick, BerryPlant } from './berries';
 
-type Mode = 'walking' | 'reaching' | 'examining' | 'releasing';
+type Mode = 'walking' | 'reaching' | 'examining' | 'releasing' | 'picking' | 'berries';
 interface FallingMushroom { id: number; body: RAPIER.RigidBody; time: number }
 
 const reachSeconds = 1.2, releaseSeconds = 0.75;
@@ -17,6 +19,9 @@ const approachStart = new THREE.Vector3(0.34, -0.42, -0.42);
 // Thickness of the stem where it is gripped, by cap family.
 const stemRadius = { bolete: 0.032, funnel: 0.014, russula: 0.034, frond: 0.03, puffball: 0.03 };
 const baseHeldScale = 0.55;
+
+/** Where each berry lies on the palm, as a fraction of the heap's spacing across and along it. */
+const berryLayout = [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]];
 
 export class InspectionController {
   readonly meshes = new Map<number, THREE.Group>();
@@ -28,6 +33,8 @@ export class InspectionController {
   readonly collection: MushroomCollection;
   readonly falling: FallingMushroom[] = [];
   mode: Mode = 'walking';
+  /** Quick collect: the specimen is kept as soon as the hand has plucked it, with no examination. */
+  quick = false;
   target: number | null = null;
   targetDistance = Infinity;
   zoom = 0.5;
@@ -98,7 +105,96 @@ export class InspectionController {
   }
 
   get inspecting(): boolean { return this.mode !== 'walking'; }
-  get busy(): boolean { return this.mode === 'reaching' || this.mode === 'releasing'; }
+  get busy(): boolean { return this.mode === 'reaching' || this.mode === 'releasing' || this.mode === 'picking'; }
+  /** Berries lying on the open palm, once picked. */
+  get heldBerries(): BerryPick | null { return this.berryPick; }
+
+  // The palm-up pose used for picking and holding berries.
+  private static readonly palmView = new THREE.Euler(-1.2, 0.35, 0.1);
+  private berryPlant: BerryPlant | null = null;
+  private berryPick: BerryPick | null = null;
+  private berryReach = new THREE.Vector3();
+  /** Called when the berries on the palm are kept or thrown away. */
+  onBerryDecision?: (decision: Decision, pick: BerryPick) => void;
+
+  /** The hand reaches under the plant, closes on a few berries and brings them up on its palm. */
+  pickBerries(plant: BerryPlant): boolean {
+    if (this.inspecting || !this.world.berries) return false;
+    const centre = new THREE.Vector3();
+    const live = plant.slots.filter(slot => !slot.picked);
+    if (!live.length) return false;
+    for (const slot of live) centre.add(slot.position);
+    centre.divideScalar(live.length).add(new THREE.Vector3(0, -0.07, 0));
+    this.berryReach.copy(centre); this.camera.worldToLocal(this.berryReach);
+    this.berryPlant = plant; this.berryPick = null;
+    this.mode = 'picking'; this.progress = 0; this.quick = false;
+    this.rotation.set(0, 0); this.zoom = 0.5;
+    this.rig.setCollider(null);
+    this.rig.setStem([0.013, 0.013, 0.013, 0.013], 0.013);
+    this.rig.setGrip(0.05);
+    this.rig.setView(this.handPose, InspectionController.palmView.x, InspectionController.palmView.y, InspectionController.palmView.z);
+    this.hand.visible = true;
+    this.hand.position.copy(approachStart);
+    this.heldDisplay.clear(); this.heldDisplay.visible = false;
+    this.target = null;
+    return true;
+  }
+
+  /** A few life-like berries resting on the palm, drawn about twice life size so they can be studied. */
+  private showBerries(pick: BerryPick): void {
+    const species = berrySpecies[pick.kind];
+    this.heldDisplay.clear();
+    const geometry = buildBerryGeometry(pick.kind), material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: species.roughness });
+    const scale = Math.max(species.size * 2.6, 0.0125) * (species.shape === 'drupelets' ? 0.5 : species.shape === 'strawberry' ? 0.72 : 0.92);
+    const gap = Math.max(0.02, scale * 2.3);
+    // Palm axes in the hand's frame: x runs across the palm (up and down on screen), y along it towards the fingers.
+    const offsets = [[-gap * 0.4, -gap * 0.55], [gap * 0.4, -gap * 0.5], [-gap * 0.05, gap * 0.6], [gap * 0.5, gap * 0.55]];
+    for (let index = 0; index < pick.count; index++) {
+      const berry = new THREE.Mesh(geometry, material);
+      berry.scale.setScalar(scale * (0.92 + ((index * 37) % 5) / 30));
+      berry.position.set(offsets[index][0], offsets[index][1], -0.02 - scale * 0.7 + (index === 3 ? scale * 0.9 : 0));
+      berry.rotation.set(Math.PI / 2 + (index - 1.5) * 0.5, index * 1.7, 0);
+      this.heldDisplay.add(berry);
+    }
+    this.rig.mount(this.heldDisplay, new THREE.Vector3(0.01, -0.045, 0));
+  }
+
+  private settleBerries = 0;
+
+  /** Lowers each berry onto the skin of the open palm: touching it, neither sunk in nor floating. */
+  private restBerries(): void {
+    this.hand.updateWorldMatrix(true, true);
+    const points = this.rig.skinPoints();
+    if (!points.length) return;
+    const frame = this.rig.palmFrame(), display = this.heldDisplay;
+    const toLocal = new THREE.Matrix4().copy(display.matrixWorld).invert();
+    // Skin vertices in the palm's own frame: (across, along, height out of the palm).
+    const skin: number[] = [], vertex = new THREE.Vector3();
+    for (let index = 0; index < points.length; index += 3) {
+      vertex.set(points[index], points[index + 1], points[index + 2]).sub(frame.origin);
+      skin.push(vertex.dot(frame.across), vertex.dot(frame.along), vertex.dot(frame.normal));
+    }
+    const surface = (a: number, b: number, radius: number): number => {
+      let top = -Infinity;
+      for (let index = 0; index < skin.length; index += 3) {
+        const da = skin[index] - a, db = skin[index + 1] - b, reach = radius * radius - da * da - db * db;
+        // The highest skin under the berry, lifted by the sphere's curve over that vertex.
+        if (reach > 0) top = Math.max(top, skin[index + 2] + Math.sqrt(reach));
+      }
+      return top;
+    };
+    const kids = display.children as THREE.Mesh[], local = new THREE.Vector3();
+    const radii = kids.map(berry => { berry.updateMatrixWorld(true); const size = new THREE.Box3().setFromObject(berry).getSize(local); return (size.x + size.y + size.z) / 6.6; });
+    // A tight heap in the middle of the palm: neighbours just touch, sized by the largest berry.
+    const unit = Math.max(...radii) * 1.8;
+    kids.forEach((berry, index) => {
+      const radius = radii[index], pattern = berryLayout[index % berryLayout.length], a = pattern[0] * unit, b = pattern[1] * unit;
+      const height = surface(a, b, radius);
+      const world = frame.origin.clone().addScaledVector(frame.across, a).addScaledVector(frame.along, b).addScaledVector(frame.normal, Number.isFinite(height) ? height : 0);
+      berry.position.copy(world.applyMatrix4(toLocal));
+    });
+    display.visible = true;
+  }
 
   updateTarget(point = new THREE.Vector2()): void {
     this.targetDistance = Infinity;
@@ -116,13 +212,14 @@ export class InspectionController {
     if (object) { this.target = object.userData.specimenId as number; this.targetDistance = hits[0].distance; }
   }
 
-  inspect(): boolean {
+  inspect(quick = false): boolean {
     if (this.inspecting || this.target === null || !this.collection.inspect(this.target)) return false;
     const specimen = this.collection.held!;
     const mesh = this.meshes.get(specimen.id)!;
     this.reachStart.copy(mesh.position).add(new THREE.Vector3(0, 0.12, 0));
     this.camera.worldToLocal(this.reachStart);
     this.mode = 'reaching';
+    this.quick = quick;
     this.progress = 0;
     this.rotation.set(0, 0);
     this.rig.setView(this.handPose, 0, 0, 0);
@@ -155,7 +252,7 @@ export class InspectionController {
   }
 
   choose(decision: Decision): boolean {
-    if (this.mode !== 'examining') return false;
+    if (this.mode !== 'examining' && this.mode !== 'berries') return false;
     this.pendingDecision = decision;
     this.pendingCancel = false;
     this.mode = 'releasing';
@@ -164,7 +261,7 @@ export class InspectionController {
   }
 
   cancel(): boolean {
-    if (this.mode !== 'examining') return false;
+    if (this.mode !== 'examining' && this.mode !== 'berries') return false;
     this.pendingDecision = null;
     this.pendingCancel = true;
     this.mode = 'releasing';
@@ -173,6 +270,11 @@ export class InspectionController {
   }
 
   rotate(horizontal: number, vertical: number): void {
+    if (this.mode === 'berries') {
+      this.rotation.x = THREE.MathUtils.clamp(this.rotation.x + vertical * 0.004, -0.4, 0.5);
+      this.rotation.y = THREE.MathUtils.clamp(this.rotation.y + horizontal * 0.004, -0.7, 0.7);
+      return;
+    }
     if (this.mode !== 'examining') return;
     this.rotation.x = THREE.MathUtils.clamp(this.rotation.x + vertical * 0.009, -Math.PI * 0.78, Math.PI * 0.78);
     this.rotation.y += horizontal * 0.009;
@@ -186,15 +288,27 @@ export class InspectionController {
     if (this.mode === 'examining') this.rotation.x = this.rotation.x < -0.6 ? 0 : -1.35;
   }
 
+  private finishBerries(): void {
+    const pick = this.berryPick, plant = this.berryPlant;
+    if (pick && plant) {
+      if (this.pendingCancel) this.world.berries.restore(plant, pick.slots ?? []);
+      else if (this.pendingDecision) this.onBerryDecision?.(this.pendingDecision, pick);
+    }
+    this.berryPick = null; this.berryPlant = null;
+    this.mode = 'walking'; this.quick = false; this.hand.visible = false;
+    this.pendingDecision = null; this.pendingCancel = false;
+    this.heldDisplay.clear(); this.heldDisplay.visible = false;
+  }
+
   private finishDecision(): void {
+    if (this.berryPick) { this.finishBerries(); return; }
     const specimen = this.collection.held!;
     const mesh = this.meshes.get(specimen.id)!;
     const direction = this.camera.getWorldDirection(new THREE.Vector3());
     direction.y = 0;
     direction.normalize();
     const drop = this.camera.position.clone().addScaledVector(direction, 1.15);
-    drop.x = THREE.MathUtils.clamp(drop.x, -worldLimit + 1, worldLimit - 1);
-    drop.z = THREE.MathUtils.clamp(drop.z, -worldLimit + 1, worldLimit - 1);
+    { const inside = clampToWorld(drop.x, drop.z, 1); drop.x = inside.x; drop.z = inside.z; }
     drop.y = groundHeight(drop.x, drop.z);
     if (this.pendingCancel) {
       this.collection.cancel(drop);
@@ -215,6 +329,7 @@ export class InspectionController {
         this.falling.push({ id: specimen.id, body, time: 0 });
     }
     this.mode = 'walking';
+    this.quick = false;
     this.hand.visible = false;
     this.pendingDecision = null;
     this.pendingCancel = false;
@@ -276,7 +391,35 @@ export class InspectionController {
         const specimen = this.collection.held;
         if (specimen) this.meshes.get(specimen.id)!.visible = false;
       }
-      if (p >= 1) this.mode = 'examining';
+      if (p >= 1) { this.mode = 'examining'; if (this.quick) this.choose('keep'); }
+    } else if (this.mode === 'picking') {
+      this.progress = Math.min(1, this.progress + delta / 1.5);
+      const p = this.progress, palm = InspectionController.palmView;
+      const reach = this.berryReach.clone().clampLength(0, 1.0);
+      const approach = THREE.MathUtils.smoothstep(p, 0, 0.42), lift = THREE.MathUtils.smoothstep(p, 0.7, 1);
+      this.hand.position.lerpVectors(approachStart, reach, approach).lerp(holdPosition.clone().add(new THREE.Vector3(0, -0.04, 0.06)), lift);
+      this.hand.scale.setScalar(THREE.MathUtils.lerp(THREE.MathUtils.lerp(1, Math.min(1, Math.max(0.55, 1.0 / reach.length())), approach), 1, lift));
+      // Fingers curl in to strip the berries, then the hand opens flat again with them on the palm.
+      const curl = THREE.MathUtils.smoothstep(p, 0.42, 0.58) * (1 - THREE.MathUtils.smoothstep(p, 0.62, 0.8));
+      this.rig.setGrip(0.05 + curl * 0.7 * (1 - THREE.MathUtils.smoothstep(p, 0.62, 0.8)));
+      const tilt = THREE.MathUtils.smoothstep(p, 0.4, 0.6) * (1 - THREE.MathUtils.smoothstep(p, 0.6, 0.8)) * 0.25;
+      this.rig.setView(this.handPose, palm.x * (0.55 + 0.45 * approach) + tilt, palm.y, palm.z);
+      if (p >= 0.62 && !this.berryPick && this.berryPlant) {
+        const pick = this.world.berries.pick(this.berryPlant, this.camera.position);
+        if (!pick) { this.mode = 'walking'; this.hand.visible = false; this.berryPlant = null; return; }
+        this.berryPick = pick;
+        this.showBerries(pick);
+        this.heldDisplay.visible = false;
+      }
+      if (p >= 1) { this.mode = 'berries'; this.settleBerries = 0.4; }
+    } else if (this.mode === 'berries') {
+      const palm = InspectionController.palmView;
+      this.hand.position.copy(holdPosition).add(new THREE.Vector3(0, -0.04, 0.06 + this.zoom * 0.1));
+      this.hand.scale.setScalar(1);
+      this.hand.position.y += Math.sin(this.elapsed * 1.5) * 0.002;
+      this.rig.setView(this.handPose, palm.x + this.rotation.x, palm.y + this.rotation.y, palm.z);
+      this.rig.setGrip(0);
+      if (this.settleBerries > 0) { this.settleBerries -= delta; if (this.settleBerries <= 0) this.restBerries(); }
     } else if (this.mode === 'examining') {
       this.hand.position.copy(holdPosition);
       this.hand.scale.setScalar(1);
@@ -289,8 +432,8 @@ export class InspectionController {
       const keep = this.pendingDecision === 'keep';
       const destination = keep ? new THREE.Vector3(-0.27, -0.25, -0.7) : new THREE.Vector3(0.10, -0.35, -1.05);
       this.hand.position.lerpVectors(holdPosition, destination, THREE.MathUtils.smoothstep(p, 0, 0.8));
-      this.rig.setView(this.handPose, THREE.MathUtils.smoothstep(p, 0, 0.8) * 0.4, this.rig.view.y, this.rig.view.z);
-      this.rig.setGrip(1 - THREE.MathUtils.smoothstep(p, keep ? 0.55 : 0.4, keep ? 0.85 : 0.75));
+      this.rig.setView(this.handPose, this.berryPick ? this.rig.view.x : THREE.MathUtils.smoothstep(p, 0, 0.8) * 0.4, this.rig.view.y, this.rig.view.z);
+      this.rig.setGrip(this.berryPick ? 0 : 1 - THREE.MathUtils.smoothstep(p, keep ? 0.55 : 0.4, keep ? 0.85 : 0.75));
       this.heldDisplay.visible = p < (keep ? 0.72 : 0.78);
       if (p >= 1) this.finishDecision();
     }
@@ -309,6 +452,7 @@ export class InspectionController {
       this.meshes.set(specimen.id, mesh); this.world.scene.add(mesh);
     }
     this.mode = 'walking';
+    this.berryPick = null; this.berryPlant = null;
     this.target = null;
     this.hand.visible = false;
     this.heldDisplay.clear();

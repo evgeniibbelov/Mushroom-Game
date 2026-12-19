@@ -15,8 +15,10 @@ import type { ElkVariant } from './animal-elk';
 import { createTortoise, createTurtle } from './turtle';
 import { createBeaver } from './beavers';
 import { createSnake } from './snake';
+import type { DesertCreature } from './desert-models';
 import type { SnakeKind } from './snake';
 import { isSnake } from './snake';
+import type { LakesideKind } from './lakeside-types';
 import { createFrog } from './frog';
 import { createHedgehog } from './hedgehog';
 import type { HedgehogBehavior } from './hedgehog';
@@ -34,8 +36,10 @@ export type FoxKind = 'red-fox' | 'dark-fox';
 export type HedgehogKind = 'hedgehog' | 'hedgehog-juvenile';
 export type ElkKind = 'elk' | 'elk-calf';
 export type BirdKind = keyof typeof birdSpecies;
-export type AnimalKind = 'slug' | 'orange-slug' | 'hare' | 'red-deer' | 'roe-deer' | 'wild-boar' | 'boar-piglet' | 'rodent' | 'squirrel' | 'tortoise' | 'pond-turtle' | 'frog' | 'beaver' | HedgehogKind | SnakeKind | FoxKind | ElkKind | RemoteAnimalKind | BirdKind;
+export type AnimalKind = 'slug' | 'orange-slug' | 'hare' | 'red-deer' | 'roe-deer' | 'wild-boar' | 'boar-piglet' | 'rodent' | 'squirrel' | 'tortoise' | 'pond-turtle' | 'frog' | 'beaver' | HedgehogKind | SnakeKind | FoxKind | ElkKind | RemoteAnimalKind | BirdKind | 'argali' | 'argali-lamb' | 'lynx' | 'lynx-kitten' | 'snow-leopard' | DesertCreature | 'saiga' | 'saiga-calf' | 'little-suslik' | 'bustard' | LakesideKind;
 export const animalPopulation = { slug: 25, 'orange-slug': 25, hare: 8, squirrel: 10, tortoise: 3, hedgehog: 5, 'hedgehog-juvenile': 2, 'red-fox': 5, 'dark-fox': 3, elk: 3, 'elk-calf': 2 };
+/** Desert animals that never run from the walker: camels come to look, scorpions threaten, beetles carry on. */
+export function isFearless(kind: AnimalKind): boolean { return kind === 'bactrian-camel' || kind === 'bactrian-calf' || kind === 'dromedary' || kind === 'dromedary-calf' || kind === 'scorpion-large' || kind === 'scorpion' || kind === 'scorpion-small' || kind === 'scarab' || kind === 'darkling-beetle'; }
 export function isSlug(kind: AnimalKind): kind is 'slug' | 'orange-slug' { return kind === 'slug' || kind === 'orange-slug'; }
 export function isElk(kind: AnimalKind): kind is ElkKind { return kind === 'elk' || kind === 'elk-calf'; }
 /** Large herbivores that wander, graze and nibble the caps of boletes and fly agarics. */
@@ -58,6 +62,11 @@ export const animalNames: Record<AnimalKind, { english: string; russian: string 
   'grass-snake': { english: 'Grass snake', russian: 'Обыкновенный уж' },
   'smooth-snake': { english: 'Smooth snake', russian: 'Медянка' },
   adder: { english: 'Common adder (venomous)', russian: 'Обыкновенная гадюка (ядовитая)' },
+  'whip-snake': { english: 'Caspian whip snake', russian: 'Каспийский желтобрюх' },
+  'sand-boa': { english: 'Sand boa', russian: 'Песчаный удавчик' },
+  cobra: { english: 'Central Asian cobra (venomous)', russian: 'Среднеазиатская кобра (ядовитая)' },
+  'sand-viper': { english: 'Sand viper (venomous)', russian: 'Песчаная эфа (ядовитая)' },
+  halys: { english: 'Halys pit viper (venomous)', russian: 'Щитомордник (ядовитый)' },
   elk: { english: 'Elk (moose)', russian: 'Лось' },
   'elk-calf': { english: 'Elk calf', russian: 'Лосёнок' },
   'red-fox': { english: 'Red fox', russian: 'Рыжая лисица' },
@@ -72,6 +81,41 @@ export const animalNames: Record<AnimalKind, { english: string; russian: string 
   rodent: { english: 'Brown rat', russian: 'Серая крыса' },
   wolf: { english: 'Grey wolf', russian: 'Серый волк' },
   bear: { english: 'Brown bear', russian: 'Бурый медведь' },
+  argali: { english: 'Argali (mountain sheep)', russian: 'Архар (горный баран)' },
+  'argali-lamb': { english: 'Argali lamb', russian: 'Детёныш архара' },
+  lynx: { english: 'Eurasian lynx', russian: 'Рысь' },
+  'lynx-kitten': { english: 'Lynx kitten', russian: 'Рысёнок' },
+  'snow-leopard': { english: 'Snow leopard', russian: 'Снежный барс' },
+  'bactrian-camel': { english: 'Bactrian camel (two humps)', russian: 'Двугорбый верблюд' },
+  'bactrian-calf': { english: 'Bactrian camel calf', russian: 'Детёныш двугорбого верблюда' },
+  dromedary: { english: 'Dromedary (one hump)', russian: 'Одногорбый верблюд' },
+  'dromedary-calf': { english: 'Dromedary calf', russian: 'Детёныш одногорбого верблюда' },
+  'scorpion-large': { english: 'Giant yellow scorpion (dangerous)', russian: 'Большой жёлтый скорпион (опасный)' },
+  scorpion: { english: 'Central Asian scorpion (dangerous)', russian: 'Среднеазиатский скорпион (опасный)' },
+  'scorpion-small': { english: 'Small scorpion (dangerous)', russian: 'Маленький скорпион (опасный)' },
+  monitor: { english: 'Desert monitor lizard', russian: 'Серый варан' },
+  agama: { english: 'Steppe agama', russian: 'Степная агама' },
+  tarantula: { english: 'Southern Russian tarantula', russian: 'Южнорусский тарантул' },
+  scarab: { english: 'Sacred scarab beetle', russian: 'Священный скарабей' },
+  'darkling-beetle': { english: 'Darkling beetle', russian: 'Жук-чернотелка' },
+  suslik: { english: 'Ground squirrel (suslik)', russian: 'Суслик' },
+  saiga: { english: 'Saiga antelope', russian: 'Сайгак' },
+  'saiga-calf': { english: 'Saiga calf', russian: 'Детёныш сайгака' },
+  'little-suslik': { english: 'Little ground squirrel', russian: 'Малый суслик' },
+  bustard: { english: 'Great bustard', russian: 'Дрофа' },
+  'grey-heron': { english: 'Grey heron', russian: 'Серая цапля' },
+  'great-egret': { english: 'Great egret', russian: 'Большая белая цапля' },
+  'mallard-drake': { english: 'Mallard (drake)', russian: 'Кряква (селезень)' },
+  'mallard-duck': { english: 'Mallard (duck)', russian: 'Кряква (утка)' },
+  'mute-swan': { english: 'Mute swan', russian: 'Лебедь-шипун' },
+  'swan-cygnet': { english: 'Swan cygnet', russian: 'Лебедёнок' },
+  otter: { english: 'Eurasian otter', russian: 'Европейская выдра' },
+  badger: { english: 'European badger', russian: 'Барсук' },
+  partridge: { english: 'Grey partridge', russian: 'Серая куропатка' },
+  'black-grouse': { english: 'Black grouse (cock)', russian: 'Тетерев (косач)' },
+  'black-grouse-hen': { english: 'Black grouse (hen)', russian: 'Тетерев (тетёрка)' },
+  osprey: { english: 'Osprey', russian: 'Скопа' },
+  kingfisher: { english: 'Common kingfisher', russian: 'Обыкновенный зимородок' },
 };
 /** Three wolf and three bear dens spaced evenly along the far (north) edge of the forest, alternating, all well away from the starting trail. */
 export const remoteDens: { kind: RemoteAnimalKind; x: number; z: number }[] = [
@@ -79,8 +123,8 @@ export const remoteDens: { kind: RemoteAnimalKind; x: number; z: number }[] = [
   { kind: 'bear', x: -85, z: -97 },
   { kind: 'wolf', x: -28, z: -97 },
   { kind: 'bear', x: 28, z: -97 },
-  { kind: 'wolf', x: 85, z: -97 },
-  { kind: 'bear', x: 97, z: -55 },
+  { kind: 'wolf', x: -102, z: 100 },
+  { kind: 'bear', x: 102, z: 100 },
 ];
 export function isRemoteAnimal(kind: AnimalKind): kind is RemoteAnimalKind {
   return kind === 'wolf' || kind === 'bear';
@@ -114,12 +158,52 @@ export const animalRules: Record<AnimalKind, { name: string; alert: number; flee
   'grass-snake': { name: 'Ringelnatter', alert: 5, flee: 3, safe: 14, speed: 0.5 },
   'smooth-snake': { name: 'Schlingnatter', alert: 5, flee: 3, safe: 14, speed: 0.9 },
   adder: { name: 'Kreuzotter', alert: 5, flee: 3, safe: 14, speed: 0.7 },
+  'whip-snake': { name: 'Pfeilnatter', alert: 5, flee: 3, safe: 14, speed: 1.2 },
+  'sand-boa': { name: 'Sandboa', alert: 5, flee: 3, safe: 14, speed: 0.4 },
+  cobra: { name: 'Zentralasiatische Kobra', alert: 5, flee: 3, safe: 14, speed: 0.8 },
+  'sand-viper': { name: 'Sandrasselotter', alert: 5, flee: 3, safe: 14, speed: 0.9 },
+  halys: { name: 'Halys-Grubenotter', alert: 5, flee: 3, safe: 14, speed: 0.6 },
   squirrel: { name: 'Red squirrel', alert: 8, flee: 4.5, safe: 16, speed: 3.2 },
   blackbird: { name: 'Common blackbird', alert: 8, flee: 4, safe: 16, speed: 7 },
   robin: { name: 'European robin', alert: 6.5, flee: 3.5, safe: 14, speed: 6 },
   'great-tit': { name: 'Great tit', alert: 7, flee: 4, safe: 15, speed: 7 },
   jay: { name: 'Eurasian jay', alert: 10, flee: 6, safe: 20, speed: 8 },
   woodpecker: { name: 'Great spotted woodpecker', alert: 9, flee: 5, safe: 18, speed: 7.5 },
+  argali: { name: 'Archar', alert: 16, flee: 7, safe: 30, speed: 7 },
+  'argali-lamb': { name: 'Archar-Lamm', alert: 14, flee: 6, safe: 28, speed: 6.5 },
+  lynx: { name: 'Luchs', alert: 14, flee: 6, safe: 30, speed: 7.6 },
+  'lynx-kitten': { name: 'Luchskater', alert: 11, flee: 5, safe: 26, speed: 6 },
+  'snow-leopard': { name: 'Schneeleopard', alert: 18, flee: 8, safe: 34, speed: 8.5 },
+  'bactrian-camel': { name: 'Trampeltier', alert: 0, flee: 0, safe: 0, speed: 1.6 },
+  'bactrian-calf': { name: 'Trampeltier-Fohlen', alert: 0, flee: 0, safe: 0, speed: 2 },
+  dromedary: { name: 'Dromedar', alert: 0, flee: 0, safe: 0, speed: 1.6 },
+  'dromedary-calf': { name: 'Dromedar-Fohlen', alert: 0, flee: 0, safe: 0, speed: 2 },
+  'scorpion-large': { name: 'Gelber Skorpion', alert: 0, flee: 0, safe: 0, speed: 0.2 },
+  scorpion: { name: 'Skorpion', alert: 0, flee: 0, safe: 0, speed: 0.15 },
+  'scorpion-small': { name: 'Kleiner Skorpion', alert: 0, flee: 0, safe: 0, speed: 0.1 },
+  monitor: { name: 'Wüstenwaran', alert: 14, flee: 7, safe: 24, speed: 4.2 },
+  agama: { name: 'Steppenagame', alert: 7, flee: 3.5, safe: 14, speed: 3.4 },
+  tarantula: { name: 'Tarantel', alert: 4, flee: 1.6, safe: 8, speed: 1.1 },
+  scarab: { name: 'Pillendreher', alert: 0, flee: 0, safe: 0, speed: 0.07 },
+  'darkling-beetle': { name: 'Schwarzkäfer', alert: 0, flee: 0, safe: 0, speed: 0.14 },
+  suslik: { name: 'Ziesel', alert: 10, flee: 6, safe: 20, speed: 5.2 },
+  saiga: { name: 'Saiga', alert: 48, flee: 30, safe: 75, speed: 9.2 },
+  'saiga-calf': { name: 'Saiga-Kalb', alert: 42, flee: 26, safe: 70, speed: 8 },
+  'little-suslik': { name: 'Zwergziesel', alert: 14, flee: 8, safe: 22, speed: 5.4 },
+  bustard: { name: 'Großtrappe', alert: 40, flee: 25, safe: 60, speed: 6.2 },
+  'grey-heron': { name: 'Graureiher', alert: 22, flee: 12, safe: 40, speed: 0 },
+  'great-egret': { name: 'Silberreiher', alert: 22, flee: 12, safe: 40, speed: 0 },
+  'mallard-drake': { name: 'Stockente', alert: 20, flee: 11, safe: 36, speed: 0 },
+  'mallard-duck': { name: 'Stockente', alert: 20, flee: 11, safe: 36, speed: 0 },
+  'mute-swan': { name: 'Höckerschwan', alert: 14, flee: 7, safe: 22, speed: 0 },
+  'swan-cygnet': { name: 'Schwanenküken', alert: 14, flee: 7, safe: 22, speed: 0 },
+  otter: { name: 'Fischotter', alert: 18, flee: 8, safe: 30, speed: 0 },
+  badger: { name: 'Dachs', alert: 12, flee: 6, safe: 24, speed: 0 },
+  partridge: { name: 'Rebhuhn', alert: 14, flee: 7, safe: 28, speed: 0 },
+  'black-grouse': { name: 'Birkhahn', alert: 16, flee: 8, safe: 30, speed: 0 },
+  'black-grouse-hen': { name: 'Birkhuhn', alert: 16, flee: 8, safe: 30, speed: 0 },
+  osprey: { name: 'Fischadler', alert: 0, flee: 0, safe: 0, speed: 0 },
+  kingfisher: { name: 'Eisvogel', alert: 12, flee: 6, safe: 24, speed: 0 },
 };
 
 export interface AnimalInstance {
@@ -139,9 +223,11 @@ export interface AnimalInstance {
   wander?: IdleWander;
   browse?: BrowseState;
   /** Wolf/bear searching state: seconds left in a sniffing pause. */
-  prowl?: { pause: number };
+  prowl?: { pause: number; homing?: boolean; side?: 1 | -1 };
   climbing?: boolean;
   warning?: { elapsed: number; calls: number; complete?: boolean };
+  /** A wolf or bear that has finished roaring and is charging the walker. */
+  charge?: { time: number; leap?: { t: number; fromX: number; fromZ: number; toX: number; toZ: number } };
   hedgehog?: HedgehogBehavior;
   rooting?: RootingState;
   tortoise?: { target: THREE.Vector3; until: number; hidden: boolean; refuge?: Bush; leaveAt?: number };
@@ -181,9 +267,12 @@ export function birdSongDelay(random: () => number = Math.random): number {
   return random() < 0.2 ? 1.5 + random() * 2 : 4 + 22 * random() ** 1.6;
 }
 
+/** Wolves, bears and snow leopards hold their ground, warn three times and then charge rather than flee. */
+export function isChargingAnimal(kind: AnimalKind): boolean { return isRemoteAnimal(kind) || kind === 'snow-leopard'; }
+
 export function advanceAnimalWarning(animal: AnimalInstance, distance: number, delta: number): boolean {
   const next = nextAnimalMood(animal.kind, animal.mood, distance);
-  const remote = isRemoteAnimal(animal.kind);
+  const remote = isChargingAnimal(animal.kind);
   const totalCalls = animalWarningCalls;
   if (animal.warning) {
     if (animal.warning.complete) return false;
@@ -206,9 +295,10 @@ export function advanceAnimalWarning(animal: AnimalInstance, distance: number, d
 }
 
 export function nextAnimalMood(kind: AnimalKind, current: AnimalMood, distance: number): AnimalMood {
-  if (isSlug(kind)) return 'idle';
+  if (isSlug(kind) || isFearless(kind)) return 'idle';
   const rule = animalRules[kind];
   if (isRemoteAnimal(kind)) return distance < rule.flee ? 'roaring' : distance < rule.alert ? 'alert' : 'hidden';
+  if (kind === 'snow-leopard') return distance < rule.flee ? 'roaring' : distance < rule.alert ? 'alert' : 'idle';
   if (distance < rule.flee || (current === 'fleeing' && distance < rule.safe)) return 'fleeing';
   return distance < rule.alert ? 'alert' : 'idle';
 }
@@ -402,8 +492,8 @@ const foxStandDuration = 1.5;
 /** Rear-up pose per calling animal: body pitch, forelimb swing (relative to body), head tilt share, stand time, jaw opening. */
 const rearPose = {
   fox: { angle: foxStandAngle, front: -0.7, head: 0.75, duration: foxStandDuration, jaw: 0.35 },
-  wolf: { angle: 1.1, front: 0.55, head: 0.45, duration: animalCallDuration, jaw: 0.6 },
-  bear: { angle: 1.25, front: 0.75, head: 0.85, duration: animalCallDuration, jaw: 0.55 },
+  wolf: { angle: 1.4, front: 0.55, head: 0.4, duration: animalCallDuration, jaw: 0.6 },
+  bear: { angle: 1.45, front: 0.75, head: 0.75, duration: animalCallDuration, jaw: 0.55 },
 };
 const rearPoseOf = (kind: AnimalKind) => kind === 'wolf' ? rearPose.wolf : kind === 'bear' ? rearPose.bear : rearPose.fox;
 
@@ -421,11 +511,15 @@ export function animateAnimal(animal: AnimalInstance, elapsed: number, moving: b
   const rearing = rearPoseOf(animal.kind);
   if (rear) {
     const previous = animal.mesh.userData.rearTime as number | undefined;
-    const target = animal.warning && !animal.warning.complete && animal.warning.elapsed % animalCallInterval < rearing.duration ? 1 : 0;
+    const towering = animal.kind === 'wolf' || animal.kind === 'bear';
+    // Wolves and bears stay up on their hind legs for the whole warning; other callers rise only while calling.
+    const target = animal.warning && !animal.warning.complete && (towering || animal.warning.elapsed % animalCallInterval < rearing.duration) ? 1 : 0;
     const blend = previous === undefined || elapsed < previous ? 1 : 1 - Math.exp(-(elapsed - previous) * 7);
     standing = THREE.MathUtils.lerp((animal.mesh.userData.rearBlend as number | undefined) ?? 0, target, blend);
     animal.mesh.userData.rearBlend = standing; animal.mesh.userData.rearTime = elapsed;
     rear.rotation.x = -rearing.angle * standing;
+    // Wolves and bears straighten the hind legs and stretch up to full height.
+    if (animal.kind === 'wolf' || animal.kind === 'bear') rear.position.y = 0.13 * standing;
   }
   for (const leg of legs ?? []) {
     const bounding = isFox(animal.kind) && animal.mood === 'fleeing' && moving, bound = leg.pivot.userData.boundPhase as number | undefined;
@@ -434,6 +528,7 @@ export function animateAnimal(animal: AnimalInstance, elapsed: number, moving: b
     if (rear && standing > 0) {
       const hind = (leg.pivot.userData.boundPhase as number) > 1;
       leg.pivot.rotation.x = THREE.MathUtils.lerp(leg.pivot.rotation.x, hind ? rearing.angle : rearing.front, standing);
+      if (hind && (animal.kind === 'wolf' || animal.kind === 'bear')) leg.pivot.scale.set(1, 1 + 0.22 * standing, 1 - 0.85 * standing);
     }
   }
   const dig = digPose(animal, elapsed, animalCallInterval);
@@ -470,7 +565,8 @@ export function animateAnimal(animal: AnimalInstance, elapsed: number, moving: b
   }
   const jaw = animal.mesh.userData.jaw as THREE.Object3D | undefined;
   if (jaw) {
-    const held = animal.mood === 'roaring' && !animal.warning ? 0.6 : 0;
+    const snarling = (animal.kind === 'wolf' || animal.kind === 'bear') && animal.warning && !animal.warning.complete ? 0.8 : 0;
+    const held = animal.mesh.userData.charging ? 1 : animal.mood === 'roaring' && !animal.warning ? 0.6 : snarling;
     const limit = animal.kind === 'wolf' || animal.kind === 'bear' || isFox(animal.kind) ? rearing.jaw : (jaw.userData.max as number | undefined) ?? 0.4;
     // Chewing: a quick small champing of the jaw while a deer or elk eats a mushroom.
     const chew = animal.browse?.task === 'eat' ? (0.55 + 0.45 * Math.sin(elapsed * 9)) * 0.14 : 0;

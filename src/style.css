@@ -31,7 +31,7 @@ nav{display:flex;gap:9px;align-items:center;pointer-events:auto}
 #crosshair{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:26px;height:26px;border:2px solid #fffffff2;border-radius:50%;pointer-events:none;display:grid;place-items:center;box-shadow:0 0 0 1px #10231dcc,0 0 7px #10231d99,inset 0 0 4px #10231d88;transition:border-color .15s,background .15s}
 #crosshair span{width:3px;height:3px;background:#fff;border-radius:50%;box-shadow:0 0 0 1px #10231dd9,0 0 4px #10231d}
 #crosshair.target{border-color:#efffc2;background:#d9f3b83d}
-#animal-identification{position:fixed;z-index:6;left:50%;top:calc(50% + 28px);transform:translateX(-50%);display:flex;align-items:center;gap:12px;max-width:calc(100% - 32px);padding:9px 13px;background:#f2f6ecef;color:#193b29;border:1px solid #ffffff66;border-radius:4px;box-shadow:0 2px 12px #102e3355;pointer-events:none}#animal-identification strong{font-size:13px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}#animal-identification-distance{font-size:11px;color:#526b52;white-space:nowrap}
+#animal-identification{position:fixed;z-index:6;left:50%;top:calc(50% + 28px);transform:translateX(-50%);display:flex;align-items:center;gap:12px;max-width:calc(100% - 32px);padding:9px 13px;background:#f2f6ecef;color:#193b29;border:1px solid #ffffff66;border-radius:4px;box-shadow:0 2px 12px #102e3355;pointer-events:none}#animal-identification strong{font-size:13px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}#animal-identification .identification-text{display:flex;flex-direction:column;gap:2px}#animal-identification small{font-size:11.5px;line-height:1.4;color:#3d5a42;max-width:340px}#animal-identification-distance{font-size:11px;color:#526b52;white-space:nowrap}
 .inspect-prompt{position:fixed;z-index:4;bottom:135px;left:50%;transform:translateX(-50%);height:49px;display:flex;align-items:center;gap:12px;padding:0 15px;background:#f8faf0f5;color:#233b26;border-radius:4px;box-shadow:0 6px 24px #102f2422;white-space:nowrap;font-size:13px;font-weight:550}
 .inspect-prompt:active{transform:translateX(-50%)!important}
 kbd{display:grid;place-items:center;font:11px 'DM Sans',sans-serif;width:24px;height:24px;border:1px solid #18372233;border-radius:3px;margin-left:12px}
@@ -78,12 +78,12 @@ select{max-width:190px;background:#20392e;color:#eef6e6;border:1px solid #ffffff
 .finding-icon{height:31px;width:31px;border-radius:50%;display:grid;place-items:center;flex-shrink:0}
 .correct{background:#dce7cf;color:#3b6647}
 .incorrect{background:#f5e1c4;color:#8b5428}
-#basket-panel{position:fixed;z-index:10;right:0;top:0;bottom:0;background:#f5f7ef;color:var(--ink);width:390px;max-width:100%;padding:28px;display:flex;flex-direction:column;box-shadow:-15px 0 80px #102f2444}
+#basket-panel,#berry-panel,#fish-panel{position:fixed;z-index:10;right:0;top:0;bottom:0;background:#f5f7ef;color:var(--ink);width:390px;max-width:100%;padding:28px;display:flex;flex-direction:column;box-shadow:-15px 0 80px #102f2444}
 .panel-top{display:flex;align-items:center;justify-content:space-between;color:#5e765e}
 .panel-top .icon-button{color:var(--ink);background:transparent;border:0}
-#basket-panel h2{font:43px 'Newsreader','Palatino Linotype',serif;margin:28px 0 9px}
-#basket-summary{font-size:12px;color:#63725f;margin:0 0 30px}
-#basket-items{flex:1;overflow-y:auto;margin-bottom:24px}
+#basket-panel h2,#berry-panel h2,#fish-panel h2{font:43px 'Newsreader','Palatino Linotype',serif;margin:28px 0 9px}
+#basket-summary,#berry-summary{font-size:12px;color:#63725f;margin:0 0 30px}
+#basket-items,#berry-items{flex:1;overflow-y:auto;margin-bottom:24px}
 .basket-item{display:flex;align-items:center;gap:14px;border-bottom:1px solid #203e2520;padding:16px 0}
 .basket-item h3{margin:0 0 5px;font-size:13px;font-weight:600}
 .basket-item div>span{font-size:10px;color:#60705d}
@@ -190,3 +190,28 @@ html[lang="ru"] #animal-score-value::after{content:' оч.'}
 .controls-table kbd{display:inline-block;width:auto;height:auto;margin:0 3px 3px 0;white-space:nowrap;padding:3px 8px;border-radius:5px;background:#e3ead6;border:1px solid #9aab8a;border-bottom-width:2px;font:600 12px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#173b29}
 #controls-resume{margin-top:18px}
 @media(max-width:700px){#controls-panel{padding:20px}}
+
+#berry-button{gap:7px;min-width:64px}#berry-button strong{font-size:13px;font-weight:600}#berry-button small{font-size:9px;font-weight:400}.berry-swatch{width:36px;height:36px;border-radius:50%;flex:none;display:grid;place-items:center}.berry-swatch i{width:14px;height:14px;border-radius:50%;background:currentColor;box-shadow:inset -3px -3px 0 #0003}.basket-item .warn{color:#8f4e23}
+.map-marker.map-berry{width:22px;height:22px;font-size:8px;text-shadow:0 1px 2px #000a}.map-marker.map-poison{border:3px solid #e0262c;box-shadow:0 0 0 2px #fff,0 0 8px 2px #e0262ccc}
+.basket-tabs{display:flex;gap:6px;margin:18px 0 0}.basket-tabs button{flex:1;padding:9px 8px;border:1px solid #203e2530;border-radius:5px;background:transparent;color:#4f6150;font:600 11px 'DM Sans',sans-serif;cursor:pointer}.basket-tabs button.active{background:#365c45;color:#f5f7ef;border-color:#365c45}
+
+/* Top bar: separate points, mushroom basket (kept / edible total, weight) and berry basket (kept / edible total). */
+.basket-button.combined-basket{grid-template-columns:20px repeat(var(--stats,2),minmax(0,1fr));width:auto;min-width:0}
+.basket-button.combined-basket.stats-1{--stats:1;min-width:78px}
+.basket-button.combined-basket.stats-2{--stats:2;min-width:150px}
+#score-hud{pointer-events:none}
+
+#fish-hud{cursor:pointer}
+#fishing-hud{position:fixed;z-index:6;left:50%;bottom:92px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;padding:11px 20px;background:#10261dcc;color:#f3f7ea;border-radius:5px;font-size:15px;letter-spacing:.01em;backdrop-filter:blur(10px);pointer-events:none;max-width:calc(100% - 32px);text-align:center}
+#fishing-hud[hidden]{display:none}
+.fishing-bar{width:260px;height:7px;background:#ffffff33;border-radius:4px;overflow:hidden}.fishing-bar[hidden]{display:none}
+.fishing-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#7fcfb0,#e8e08a);transition:width .08s linear}
+.map-marker[data-kind^="f-"]{width:25px;height:25px;font-size:9px}
+
+/* Top bar tiles share the berry tile's type: 13px numbers, 9px captions. */
+.combined-basket .basket-stat strong,.combined-basket .basket-stat:last-child strong{font-size:13px;line-height:16px;font-weight:600}
+.combined-basket .basket-stat small{font-size:9px;line-height:11px;font-weight:400}
+.basket-button.combined-basket.stats-2{min-width:170px}
+@media(min-width:701px){#animal-scores{width:100px}#animal-scores>span{font-size:9px;line-height:11px}#animal-found-count{font-size:13px;line-height:16px}#animal-score-value{font-size:9px;line-height:11px}}
+.map-marker.map-dropping{width:20px;height:20px;font-size:8px;border-radius:40% 60% 50% 50%;text-shadow:0 1px 2px #000a}
+.map-marker.map-track{width:20px;height:20px;font-size:8px;text-shadow:0 1px 2px #000a;border:2px solid #fff8}

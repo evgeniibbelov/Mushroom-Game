@@ -60,15 +60,15 @@ export function synthTurtleCall(rate: number, seed: number, seconds = 2): Float3
 /** Snake hiss: a breathy burst of filtered noise, swelling and fading once per call. `deep` 0 = thin and soft (smooth snake), 1 = broad (grass snake), 2 = long and rasping (adder). */
 export function synthSnakeHiss(rate: number, seed: number, seconds = 2, deep = 1): Float32Array {
   const random = generator(seed * 15485863 + deep * 31), length = Math.floor(rate * seconds), out = new Float32Array(length);
-  const centre = [6200, 4800, 3300][deep] * (0.94 + random() * 0.12), q = [1.2, 0.9, 0.7][deep], omega = 2 * Math.PI * centre / rate, alpha = Math.sin(omega) / (2 * q);
+  const centre = [6200, 4800, 3300, 2700, 7600][deep] * (0.94 + random() * 0.12), q = [1.2, 0.9, 0.7, 0.55, 1.8][deep], omega = 2 * Math.PI * centre / rate, alpha = Math.sin(omega) / (2 * q);
   const b0 = alpha, b2 = -alpha, a0 = 1 + alpha, a1 = -2 * Math.cos(omega), a2 = 1 - alpha;
   let x1 = 0, x2 = 0, y1 = 0, y2 = 0, drift = 0;
-  const duration = [1.15, 1.45, 1.7][deep], rasp = [0.25, 0.4, 0.8][deep];
+  const duration = [1.15, 1.45, 1.7, 1.85, 1.5][deep], rasp = [0.25, 0.4, 0.8, 1.1, 0.6][deep];
   for (let index = 0; index < length; index++) {
     const t = index / rate, white = random() * 2 - 1;
     const y = (b0 * white + b2 * x2 - a1 * y1 - a2 * y2) / a0; x2 = x1; x1 = white; y2 = y1; y1 = y;
     drift += ((random() * 2 - 1) - drift) * 0.002;
-    const attack = Math.min(1, t / 0.07), release = Math.min(1, Math.max(0, (duration + 0.15 - t) / 0.45)) ** 1.3, breath = 0.8 + 0.2 * Math.sin(t * 14 + seed) + drift * rasp;
+    const attack = Math.min(1, t / 0.07), release = Math.min(1, Math.max(0, (duration + 0.15 - t) / 0.45)) ** 1.3, breath = (0.8 + 0.2 * Math.sin(t * 14 + seed) + drift * rasp) * (deep === 4 ? 0.55 + 0.45 * Math.max(0, Math.sin(t * 62 + Math.sin(t * 5) * 3)) : 1);
     const burst = t < 0.05 ? 1.6 : 1;
     out[index] = y * attack * (t < duration + 0.15 ? release : 0) * breath * burst;
   }

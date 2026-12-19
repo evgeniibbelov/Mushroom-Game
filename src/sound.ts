@@ -5,8 +5,20 @@ import type { EagleSound } from './eagle-voice';
 import { synthHedgehogHuff } from './hedgehog-voice';
 import { synthSnakeHiss, synthTailSlap, synthTortoiseCall, synthTurtleCall } from './turtle-voice';
 import { synthFrogCall } from './frog-voice';
+import { synthLakesideCall } from './lakeside-voice';
+import type { LakesideCall } from './lakeside-voice';
+import { synthBabble, synthFallNoise, riverBabble, brookBabble } from './water-voice';
+import type { WaterLevels } from './water-voice';
+import { synthArgaliBleat, synthLynxHiss } from './highland-voice';
+import type { HighlandSound } from './highland-voice';
+import { desertSynth, synthMonitorHiss, synthSuslikWhistle } from './desert-voice';
+import type { DesertSound } from './desert-voice';
 
 export const animalRecordings = {
+  saiga: '/assets/audio/saiga.mp3',
+  'saiga-calf': '/assets/audio/saiga-calf.mp3',
+  'little-suslik': '/assets/audio/steppe-suslik.mp3',
+  bustard: '/assets/audio/bustard.mp3',
   hare: '/assets/audio/hare.mp3',
   'red-deer': '/assets/audio/red-deer.ogg',
   elk: '/assets/audio/elk.ogg',
@@ -85,6 +97,11 @@ export class ForestAudio {
   private animalSources = new Set<AudioBufferSourceNode>();
   private audioEpoch = 0;
   private playing = false;
+  private waterMaster: GainNode | null = null;
+  private water: {
+    river: GainNode; brook: GainNode; noise: AudioBuffer;
+    falls: { gain: GainNode; pan: StereoPannerNode; filter: BiquadFilterNode; rumble: GainNode; rumbleFilter: BiquadFilterNode }[];
+  } | null = null;
 
   resume(): void {
     if (!this.enabled) return;
@@ -93,6 +110,7 @@ export class ForestAudio {
     void this.context!.resume();
     this.master!.gain.setTargetAtTime(0.20, this.context!.currentTime, 0.4);
     this.animalMaster!.gain.setTargetAtTime(0.8, this.context!.currentTime, 0.03);
+    this.waterMaster?.gain.setTargetAtTime(0.5, this.context!.currentTime, 0.4);
   }
 
   pause(): void {
@@ -102,6 +120,7 @@ export class ForestAudio {
     this.animalSources.clear();
     if (this.context && this.master) this.master.gain.setTargetAtTime(0, this.context.currentTime, 0.1);
     if (this.context && this.animalMaster) this.animalMaster.gain.setTargetAtTime(0, this.context.currentTime, 0.03);
+    if (this.context && this.waterMaster) this.waterMaster.gain.setTargetAtTime(0, this.context.currentTime, 0.1);
   }
 
   async preloadAnimalCalls(): Promise<void> {
@@ -132,6 +151,15 @@ export class ForestAudio {
       this.animalBuffers.set('grass-snake', Promise.resolve(clips((rate, seed, seconds) => synthSnakeHiss(rate, seed, seconds, 1))));
       this.animalBuffers.set('smooth-snake', Promise.resolve(clips((rate, seed, seconds) => synthSnakeHiss(rate, seed, seconds, 0))));
       this.animalBuffers.set('adder', Promise.resolve(clips((rate, seed, seconds) => synthSnakeHiss(rate, seed, seconds, 2))));
+      const lakeside: [AnimalKind, LakesideCall][] = [['grey-heron', 'heron-croak'], ['great-egret', 'egret-croak'], ['mallard-drake', 'mallard-quack'], ['mallard-duck', 'mallard-duck-quack'], ['mute-swan', 'swan-hiss'], ['swan-cygnet', 'cygnet-peep'], ['otter', 'otter-chirp'], ['badger', 'badger-growl'], ['partridge', 'partridge-call'], ['black-grouse', 'grouse-bubble'], ['black-grouse-hen', 'grouse-hen-cluck'], ['osprey', 'osprey-whistle'], ['kingfisher', 'kingfisher-trill']];
+      for (const [kind, call] of lakeside) this.animalBuffers.set(kind, Promise.resolve(clips((rate, seed, seconds) => synthLakesideCall(call, rate, seed, seconds))));
+      // Desert snakes: each has its own hiss; the cobra's is long and deep, the sand viper's a sizzling rasp of rubbed scales.
+      for (const [kind, variant] of [['whip-snake', 1], ['sand-boa', 0], ['cobra', 3], ['sand-viper', 4], ['halys', 2]] as const) this.animalBuffers.set(kind, Promise.resolve(clips((rate, seed, seconds) => synthSnakeHiss(rate, seed, seconds, variant))));
+      this.animalBuffers.set('monitor', Promise.resolve(clips(synthMonitorHiss)));
+      this.animalBuffers.set('agama', this.animalBuffers.get('monitor')!);
+      this.animalBuffers.set('tarantula', this.animalBuffers.get('monitor')!);
+      this.animalBuffers.set('suslik', Promise.resolve(clips(synthSuslikWhistle)));
+      for (const [kind, sound] of [['bactrian-camel', 'bactrian-bleat'], ['bactrian-calf', 'camel-calf'], ['dromedary', 'dromedary-groan'], ['dromedary-calf', 'camel-calf'], ['scorpion-large', 'scorpion-rattle'], ['scorpion', 'scorpion-rattle'], ['scorpion-small', 'scorpion-rattle']] as const) this.animalBuffers.set(kind, Promise.resolve(clips(desertSynth[sound])));
     }
     await Promise.all(this.animalBuffers.values());
   }
@@ -162,6 +190,55 @@ export class ForestAudio {
     filter.frequency.value = 650;
     wind.connect(filter).connect(this.master);
     wind.start();
+    this.buildWater();
+  }
+
+  /** Looping running water: a river babble, a brook babble and the fall hiss that each waterfall shapes for itself. */
+  private buildWater(): void {
+    const context = this.context!, rate = context.sampleRate;
+    const loop = (samples: Float32Array): AudioBuffer => { const buffer = context.createBuffer(1, samples.length, rate); buffer.copyToChannel(samples as Float32Array<ArrayBuffer>, 0); return buffer; };
+    const master = context.createGain(); master.gain.value = 0; master.connect(context.destination); this.waterMaster = master;
+    const layer = (buffer: AudioBuffer, offset: number): GainNode => {
+      const source = context.createBufferSource(); source.buffer = buffer; source.loop = true;
+      const gain = context.createGain(); gain.gain.value = 0;
+      source.connect(gain).connect(master); source.start(0, offset);
+      return gain;
+    };
+    this.water = { river: layer(loop(synthBabble(rate, 11, 7, riverBabble)), 0), brook: layer(loop(synthBabble(rate, 23, 6, brookBabble)), 1.3), noise: loop(synthFallNoise(rate, 37, 6)), falls: [] };
+    if (this.playing) master.gain.setTargetAtTime(0.5, context.currentTime, 0.4);
+  }
+
+  private addFall(): void {
+    const context = this.context!, water = this.water!, index = water.falls.length;
+    const source = context.createBufferSource(); source.buffer = water.noise; source.loop = true;
+    const filter = context.createBiquadFilter(); filter.type = 'lowpass';
+    const high = context.createBiquadFilter(); high.type = 'highpass'; high.frequency.value = 160;
+    const gain = context.createGain(); gain.gain.value = 0;
+    const pan = context.createStereoPanner();
+    source.connect(high).connect(filter).connect(gain).connect(pan).connect(this.waterMaster!);
+    // A separate low rumble that only a big fall has.
+    const rumbleFilter = context.createBiquadFilter(); rumbleFilter.type = 'lowpass'; rumbleFilter.frequency.value = 220;
+    const rumble = context.createGain(); rumble.gain.value = 0;
+    source.connect(rumbleFilter).connect(rumble).connect(pan);
+    source.start(0, (index * 1.7) % 5);
+    water.falls.push({ gain, pan, filter, rumble, rumbleFilter });
+  }
+
+  /** Sets how loud the river, the brooks and each waterfall are, from where the walker stands. */
+  setWater(levels: WaterLevels): void {
+    if (!this.enabled || !this.context || !this.water) return;
+    const now = this.context.currentTime, water = this.water;
+    water.river.gain.setTargetAtTime(levels.river * 0.7, now, 0.2);
+    water.brook.gain.setTargetAtTime(levels.brook * 0.55, now, 0.2);
+    while (water.falls.length < levels.falls.length) this.addFall();
+    levels.falls.forEach((level, index) => {
+      const fall = water.falls[index];
+      // Tone: a big fall roars through a low-passed band; a small one is a bright patter.
+      fall.filter.frequency.setTargetAtTime(700 + level.tone * 4200, now, 0.3);
+      fall.gain.gain.setTargetAtTime(level.gain * (0.35 + level.power * 0.65) * 1.1, now, 0.2);
+      fall.rumble.gain.setTargetAtTime(level.gain * level.power ** 2 * 1.5, now, 0.2);
+      fall.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, level.pan)), now, 0.1);
+    });
   }
 
   footstep(): void { this.noise(0.12, 380, 0.6); }
@@ -227,6 +304,54 @@ export class ForestAudio {
     source.playbackRate.value = (sound === 'eaglet-peep' ? 0.92 : 0.95) + Math.random() * 0.1;
     const base = sound === 'eagle-cry' ? 0.9 : sound === 'dive' ? 0.7 : sound === 'eaglet-peep' ? 0.55 : 1.15;
     gain.gain.value = base * volume * Math.max(0.04, (1 - distance / reach) ** 1.4);
+    source.connect(gain).connect(this.animalMaster);
+    this.animalSources.add(source);
+    source.onended = () => { this.animalSources.delete(source); source.disconnect(); gain.disconnect(); };
+    source.start();
+  }
+
+  private highlandBuffers = new Map<HighlandSound, AudioBuffer[]>();
+  /** The argali's bleat and the lynx's hiss, synthesised on first use; `pitch` raises the voice of the young. */
+  highlandSound(sound: HighlandSound, distance: number, pitch = 1): void {
+    const reach = 70;
+    if (!this.enabled || !this.playing || !this.context || !this.animalMaster || distance > reach) return;
+    const context = this.context;
+    let clips = this.highlandBuffers.get(sound);
+    if (!clips) {
+      clips = [1, 2, 3].map(seed => {
+        const samples = sound === 'argali-bleat' ? synthArgaliBleat(context.sampleRate, seed) : synthLynxHiss(context.sampleRate, seed), buffer = context.createBuffer(1, samples.length, context.sampleRate);
+        buffer.copyToChannel(samples as Float32Array<ArrayBuffer>, 0); return buffer;
+      });
+      this.highlandBuffers.set(sound, clips);
+    }
+    const source = context.createBufferSource(), gain = context.createGain();
+    source.buffer = clips[Math.floor(Math.random() * clips.length)];
+    source.playbackRate.value = (0.95 + Math.random() * 0.1) * pitch;
+    gain.gain.value = (sound === 'argali-bleat' ? 1.0 : 0.9) * Math.max(0.1, (1 - distance / reach) ** 1.2) * 1.3;
+    source.connect(gain).connect(this.animalMaster);
+    this.animalSources.add(source);
+    source.onended = () => { this.animalSources.delete(source); source.disconnect(); gain.disconnect(); };
+    source.start();
+  }
+
+  private desertBuffers = new Map<DesertSound, AudioBuffer[]>();
+  /** Camel groans and bleats, the scorpion's rustle, the ground squirrel's whistle and the monitor's hiss, synthesised on first use. `pitch` raises young voices, `volume` scales loudness. */
+  desertSound(sound: DesertSound, distance: number, pitch = 1, volume = 1): void {
+    const reach = sound === 'scorpion-rattle' ? 30 + 20 * volume : 90;
+    if (!this.enabled || !this.playing || !this.context || !this.animalMaster || distance > reach) return;
+    const context = this.context;
+    let clips = this.desertBuffers.get(sound);
+    if (!clips) {
+      clips = [1, 2, 3].map(seed => {
+        const samples = desertSynth[sound](context.sampleRate, seed, 2), buffer = context.createBuffer(1, samples.length, context.sampleRate);
+        buffer.copyToChannel(samples as Float32Array<ArrayBuffer>, 0); return buffer;
+      });
+      this.desertBuffers.set(sound, clips);
+    }
+    const source = context.createBufferSource(), gain = context.createGain();
+    source.buffer = clips[Math.floor(Math.random() * clips.length)];
+    source.playbackRate.value = (0.95 + Math.random() * 0.1) * pitch;
+    gain.gain.value = (sound === 'scorpion-rattle' ? 1.8 : 1.15) * volume * Math.max(0.06, (1 - distance / reach) ** 1.3);
     source.connect(gain).connect(this.animalMaster);
     this.animalSources.add(source);
     source.onended = () => { this.animalSources.delete(source); source.disconnect(); gain.disconnect(); };

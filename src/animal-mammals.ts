@@ -42,7 +42,7 @@ export function buildWolf(rig: Rig): void {
     blend(out, saddle, smooth(n.y, 0.2, 0.9) * smooth(t, 0.05, 0.3) * smooth(t, 0.95, 0.7) * 0.85);
     blend(out, flank, smooth(n.y, 0.5, 0) * 0.5);
   };
-  rig.add(animal, loft([st(0, 0.62, 0.42, 0.12, 0.2), st(0, 0.64, 0.24, 0.155, 0.26), st(0, 0.68, 0.0, 0.14, 0.225), st(0, 0.72, -0.2, 0.125, 0.185), st(0, 0.73, -0.38, 0.12, 0.175)], { radial: 16, steps: 6, capStart: 1, capEnd: 0.9, color: '#6d665a', belly: '#cbc3b0', tint: torso }), coat);
+  rig.add(animal, loft([st(0, 0.62, 0.42, 0.11, 0.19), st(0, 0.65, 0.24, 0.15, 0.26), st(0, 0.68, 0.02, 0.125, 0.2), st(0, 0.7, -0.16, 0.1, 0.15), st(0, 0.7, -0.32, 0.088, 0.125), st(0, 0.69, -0.42, 0.05, 0.075)], { radial: 16, steps: 6, capStart: 1, capEnd: 0.9, color: '#6d665a', belly: '#cbc3b0', tint: torso }), coat);
   head.position.set(0, 0.72, 0.36); head.scale.setScalar(1.2);
   const ruff: Tint = (t, n, out) => { blend(out, saddle, smooth(n.y, 0.3, 1) * 0.55); blend(out, pale, smooth(-n.y, 0.2, 0.8) * 0.5); };
   rig.add(head, loft([st(0, -0.1, -0.3, 0.16, 0.22), st(0, -0.02, -0.08, 0.155, 0.2), st(0, 0.07, 0.12, 0.125, 0.165), st(0, 0.11, 0.3, 0.105, 0.13)], { radial: 14, steps: 6, color: '#6d665a', belly: '#cbc3b0', tint: ruff }), coat);
@@ -65,12 +65,12 @@ export function buildWolf(rig: Rig): void {
     const front = limb(rig, side * 0.1, 0.58, 0.26, [[0, 0, 0, 0.095], [0, -0.16, -0.02, 0.07], [0, -0.34, 0, 0.048], [0, -0.48, 0, 0.038], [0, -0.545, 0.03, 0.035]], side < 0 ? 0 : Math.PI, coat, { color: '#7a705e', tint: legTint });
     foot(rig, front, 0, -0.555, 0.06, 0.2, 0.05, 0.032, solid('#6f6454', 0.85), '#7a705e', 4);
     front.userData.boundPhase = 0;
-    const hind = limb(rig, side * 0.11, 0.58, -0.3, [[0, 0, 0, 0.125], [0, -0.17, 0.07, 0.09], [0, -0.34, 0.02, 0.055], [0, -0.42, -0.07, 0.044], [0, -0.54, -0.04, 0.036], [0, -0.553, 0, 0.034]], side < 0 ? Math.PI : 0, coat, { color: '#7a705e', tint: legTint });
+    const hind = limb(rig, side * 0.11, 0.58, -0.3, [[0, 0, 0, 0.088], [0, -0.17, 0.07, 0.07], [0, -0.34, 0.02, 0.05], [0, -0.42, -0.07, 0.044], [0, -0.54, -0.04, 0.036], [0, -0.553, 0, 0.034]], side < 0 ? Math.PI : 0, coat, { color: '#7a705e', tint: legTint });
     foot(rig, hind, 0, -0.555, 0.03, 0.2, 0.05, 0.032, solid('#6f6454', 0.85), '#7a705e', 4);
     hind.userData.boundPhase = 2.4;
   }
   const tailTint: Tint = (t, n, out) => { blend(out, saddle, smooth(n.y, 0.2, 0.9) * 0.5); blend(out, color('#2a2622'), smooth(t, 0.78, 1) * 0.9); blend(out, pale, smooth(-n.y, 0.4, 0.9) * 0.4); };
-  rig.add(animal, loft([st(0, 0.7, -0.38, 0.055), st(0, 0.64, -0.55, 0.085), st(0, 0.5, -0.72, 0.1), st(0, 0.34, -0.83, 0.088), st(0, 0.22, -0.87, 0.04)], { radial: 12, steps: 5, capEnd: 0.6, color: '#6d665a', belly: '#9a9282', tint: tailTint }), coat);
+  rig.add(animal, loft([st(0, 0.69, -0.4, 0.05), st(0, 0.64, -0.55, 0.08), st(0, 0.5, -0.72, 0.1), st(0, 0.34, -0.83, 0.088), st(0, 0.22, -0.87, 0.04)], { radial: 12, steps: 5, capEnd: 0.6, color: '#6d665a', belly: '#9a9282', tint: tailTint }), coat);
 }
 
 interface FoxPalette { key: string; seed: number; back: string; flank: string; belly: string; saddle: string; socks: string; tail: string; tailTip: string; ear: string; eye: string }
@@ -154,7 +154,7 @@ export function buildBear(rig: Rig): void {
     blend(out, hump, smooth(n.y, 0.3, 1) * smooth(t, 0.05, 0.2) * smooth(t, 0.55, 0.3) * 0.8);
     blend(out, dark, smooth(t, 0.55, 1) * 0.25);
   };
-  rig.add(animal, loft([st(0, 0.78, 0.62, 0.2, 0.28), st(0, 0.93, 0.36, 0.3, 0.43), st(0, 0.82, -0.02, 0.33, 0.4), st(0, 0.74, -0.42, 0.34, 0.36), st(0, 0.68, -0.78, 0.3, 0.3)], { radial: 18, steps: 6, capStart: 1, capEnd: 0.9, color: brown, belly: '#44352a', tint: torso }), coat);
+  rig.add(animal, loft([st(0, 0.78, 0.62, 0.2, 0.28), st(0, 0.93, 0.36, 0.3, 0.43), st(0, 0.82, -0.02, 0.3, 0.39), st(0, 0.76, -0.4, 0.26, 0.31), st(0, 0.72, -0.72, 0.2, 0.23), st(0, 0.68, -0.9, 0.09, 0.1)], { radial: 18, steps: 6, capStart: 1, capEnd: 0.9, color: brown, belly: '#44352a', tint: torso }), coat);
   head.position.set(0, 0.9, 0.56); head.scale.setScalar(1.22);
   const neckTint: Tint = (t, n, out) => { blend(out, hump, smooth(n.y, 0.2, 1) * 0.5); };
   rig.add(head, loft([st(0, 0, -0.1, 0.25, 0.3), st(0, 0.02, 0.12, 0.215, 0.26), st(0, 0, 0.28, 0.18, 0.21)], { radial: 14, steps: 6, color: brown, belly: '#44352a', tint: neckTint }), coat);
@@ -173,11 +173,11 @@ export function buildBear(rig: Rig): void {
     const front = limb(rig, side * 0.27, 0.62, 0.38, [[0, 0, 0, 0.17], [0, -0.2, 0, 0.125], [0, -0.4, 0.0, 0.09], [0, -0.52, 0.01, 0.085]], side < 0 ? 0 : Math.PI, coat, { color: '#3f3022', tint: legTint });
     foot(rig, front, 0, -0.575, 0.07, 0.3, 0.085, 0.048, solid('#2a1f17', 0.85), '#2f241a', 5);
     front.userData.boundPhase = 0;
-    const hind = limb(rig, side * 0.27, 0.62, -0.56, [[0, 0, 0, 0.2], [0, -0.18, 0.05, 0.15], [0, -0.38, 0.0, 0.1], [0, -0.52, -0.03, 0.088]], side < 0 ? Math.PI : 0, coat, { color: '#3f3022', tint: legTint });
+    const hind = limb(rig, side * 0.27, 0.62, -0.56, [[0, 0, 0, 0.155], [0, -0.18, 0.05, 0.125], [0, -0.38, 0.0, 0.095], [0, -0.52, -0.03, 0.088]], side < 0 ? Math.PI : 0, coat, { color: '#3f3022', tint: legTint });
     foot(rig, hind, 0, -0.575, 0.04, 0.34, 0.088, 0.048, solid('#2a1f17', 0.85), '#2f241a', 5);
     hind.userData.boundPhase = 2.4;
   }
-  blob(rig, animal, [0, 0.7, -1.02], [0.06, 0.06, 0.05], coat, '#35281b');
+  blob(rig, animal, [0, 0.7, -0.93], [0.05, 0.05, 0.045], coat, '#35281b');
 }
 
 /** Mane of curved, tapering bristles that lie back along the spine, darker toward their tips. */
@@ -222,7 +222,7 @@ export function buildBoar(rig: Rig, young = false): void {
       blend(out, light, smooth(Math.sin(t * 90 + n.x * 17) * Math.sin(n.y * 23 + t * 41), 0.5, 1) * 0.22);
     };
   // Heavy forequarters with a high shoulder, tapering to a lower, narrower rump.
-  rig.add(animal, loft([st(0, Y(0.7), 0.54, 0.2, 0.27), st(0, Y(0.8), 0.36, 0.28, 0.35), st(0, Y(0.76), 0.08, 0.26, 0.3), st(0, Y(0.71), -0.22, 0.23, 0.26), st(0, Y(0.68), -0.48, 0.21, 0.23), st(0, Y(0.65), -0.66, 0.15, 0.18)], { radial: young ? 48 : 20, steps: 6, capStart: 0.9, capEnd: 0.9, color: back, belly, tint: torso }), coat);
+  rig.add(animal, loft([st(0, Y(0.7), 0.54, 0.2, 0.27), st(0, Y(0.8), 0.36, 0.28, 0.35), st(0, Y(0.76), 0.08, 0.26, 0.3), st(0, Y(0.71), -0.22, 0.2, 0.24), st(0, Y(0.67), -0.46, 0.155, 0.18), st(0, Y(0.62), -0.62, 0.08, 0.1)], { radial: young ? 48 : 20, steps: 6, capStart: 0.9, capEnd: 0.9, color: back, belly, tint: torso }), coat);
   const snout = young ? 0.78 : 1;
   head.position.set(0, Y(0.88), 0.5);
   // The neck is thick and runs straight into the shoulders.
@@ -252,7 +252,7 @@ export function buildBoar(rig: Rig, young = false): void {
   for (const side of [-1, 1]) {
     const front = limb(rig, side * 0.2, legTop, 0.36, [[0, 0, 0, 0.105 * thick], [0, -0.18 * leg, 0, 0.07 * thick], [0, -0.36 * leg, 0, 0.042], [0, -0.49 * leg, 0.01, 0.036]], side < 0 ? 0 : Math.PI, coat, { color: '#463a2f', tint: limbTint });
     hoof(rig, front, 0, -0.495 * leg, 0.01, 0.037, solid('#1c1714', 0.4));
-    const hind = limb(rig, side * 0.2, legTop, -0.42, [[0, 0, 0, 0.125 * thick], [0, -0.19 * leg, 0.05, 0.08 * thick], [0, -0.37 * leg, 0.0, 0.046], [0, -0.49 * leg, 0, 0.038]], side < 0 ? Math.PI : 0, coat, { color: '#463a2f', tint: limbTint });
+    const hind = limb(rig, side * 0.2, legTop, -0.42, [[0, 0, 0, 0.1 * thick], [0, -0.19 * leg, 0.05, 0.07 * thick], [0, -0.37 * leg, 0.0, 0.046], [0, -0.49 * leg, 0, 0.038]], side < 0 ? Math.PI : 0, coat, { color: '#463a2f', tint: limbTint });
     hoof(rig, hind, 0, -0.495 * leg, 0, 0.038, solid('#1c1714', 0.4));
   }
   if (!young) rig.add(animal, boarMane(90, [[0.72, 1.03], [0.52, 1.1], [0.36, 1.17], [0.12, 1.1], [-0.2, 1.0], [-0.48, 0.93], [-0.64, 0.86]], 1), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));

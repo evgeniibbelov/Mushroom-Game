@@ -84,6 +84,55 @@ describe('eagles', () => {
     expect(new Set(kinds)).toEqual(new Set(preyKinds));
     kinds.forEach((kind, index) => { if (index) expect(kind).not.toBe(kinds[index - 1]); });
   });
+  it('weights the quarry by place: no frogs in dry desert sand, mostly frogs by water', () => {
+    const desert = new EagleLife(new THREE.Scene(), { ...field, preyWeights: () => ({ rat: 1, frog: 0, snake: 1 }) }, randomGenerator(4));
+    desert.eagles[1].nextHuntAt = Infinity;
+    const kinds: string[] = []; let was: EagleState = 'soar';
+    for (let t = 0; t < 1500 && kinds.length < 6; t += 1 / 30) {
+      desert.update(1 / 30, viewer);
+      if (was === 'soar' && desert.eagles[0].state === 'scout') kinds.push(desert.eagles[0].prey!.kind);
+      was = desert.eagles[0].state;
+    }
+    expect(kinds.length).toBe(6);
+    expect(kinds).not.toContain('frog');
+    const wet = new EagleLife(new THREE.Scene(), { ...field, preyWeights: () => ({ rat: 0, frog: 1, snake: 0 }) }, randomGenerator(4));
+    wet.eagles[1].nextHuntAt = Infinity;
+    for (let t = 0; t < 400 && wet.eagles[0].state !== 'scout'; t += 1 / 30) wet.update(1 / 30, viewer);
+    expect(wet.eagles[0].prey!.kind).toBe('frog');
+  });
+  it('fishes a big lake: dives onto a fish in deep water, splashes, carries it to the nest and feeds the chicks', () => {
+    const splashes: number[][] = [];
+    const lakeField: EagleField = {
+      ...field, ground: (x, z) => z > 20 ? -5 : 0,
+      lake: {
+        level: (x, z) => z > 20 ? -1.8 : undefined, depth: (x, z) => z > 20 ? 4 : 0, shore: (x, z) => 20 - z,
+        makeFish: () => ({ mesh: new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 1)), kind: 'bream' }),
+        splash: (x, y, z, strength) => splashes.push([x, y, z, strength]),
+      },
+    };
+    const life = new EagleLife(new THREE.Scene(), lakeField, randomGenerator(6)), eagle = life.eagles[0];
+    life.eagles[1].nextHuntAt = Infinity;
+    life.facing.set(0, 0, 1);
+    const water = new THREE.Vector3(0, 1.7, 40);
+    let sawFish = false, fed = false;
+    for (let t = 0; t < 3000 && !fed; t += 1 / 30) {
+      life.update(1 / 30, water);
+      if (eagle.prey?.kind === 'fish') { sawFish = true; if (eagle.state === 'scout') expect(eagle.prey.z).toBeGreaterThan(20); }
+      if (eagle.state === 'feed' && eagle.prey?.kind === 'fish') fed = true;
+      // Never sinks below the water.
+      expect(eagle.position.y).toBeGreaterThan(-1.8);
+    }
+    expect(sawFish).toBe(true);
+    expect(fed).toBe(true);
+    expect(splashes.length).toBeGreaterThan(0);
+    expect(splashes[0][1]).toBeCloseTo(-1.8, 1);
+    expect(eagle.prey!.kind).toBe('fish');
+  });
+  it('does not fish when the walker is far from the lake', () => {
+    const lakeField: EagleField = { ...field, lake: { level: () => -1.8, depth: () => 4, shore: () => 300, makeFish: () => ({ mesh: new THREE.Group(), kind: 'bream' }) } };
+    const life = new EagleLife(new THREE.Scene(), lakeField, randomGenerator(2));
+    for (let attempt = 0; attempt < 30; attempt++) expect(life.pickWaterSite(viewer)).toBeUndefined();
+  });
   it('dives from above onto the prey, which stays within reach, and the talons close on it', () => {
     const life = make(5), eagle = life.eagles[0];
     life.eagles[1].nextHuntAt = Infinity;

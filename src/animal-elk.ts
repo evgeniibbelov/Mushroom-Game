@@ -23,7 +23,7 @@ export function buildElk(rig: Rig, variant: ElkVariant = {}): void {
     blend(out, leg, smooth(t, 0.2, 0.05) * smooth(-n.y, 0, 0.7) * 0.4);
   };
   rig.add(animal, loft([
-    st(0, 1.5, 0.9, 0.18, 0.3), st(0, 1.58, 0.5, 0.3, 0.46), st(0, 1.5, 0.0, 0.3, 0.38), st(0, 1.5, -0.45, 0.27, 0.3), st(0, 1.5, -0.85, 0.2, 0.26),
+    st(0, 1.5, 0.9, 0.18, 0.3), st(0, 1.58, 0.5, 0.3, 0.46), st(0, 1.5, 0.0, 0.3, 0.38), st(0, 1.48, -0.4, 0.2, 0.28), st(0, 1.42, -0.78, 0.12, 0.17), st(0, 1.37, -0.94, 0.05, 0.08),
   ], { radial: 18, steps: 6, capStart: 1, capEnd: 0.9, color: back, belly: belly, tint: torso }), coat);
 
   head.position.set(0, 1.64, 0.7); head.scale.setScalar(1.12);
@@ -84,9 +84,9 @@ export function buildElk(rig: Rig, variant: ElkVariant = {}): void {
   for (const side of [-1, 1]) {
     const front = limb(rig, side * 0.18, 1.2, 0.5, [[0, 0, 0, 0.13], [0, -0.3, -0.01, 0.095], [0, -0.55, 0, 0.065], [0, -0.62, 0.0, 0.06], [0, -0.9, 0.01, 0.042], [0, -1.0, 0.03, 0.045], [0, -1.07, 0.05, 0.04]], side < 0 ? 0 : Math.PI, coat, { color: '#4a3b30', belly: '#8a7c6a', tint: legTint });
     hoof(rig, front, 0, -1.075, 0.05, 0.05, hoofMaterial);
-    const hind = limb(rig, side * 0.18, 1.2, -0.62, [[0, 0, 0, 0.16], [0, -0.3, 0.12, 0.11], [0, -0.6, 0.04, 0.07], [0, -0.75, -0.1, 0.055], [0, -0.95, -0.05, 0.04], [0, -1.03, -0.02, 0.044], [0, -1.07, 0.02, 0.04]], side < 0 ? Math.PI : 0, coat, { color: '#4a3b30', belly: '#8a7c6a', tint: legTint });
+    const hind = limb(rig, side * 0.18, 1.2, -0.62, [[0, 0, 0, 0.12], [0, -0.3, 0.12, 0.09], [0, -0.6, 0.04, 0.07], [0, -0.75, -0.1, 0.055], [0, -0.95, -0.05, 0.04], [0, -1.03, -0.02, 0.044], [0, -1.07, 0.02, 0.04]], side < 0 ? Math.PI : 0, coat, { color: '#4a3b30', belly: '#8a7c6a', tint: legTint });
     hoof(rig, hind, 0, -1.075, 0.02, 0.05, hoofMaterial);
   }
-  blob(rig, animal, [0, 1.5, -1.02], [0.045, 0.075, 0.035], coat, calf ? '#9a6540' : '#33271f');
+  blob(rig, animal, [0, 1.4, -0.98], [0.04, 0.07, 0.03], coat, calf ? '#9a6540' : '#33271f');
   if (calf) animal.userData.calf = true;
 }

@@ -1,0 +1,541 @@
+import * as THREE from 'three';
+
+/**
+ * A mountain in the north-east of the forest. Pure geometry (no scene objects), so terrain, trees, berries, animals and the map can all consult it.
+ *
+ * From the foot up: forest, shrubland, alpine meadow, bare rock, snow. Two trails spiral up from the west and join a ring trail that circles
+ * the mountain just below the snow line; two lookouts stand on that ring and a short trail climbs through the snow to a third on the summit.
+ * Two brooks run down the west flank into the big river.
+ */
+export const mountain = { x: 180, z: -180, radius: 130, height: 380 };
+/** How much wider the mountain is than the first version (38 m radius): spawn spreads and trail distances scale with it. */
+export const mountainScale = mountain.radius / 38;
+export type MountainZone = 'forest' | 'shrub' | 'meadow' | 'rock' | 'snow';
+
+/** Zone limits as fractions of the mountain's height. */
+export const zoneLimits = { forest: 0.2, shrub: 0.38, meadow: 0.58, rock: 0.76 } as const;
+export const ringRadius = 12.3 * mountainScale;
+
+const sine = Math.sin, cosine = Math.cos;
+const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
+const smooth = (value: number, from: number, to: number) => { const t = clamp01((value - from) / (to - from)); return t * t * (3 - 2 * t); };
+
+/** Cheap smooth noise in -1..1. */
+export function noise(x: number, z: number): number {
+  return (sine(x * 0.31 + sine(z * 0.23) * 1.7) * cosine(z * 0.27 + sine(x * 0.19) * 1.3)
+    + 0.5 * sine(x * 0.77 + z * 0.61 + 1.3) * cosine(x * 0.53 - z * 0.71) + 0.25 * sine(x * 1.7 + 2.1) * sine(z * 1.9 + 0.7)) / 1.75;
+}
+
+/** Outline wobble: the mountain is not a circular cone. */
+export function wobble(angle: number): number { return 1 + 0.05 * sine(angle * 3 + 1) + 0.03 * sine(angle * 5 + 2); }
+
+/** Radius (from the summit) → height, through control points chosen so each zone has its own steepness. */
+const knots: [number, number][] = ([[0, 28], [6, 25.5], [11, 21.3], [14.5, 16.2], [19, 10.6], [25, 5.6], [30, 1.2], [34, 0]] as [number, number][]).map(([radius, height]) => [radius * mountain.radius / 34, height * mountain.height / 28]);
+const slopes = (() => {
+  const result: number[] = [], secants = knots.slice(1).map((knot, index) => (knot[1] - knots[index][1]) / (knot[0] - knots[index][0]));
+  knots.forEach((_, index) => {
+    if (index === 0 || index === knots.length - 1) { result.push(0); return; }
+    result.push(secants[index - 1] * secants[index] <= 0 ? 0 : (secants[index - 1] + secants[index]) / 2);
+  });
+  return result;
+})();
+export function profile(radius: number): number {
+  if (radius <= 0) return knots[0][1];
+  if (radius >= mountain.radius) return 0;
+  let index = 0; while (radius > knots[index + 1][0]) index++;
+  const [r0, h0] = knots[index], [r1, h1] = knots[index + 1], span = r1 - r0, t = (radius - r0) / span;
+  const t2 = t * t, t3 = t2 * t;
+  return (2 * t3 - 3 * t2 + 1) * h0 + (t3 - 2 * t2 + t) * span * slopes[index] + (-2 * t3 + 3 * t2) * h1 + (t3 - t2) * span * slopes[index + 1];
+}
+/** Radius at which the profile reaches `level` (metres above the foot). */
+export function radiusAt(level: number): number {
+  let low = 0, high = mountain.radius;
+  for (let step = 0; step < 40; step++) { const mid = (low + high) / 2; if (profile(mid) > level) low = mid; else high = mid; }
+  return (low + high) / 2;
+}
+
+/** Distance from the summit measured so the outline wobbles: 1 contour = one radius of the clean profile. */
+export function effectiveRadius(x: number, z: number): number {
+  const dx = x - mountain.x, dz = z - mountain.z;
+  return Math.hypot(dx, dz) / wobble(Math.atan2(dz, dx));
+}
+export function inMountainArea(x: number, z: number, margin = 0): boolean { return Math.hypot(x - mountain.x, z - mountain.z) < mountain.radius * 1.08 + margin; }
+/** How strongly the mountain replaces the natural ground: 1 inside, easing to 0 at the foot. */
+export function mountainBlend(x: number, z: number): number { return 1 - smooth(effectiveRadius(x, z), mountain.radius * 0.66, mountain.radius); }
+
+/** Height of the mountain over its foot, with rock texture; the natural ground is blended out underneath by the caller. */
+export function mountainRise(x: number, z: number): number {
+  const radius = effectiveRadius(x, z), base = profile(radius);
+  if (base <= 0) return 0;
+  const level = base / mountain.height;
+  const rough = noise(x * 0.45, z * 0.45) * (0.5 + 1.1 * smooth(level, 0.3, 0.7)) + noise(x * 1.3 + 7, z * 1.3) * 0.22 * smooth(level, 0.4, 0.6);
+  // Bare rock is broken into ledges and ribs: the slope climbs in stepped benches with steep faces between them, and ridged crests run down the flank.
+  const rockBand = smooth(level, 0.5, 0.62) * (1 - smooth(level, 0.9, 0.99));
+  const bench = base * 0.7 + noise(x * 0.1 + 9, z * 0.1) * 1.6, fraction = bench - Math.floor(bench);
+  const ledge = (Math.floor(bench) + smooth(fraction, 0.7, 1)) / 0.7 - base;
+  const rib = (1 - Math.abs(noise(x * 0.33 + 4, z * 0.33 - 2))) ** 3 * 1.7 + (1 - Math.abs(noise(x * 0.8, z * 0.8 + 6))) ** 4 * 0.7;
+  return base + rough * smooth(radius, mountain.radius * 0.97, mountain.radius * 0.8) + (ledge * 0.4 + rib * 0.8) * rockBand * smooth(radius, mountain.radius * 0.97, mountain.radius * 0.85);
+}
+
+/** Zone at a point from its height fraction, with a wobbly border so the bands are not perfect rings. */
+export function zoneAt(x: number, z: number): MountainZone | null {
+  const radius = effectiveRadius(x, z);
+  if (radius >= mountain.radius * 0.97) return null;
+  const level = profile(radius) / mountain.height + noise(x * 0.21 + 3, z * 0.21) * 0.035;
+  return level < zoneLimits.forest ? 'forest' : level < zoneLimits.shrub ? 'shrub' : level < zoneLimits.meadow ? 'meadow' : level < snowLine(x, z) ? 'rock' : 'snow';
+}
+/**
+ * Height fraction where the snow begins. The shaded north face keeps its snow far down (a snowfield), the sunny south and west flanks stay
+ * bare rock almost to the summit, so one side of the mountain is stone and scree and the other is white.
+ */
+export function snowLine(x: number, z: number): number {
+  const angle = Math.atan2(z - mountain.z, x - mountain.x);
+  return zoneLimits.rock + 0.1 * sine(angle) + noise(x * 0.12 - 8, z * 0.12) * 0.03;
+}
+/** The fraction of the mountain's height at a point, 0 at the foot and 1 on the summit. */
+export function altitude(x: number, z: number): number { return profile(effectiveRadius(x, z)) / mountain.height; }
+export function onMountain(x: number, z: number): boolean { return zoneAt(x, z) !== null; }
+/** Patches of ice among the snow: 1 where the snow gives way to blue-grey ice. */
+export function iceAt(x: number, z: number): number { return smooth(noise(x * 0.16 + 11, z * 0.16 - 5) + noise(x * 0.5, z * 0.5) * 0.3, 0.2, 0.42); }
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Trails and brooks: polylines whose heights are fixed once, so the ground can be cut and filled around them.
+
+export interface TrailSample { x: number; z: number; height: number }
+export interface MountainTrail { name: string; samples: TrailSample[]; closed: boolean; halfWidth: number; snow?: boolean }
+export interface Lookout { name: string; x: number; z: number; yaw: number; height: number; summit: boolean }
+
+type Natural = (x: number, z: number) => number;
+const polar = (angle: number, radius: number) => new THREE.Vector3(mountain.x + cosine(angle) * radius * wobble(angle), 0, mountain.z + sine(angle) * radius * wobble(angle));
+const deg = (value: number) => value * Math.PI / 180;
+
+/** Polar waypoints (angle in degrees, height above the foot in metres) as control points on the slope. */
+function waypoints(list: [number, number][]): THREE.Vector3[] { return list.map(([angle, level]) => polar(deg(angle), radiusAt(level))); }
+
+/** A cascade on a brook. Each one has its own character: how high, how much water, how much foam and spray, and how it sounds. */
+export interface BrookFall {
+  x: number; z: number; top: number; bottom: number; from: number; to: number;
+  /** 0..1: the volume of water, which widens the cascade and sets how loud it is. */
+  power: number;
+  /** 0..1: how white the water is. */
+  foam: number;
+  /** 0..1: how many droplets and how much mist it throws up. */
+  spray: number;
+  /** 0 = deep roar, 1 = bright patter. */
+  tone: number;
+}
+
+export interface BrookSample {
+  x: number; z: number;
+  /** Water surface, monotone downhill. */
+  surface: number;
+  /** Depth of the water at the centre line. */
+  depth: number;
+  /** Half the width of the water: a thread at the spring, widening downhill to `brookHalfWidth` where the brook meets the river. */
+  half: number;
+  /** Channel floor at the centre line. */
+  bed: number;
+  /** 0 on a calm stretch, 1 where the water tumbles. */
+  steep: number;
+  /** Distance travelled from the spring. */
+  run: number;
+}
+
+export interface Mountain {
+  trails: MountainTrail[];
+  streams: { samples: BrookSample[]; fall?: BrookFall }[];
+  lookouts: Lookout[];
+  /** True where `ground` differs from the natural ground. */
+  covers(x: number, z: number): boolean;
+  /** Ground height: natural ground blended into the mountain, trails cut in, brooks carved. */
+  ground(x: number, z: number): number;
+  /** Distance from the centre line of a brook (metres), or Infinity. */
+  streamDistance(x: number, z: number): number;
+  /** Surface of the brook water at a point inside the channel, else undefined. */
+  waterSurface(x: number, z: number): number | undefined;
+  /** Distance from the centre line of any trail (or lookout pad), or Infinity. */
+  trailDistance(x: number, z: number): number;
+}
+
+export const brookHalfWidth = 0.5;
+/** Half-width of a brook at its spring, just below the snow. */
+export const brookSourceHalf = 0.05;
+/** Depth over the banks' edge. */
+export const brookEdgeDepth = 0.08;
+
+/** Smoothed running height along a polyline (moving average), so cut-and-fill follows the slope without bumps. */
+function smoothHeights(samples: TrailSample[], closed: boolean, window: number): void {
+  const heights = samples.map(sample => sample.height), count = samples.length;
+  for (let index = 0; index < count; index++) {
+    let sum = 0, weight = 0;
+    for (let offset = -window; offset <= window; offset++) {
+      let at = index + offset;
+      if (closed) at = (at % count + count) % count; else at = Math.min(count - 1, Math.max(0, at));
+      sum += heights[at]; weight++;
+    }
+    samples[index].height = sum / weight;
+  }
+}
+
+/** Keep the walking grade of a trail within what a walker can climb: no step steeper than `grade`, whatever the ground does. */
+function limitGrade(samples: TrailSample[], closed: boolean, grade: number): void {
+  const count = samples.length, run = (a: number, b: number) => Math.max(0.2, Math.hypot(samples[a].x - samples[b].x, samples[a].z - samples[b].z));
+  const pairs = closed ? count : count - 1;
+  // An open trail keeps its two end heights; between them no height may lie out of reach of either end at this grade.
+  const along = [0]; for (let index = 1; index < count; index++) along.push(along[index - 1] + run(index - 1, index));
+  const startHeight = samples[0].height, endHeight = samples[count - 1].height, total = along[count - 1];
+  const bound = () => { if (closed) return; for (let index = 0; index < count; index++) { const lo = Math.max(startHeight - grade * along[index], endHeight - grade * (total - along[index])), hi = Math.min(startHeight + grade * along[index], endHeight + grade * (total - along[index])); if (lo <= hi) samples[index].height = Math.min(hi, Math.max(lo, samples[index].height)); } };
+  bound();
+  for (let pass = 0; pass < (closed ? 8 : 3); pass++) {
+    for (let index = 0; index < pairs; index++) { const a = index, b = (index + 1) % count, limit = grade * run(a, b); samples[b].height = Math.min(samples[a].height + limit, Math.max(samples[a].height - limit, samples[b].height)); }
+    for (let index = pairs - 1; index >= 0; index--) { const a = index, b = (index + 1) % count, limit = grade * run(a, b); samples[a].height = Math.min(samples[b].height + limit, Math.max(samples[b].height - limit, samples[a].height)); }
+    bound();
+  }
+}
+
+/** The playable world: the forest square plus the disc round the mountain (mirrors `inWorld` in world.ts, which cannot be imported here). */
+const insideWorld = (x: number, z: number, margin: number) => (Math.abs(x) <= 108 - margin && Math.abs(z) <= 108 - margin) || Math.hypot(x - mountain.x, z - mountain.z) <= mountain.radius * 1.12 - margin;
+
+export function createMountain(natural: Natural, riverCentre: (z: number) => number, riverLevel: (z: number) => number, mainTrail: { x: number; z: number }[], riverHalf: (z: number, side: number) => number = () => 2.5): Mountain {
+  const nearestMain = (x: number, z: number) => mainTrail.reduce((best, point) => Math.hypot(point.x - x, point.z - z) < Math.hypot(best.x - x, best.z - z) ? point : best, mainTrail[0]);
+  const centreNatural = natural(mountain.x, mountain.z);
+  const raw = (x: number, z: number) => {
+    const blend = mountainBlend(x, z);
+    return natural(x, z) * (1 - blend) + centreNatural * blend + mountainRise(x, z);
+  };
+
+  const curveSamples = (points: THREE.Vector3[], closed: boolean, spacing: number): TrailSample[] => {
+    const curve = new THREE.CatmullRomCurve3(points, closed, 'centripetal');
+    const count = Math.max(8, Math.round(curve.getLength() / spacing));
+    const spaced = curve.getSpacedPoints(count);
+    if (closed) spaced.pop();
+    return spaced.map(point => ({ x: point.x, z: point.z, height: raw(point.x, point.z) }));
+  };
+
+  // The mountain is far steeper than a walker can climb, so each foot trail is a long spiral round it that turns just enough to hold a walkable grade.
+  // Both foot trails wind clockwise up the flank on opposite arms of the same spiral and end on the ring.
+  const ringLevel = profile(ringRadius), ringAngles = 120;
+  const ringPoints = Array.from({ length: ringAngles }, (_, index) => polar(index / ringAngles * Math.PI * 2, ringRadius));
+  const ring = curveSamples(ringPoints, true, 1);
+  /** Waypoints of a spiral climbing from `from` to `to` metres of height: it turns round the mountain only as far as it must to keep within `grade` (rise over run). */
+  const spiral = (startAngle: number, from: number, to: number, grade: number, direction: number): THREE.Vector3[] => {
+    const probes = 160, level = (u: number) => from + (to - from) * u, at = (sweep: number, u: number) => polar(startAngle + direction * sweep * u, radiusAt(level(u)));
+    const steepest = (sweep: number) => {
+      let worst = 0, previous = at(sweep, 0);
+      for (let index = 1; index <= probes; index++) { const next = at(sweep, index / probes); worst = Math.max(worst, (level(index / probes) - level((index - 1) / probes)) / Math.max(1e-3, previous.distanceTo(next))); previous = next; }
+      return worst;
+    };
+    let sweep = Math.PI; while (sweep < 16 * Math.PI && steepest(sweep) > grade) sweep += 0.05;
+    const count = Math.max(16, Math.ceil(sweep / deg(8)));
+    return Array.from({ length: count + 1 }, (_, index) => at(sweep, index / count));
+  };
+  // From the forest path the foot trails first cross the open ground through a gateway on the forest's north-east edge, so the way never leaves the playable world.
+  const gateway = new THREE.Vector3(86, 0, -102);
+  const link = (angle: number): THREE.Vector3[] => {
+    const foot = polar(deg(angle), radiusAt(0.5)), from = nearestMain(foot.x, foot.z), viaGate: THREE.Vector3[] = [];
+    return [new THREE.Vector3(from.x, 0, from.z), ...viaGate, new THREE.Vector3((foot.x * 3 + (viaGate[0] ?? from).x) / 4, 0, (foot.z * 3 + (viaGate[0] ?? from).z) / 4)];
+  };
+  // A leaves the foot on the forest side. B takes the foot path round the mountain to the far side and climbs from there on the other arm of the
+  // spiral, half a turn behind A, so the two arms stay about seventeen metres apart all the way up.
+  const footRadius = radiusAt(0.5) + 3;
+  const footPath = (from: number, to: number): THREE.Vector3[] => { const steps = Math.ceil(Math.abs(to - from) / deg(8)); return Array.from({ length: steps + 1 }, (_, index) => polar(from + (to - from) * index / steps, footRadius)); };
+  const trailA = curveSamples([...link(150), ...spiral(deg(150), 0.5, ringLevel, 0.42, 1)], false, 1);
+  const trailB = curveSamples([...link(150), ...footPath(deg(150), deg(330)), ...spiral(deg(330), 0.5, ringLevel, 0.42, 1)], false, 1);
+  const nearestHeight = (samples: TrailSample[], x: number, z: number) => {
+    let best = samples[0], distance = Infinity;
+    for (const sample of samples) { const d = Math.hypot(sample.x - x, sample.z - z); if (d < distance) { distance = d; best = sample; } }
+    return best.height;
+  };
+  smoothHeights(ring, true, 3); limitGrade(ring, true, 0.4); smoothHeights(ring, true, 2);
+  // Each foot trail ends on the ring at exactly the ring's own height, so the two benches meet cleanly.
+  for (const trail of [trailA, trailB]) {
+    const end = trail[trail.length - 1];
+    smoothHeights(trail, false, 3); end.height = nearestHeight(ring, end.x, end.z); limitGrade(trail, false, 0.55); smoothHeights(trail, false, 2);
+  }
+  // Lookouts sit on short spurs off the ring, at the two ring angles with the most room: no other trail passes close by on a lower level.
+  const lookoutRadius = ringRadius + 3.4;
+  const gapOf = (a: number, b: number) => { let gap = (a - b) % (Math.PI * 2); if (gap > Math.PI) gap -= Math.PI * 2; if (gap < -Math.PI) gap += Math.PI * 2; return gap; };
+  const roomAt = (angle: number) => {
+    const spot = polar(angle, lookoutRadius), level = nearestHeight(ring, spot.x, spot.z);
+    let room = Infinity;
+    for (const other of [trailA, trailB]) {
+      for (const sample of other) if (Math.abs(sample.height - level) > 2.5) room = Math.min(room, Math.hypot(sample.x - spot.x, sample.z - spot.z));
+      const end = other[other.length - 1]; room = Math.min(room, Math.hypot(end.x - spot.x, end.z - spot.z));
+    }
+    return room;
+  };
+  const candidates = Array.from({ length: 72 }, (_, index) => ({ angle: deg(index * 5), room: roomAt(deg(index * 5)) }));
+  const pick = (list: typeof candidates) => list.reduce((best, item) => item.room > best.room ? item : best);
+  const first = pick(candidates), second = pick(candidates.filter(item => Math.abs(gapOf(item.angle, first.angle)) > deg(110)));
+  // The summit trail leaves the ring a little way from the first lookout (so it never brushes the lookout's rails) and spirals up through the snow.
+  const summitStart = first.angle - deg(40);
+  const summitPoints = spiral(summitStart, ringLevel, mountain.height, 0.55, -1);
+  const summit = curveSamples(summitPoints, false, 1);
+  smoothHeights(summit, false, 3);
+  // The summit trail begins on the ring and ends on the peak: pin its ends to the ground there.
+  summit[summit.length - 1].height = raw(summit[summit.length - 1].x, summit[summit.length - 1].z);
+  summit[0].height = nearestHeight(ring, summit[0].x, summit[0].z);
+  limitGrade(summit, false, 0.55);
+  smoothHeights(summit, false, 2);
+
+  const trails: MountainTrail[] = [
+    { name: 'west trail', samples: trailA, closed: false, halfWidth: 0.82 },
+    { name: 'south trail', samples: trailB, closed: false, halfWidth: 0.82 },
+    { name: 'ring trail', samples: ring, closed: true, halfWidth: 0.85 },
+    { name: 'summit trail', samples: summit, closed: false, halfWidth: 0.75, snow: true },
+  ];
+
+  // Lookouts: two on spurs off the ring, and one on the peak.
+  const lookouts: Lookout[] = [];
+  const lookoutAt = (name: string, angle: number, summitSpot = false): Lookout => {
+    if (summitSpot) {
+      const top = { x: mountain.x, z: mountain.z };
+      return { name, x: top.x, z: top.z, yaw: deg(200), height: raw(top.x, top.z), summit: true };
+    }
+    const spot = polar(angle, lookoutRadius), onRing = polar(angle, ringRadius);
+    return { name, x: spot.x, z: spot.z, yaw: Math.atan2(spot.x - onRing.x, spot.z - onRing.z), height: nearestHeight(ring, onRing.x, onRing.z), summit: false };
+  };
+  lookouts.push(lookoutAt('First lookout', first.angle), lookoutAt('Second lookout', second.angle), lookoutAt('Summit lookout', 0, true));
+  for (const spot of lookouts) {
+    if (spot.summit) continue;
+    const angle = Math.atan2(spot.z - mountain.z, spot.x - mountain.x), from = polar(angle, ringRadius), to = polar(angle, lookoutRadius - 0.8);
+    const spur = curveSamples([from, to], false, 0.6);
+    for (const sample of spur) sample.height = spot.height;
+    trails.push({ name: 'lookout spur', samples: spur, closed: false, halfWidth: 0.8 });
+  }
+
+  // Flat pads for the lookouts, and the summit's own flattened top.
+  const pads = lookouts.map(lookout => ({ x: lookout.x, z: lookout.z, height: lookout.height, half: 2.3 }));
+
+  // Brooks: each one starts at a spring in the meadow band and feels its way down the flank at a gentle grade, so it winds along the
+  // mountain instead of dropping straight down. One short, steep cascade breaks the calm water, and the last stretch meets the river
+  // at the level of its surface.
+  const brookSpecs = [{ angle: deg(105), pull: 1.6, springLevel: 295, targetZ: -92, phase: 2.4, fallDrop: 3, fallAfter: 219, power: 0.4, foam: 0.45, spray: 0.3, tone: 0.85 }, { angle: deg(208), pull: 1.1, springLevel: 255, targetZ: -128, phase: 0.6, fallDrop: 6, fallAfter: 160, power: 0.95, foam: 0.95, spray: 0.95, tone: 0.2 }];
+  const nearTrail = (x: number, z: number): number => {
+    let best = Infinity;
+    for (const trail of trails) for (let index = 0; index < trail.samples.length; index += 2) { const sample = trail.samples[index]; const distance = Math.hypot(sample.x - x, sample.z - z); if (distance < best) best = distance; }
+    return best;
+  };
+  const angleGap = (a: number, b: number) => { let gap = (a - b) % (Math.PI * 2); if (gap > Math.PI) gap -= Math.PI * 2; if (gap < -Math.PI) gap += Math.PI * 2; return gap; };
+  // The courses of the brooks already laid: a later brook keeps well clear of them, so two brooks never run together or cross.
+  const taken: { x: number; z: number }[] = [];
+  const streams = brookSpecs.map(spec => {
+    const targetX = riverCentre(spec.targetZ) + riverHalf(spec.targetZ, 1) - 0.2, target = { x: targetX, z: spec.targetZ };
+    const riverBank = (z: number) => riverCentre(z) + riverHalf(z, 1) - 0.2;
+    const start = polar(spec.angle, radiusAt(spec.springLevel)), points: { x: number; z: number }[] = [{ x: start.x, z: start.z }];
+    const springHeight = raw(start.x, start.z);
+    let heading = Math.atan2(target.z - start.z, target.x - start.x), fall = 0, fallStartHeight = 0, fallFrom = -1, fallTo = -1;
+    const ds = 1;
+    for (let step = 0; step < 1400; step++) {
+      const here = points[points.length - 1], height = raw(here.x, here.z);
+      const onMountain = height > riverLevel(here.z) + 1.1 && mountainBlend(here.x, here.z) > 0.15;
+      // Below the mountain the brook heads for the stretch of bank around its own target, so each brook joins the river at its own place.
+      if (!onMountain) { let near = Infinity; for (let dz = -8; dz <= 8; dz += 2) { const z = spec.targetZ + dz, d = Math.hypot(riverBank(z) - here.x, z - here.z); if (d < near) { near = d; target.x = riverBank(z); target.z = z; } }
+        // Aim a little downstream (toward -z) of the nearest bank, so the brook joins the river at a slant, as a tributary does, not square on.
+        const lead = Math.min(2.5, Math.hypot(target.x - here.x, target.z - here.z) * 0.4); target.z -= lead; target.x = riverBank(target.z); }
+      if (onMountain && fall === 0 && step > 6 && springHeight - height >= spec.fallAfter) { fall = 1; fallStartHeight = height; fallFrom = points.length - 1; }
+      else if (fall === 1 && fallStartHeight - height >= spec.fallDrop) { fall = 2; fallTo = points.length - 1; }
+      // Up on the bare rock the water falls faster, so the long climb to the snow does not coil into endless switchbacks.
+      const grade = fall === 1 ? 1.4 : 0.34 * (1 + 0.5 * sine(step * 0.42 + spec.phase)) * (1 + 7 * smooth(height, 100, 230));
+      const pull = Math.atan2(target.z - here.z, target.x - here.x) + (onMountain ? 0 : 0.35 * sine(step * 0.3 + spec.phase));
+      let best = heading, bestCost = Infinity;
+      for (let k = -6; k <= 6; k++) {
+        const angle = heading + k * 0.045, qx = here.x + Math.cos(angle) * ds, qz = here.z + Math.sin(angle) * ds;
+        let cost = k * k * 0.045 * 0.045 * 0.6 + angleGap(angle, pull) ** 2 * (onMountain ? spec.pull * (1 + step / 8) : 2.2);
+        if (onMountain) cost += (height - raw(qx, qz) - grade * ds) ** 2 * 4;
+        const gap = nearTrail(qx, qz); if (gap < 3) cost += (3 - gap) ** 2 * 0.25;
+        if (!insideWorld(qx, qz, 3)) cost += 60;
+        // Keep clear of the brook's own earlier course so loops never come within a channel's width of each other.
+        for (let back = 0; back < points.length - 9; back++) { const other = points[back], close = Math.hypot(other.x - qx, other.z - qz); if (close < 3.6) cost += (3.6 - close) ** 2 * 1.2; }
+        for (const other of taken) { const close = Math.hypot(other.x - qx, other.z - qz); if (close < 16) cost += (16 - close) ** 2 * 1.5; }
+        if (cost < bestCost) { bestCost = cost; best = angle; }
+      }
+      heading = best; points.push({ x: here.x + Math.cos(best) * ds, z: here.z + Math.sin(best) * ds });
+      const last = points[points.length - 1];
+      if (Math.hypot(last.x - target.x, last.z - target.z) < 1.1) break;
+    }
+    points.push({ x: target.x, z: target.z });
+    // Carry the water on into the river, bearing downstream (toward -z) with the current, so the two surfaces overlap with no bare ground between.
+    { const across = riverCentre(target.z) - target.x, ux = Math.sign(across || -1), uz = -0.25, ul = Math.hypot(ux, uz); for (const reach of [2, 4, 6.5]) points.push({ x: target.x + ux / ul * reach, z: target.z + uz / ul * reach }); }
+    if (fall === 1) fallTo = points.length - 1;
+    const curve = new THREE.CatmullRomCurve3(points.map(point => new THREE.Vector3(point.x, 0, point.z)), false, 'centripetal');
+    const spacing = 0.8, length = curve.getLength(), spaced = curve.getSpacedPoints(Math.max(8, Math.round(length / spacing)));
+    // Round off any tight bend so the water ribbon cannot fold over itself.
+    for (let pass = 0; pass < 4; pass++) for (let index = 1; index < spaced.length - 1; index++) { spaced[index].x = (spaced[index - 1].x + spaced[index].x * 2 + spaced[index + 1].x) / 4; spaced[index].z = (spaced[index - 1].z + spaced[index].z * 2 + spaced[index + 1].z) / 4; }
+    for (const point of points) taken.push(point);
+    const fallFraction = (index: number) => index < 0 ? -1 : index / Math.max(1, points.length - 1);
+    // Surface: the ground less a hand's breadth, forced downhill; the cascade keeps its drop by following the ground closely.
+    let surface = Infinity;
+    const result: BrookSample[] = spaced.map((point, index) => {
+      surface = Math.min(surface - 0.004, raw(point.x, point.z) - 0.1);
+      // Once the water is over the river's own bed it takes the river's level exactly.
+      if (point.x < riverCentre(point.z) + riverHalf(point.z, 1) + 0.6) surface = Math.min(surface, riverLevel(point.z) - 0.005);
+      return { x: point.x, z: point.z, surface, depth: 0, half: brookHalfWidth, bed: 0, steep: 0, run: index * length / Math.max(1, spaced.length - 1) };
+    });
+    // Meet the river: the last sample is at the river surface, and the water above it never lies below it.
+    const end = result[result.length - 1], mouth = riverLevel(end.z) - 0.005;
+    end.surface = mouth;
+    for (let index = result.length - 3; index < result.length; index++) result[index].surface = riverLevel(result[index].z) - 0.005;
+    for (let index = result.length - 2; index >= 0; index--) result[index].surface = Math.max(result[index].surface, result[index + 1].surface + 0.004);
+    // Over the river's bed the water simply is the river: same level as the river's own surface, wobble and all.
+    for (const sample of result) if (sample.x < riverCentre(sample.z) + riverHalf(sample.z, 1) + 0.6) sample.surface = riverLevel(sample.z) - 0.005;
+    // How steep each stretch is, from the fall of the surface over a few metres.
+    const count = result.length;
+    result.forEach((sample, index) => {
+      const a = result[Math.max(0, index - 3)], b = result[Math.min(count - 1, index + 3)];
+      const grade = (a.surface - b.surface) / Math.max(0.1, b.run - a.run);
+      sample.steep = smooth(grade, 0.2, 0.5);
+    });
+    // Calm stretches hold deep pools (where fish live); riffles and the cascade are shallow, a plunge pool sits below the cascade.
+    let cascade: { from: number; to: number } | undefined;
+    if (fallFrom >= 0) {
+      const lo = Math.floor(fallFraction(fallFrom) * (count - 1)), hi = Math.ceil(fallFraction(Math.max(fallTo, fallFrom + 1)) * (count - 1));
+      cascade = { from: Math.max(0, lo), to: Math.min(count - 1, Math.max(lo + 3, hi)) };
+      for (let index = cascade.from; index <= cascade.to; index++) result[index].steep = Math.max(result[index].steep, 0.5 + 0.45 * spec.foam);
+    }
+    result.forEach((sample, index) => {
+      let depth = 0.2 + 0.42 * (1 - sample.steep);
+      if (cascade && index > cascade.to && index <= cascade.to + 5) depth = Math.max(depth, 0.62);
+      if (index > count - 6) depth = Math.max(depth, 0.4);
+      sample.depth = depth; sample.bed = sample.surface - depth;
+    });
+    // The brook is a mere thread where it leaves the snow and widens steadily downhill to its full width a little above the river.
+    const total = Math.max(1, result[count - 1].run);
+    for (const sample of result) sample.half = brookSourceHalf + (brookHalfWidth - brookSourceHalf) * smooth(sample.run / total, 0, 0.72);
+    for (const sample of result) sample.depth = Math.min(sample.depth, 0.06 + sample.half * 0.9);
+    // Smooth the depth a little so the bed has no steps.
+    for (let pass = 0; pass < 2; pass++) for (let index = 1; index < count - 1; index++) { result[index].depth = (result[index - 1].depth + result[index].depth * 2 + result[index + 1].depth) / 4; result[index].bed = result[index].surface - result[index].depth; }
+    const middle = cascade ? result[Math.floor((cascade.from + cascade.to) / 2)] : undefined;
+    const fallInfo: BrookFall | undefined = cascade && middle ? { x: middle.x, z: middle.z, top: result[cascade.from].surface, bottom: result[cascade.to].surface, from: cascade.from, to: cascade.to, power: spec.power, foam: spec.foam, spray: spec.spray, tone: spec.tone } : undefined;
+    return { samples: result, fall: fallInfo };
+  });
+
+  // --- Fields: where the trail cut and the brook carve apply, sampled once on a half-metre grid.
+  const bounds = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
+  const grow = (x: number, z: number) => { bounds.x0 = Math.min(bounds.x0, x); bounds.x1 = Math.max(bounds.x1, x); bounds.z0 = Math.min(bounds.z0, z); bounds.z1 = Math.max(bounds.z1, z); };
+  for (const trail of trails) for (const sample of trail.samples) grow(sample.x, sample.z);
+  for (const stream of streams) for (const sample of stream.samples) grow(sample.x, sample.z);
+  grow(mountain.x - mountain.radius, mountain.z - mountain.radius); grow(mountain.x + mountain.radius, mountain.z + mountain.radius);
+  const margin = 8, cell = 0.5;
+  const x0 = bounds.x0 - margin, z0 = bounds.z0 - margin, columns = Math.ceil((bounds.x1 + margin - x0) / cell) + 1, rows = Math.ceil((bounds.z1 + margin - z0) / cell) + 1;
+  const cutWeight = new Float32Array(columns * rows), cutHeight = new Float32Array(columns * rows), cutDistance = new Float32Array(columns * rows).fill(99);
+  const brookDistance = new Float32Array(columns * rows).fill(99), brookBed = new Float32Array(columns * rows), brookDepth = new Float32Array(columns * rows), brookHalf = new Float32Array(columns * rows);
+  const reach = 6.5;
+  const splat = (ax: number, az: number, bx: number, bz: number, ha: number, hb: number, half: number, apply: (index: number, distance: number, t: number) => void) => {
+    const minColumn = Math.max(0, Math.floor((Math.min(ax, bx) - reach - x0) / cell)), maxColumn = Math.min(columns - 1, Math.ceil((Math.max(ax, bx) + reach - x0) / cell));
+    const minRow = Math.max(0, Math.floor((Math.min(az, bz) - reach - z0) / cell)), maxRow = Math.min(rows - 1, Math.ceil((Math.max(az, bz) + reach - z0) / cell));
+    const dx = bx - ax, dz = bz - az, length2 = dx * dx + dz * dz;
+    void ha; void hb; void half;
+    for (let row = minRow; row <= maxRow; row++) for (let column = minColumn; column <= maxColumn; column++) {
+      const px = x0 + column * cell, pz = z0 + row * cell;
+      const t = length2 > 0 ? clamp01(((px - ax) * dx + (pz - az) * dz) / length2) : 0;
+      const distance = Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
+      if (distance < reach) apply(row * columns + column, distance, t);
+    }
+  };
+  const fadeOut = 2.8;
+  const cut = (ax: number, az: number, bx: number, bz: number, ha: number, hb: number, half: number, trailLike = true) =>
+    splat(ax, az, bx, bz, ha, hb, half, (index, distance, t) => {
+      const weight = 1 - smooth(distance, half, half + fadeOut);
+      // Where two trails run close together at different heights (a foot trail arriving beneath the ring, the summit trail leaving above it),
+      // each cell takes the height of the nearer trail, so each trail's own centre line keeps its bench.
+      const nearer = trailLike && distance < cutDistance[index];
+      if (nearer) cutDistance[index] = distance;
+      // A brook's shelf never overrides a trail's own bench: a trail cut into a slope keeps its shape however near a brook runs.
+      if (!trailLike && cutWeight[index] > 0.01 && cutDistance[index] < half + fadeOut) return;
+      const height = ha + (hb - ha) * t;
+      // Trails meeting at nearly the same height (a junction) blend into one surface, so the junction has no little steps.
+      if (trailLike && weight > 0.5 && cutWeight[index] > 0.5 && Math.abs(cutHeight[index] - height) < 0.5) { cutHeight[index] = (cutHeight[index] * cutWeight[index] + height * weight) / (cutWeight[index] + weight); cutWeight[index] = Math.max(weight, cutWeight[index]); }
+      else if (weight > cutWeight[index] || (nearer && weight > 0.5)) { cutWeight[index] = Math.max(weight, cutWeight[index]); cutHeight[index] = height; }
+    });
+  for (const trail of trails) {
+    const { samples } = trail, count = samples.length;
+    for (let index = 0; index < (trail.closed ? count : count - 1); index++) {
+      const a = samples[index], b = samples[(index + 1) % count];
+      cut(a.x, a.z, b.x, b.z, a.height, b.height, 1.5);
+    }
+  }
+  for (const pad of pads) cut(pad.x, pad.z, pad.x, pad.z, pad.height, pad.height, pad.half);
+  // A level shelf for each brook, a hand above the water, so its banks hold the water on a hillside.
+  for (const stream of streams) for (let index = 0; index < stream.samples.length - 1; index++) {
+    const a = stream.samples[index], b = stream.samples[index + 1];
+    cut(a.x, a.z, b.x, b.z, a.surface + 0.12, b.surface + 0.12, (a.half + b.half) / 2 + 0.35, false);
+  }
+  for (const stream of streams) {
+    const { samples } = stream;
+    for (let index = 0; index < samples.length - 1; index++) {
+      const a = samples[index], b = samples[index + 1];
+      splat(a.x, a.z, b.x, b.z, a.bed, b.bed, 0, (cellIndex, distance, t) => {
+        if (distance < brookDistance[cellIndex]) { brookDistance[cellIndex] = distance; brookBed[cellIndex] = a.surface + (b.surface - a.surface) * t; brookDepth[cellIndex] = a.depth + (b.depth - a.depth) * t; brookHalf[cellIndex] = a.half + (b.half - a.half) * t; }
+      });
+    }
+  }
+
+  const bilinear = (field: Float32Array, x: number, z: number): number => {
+    const fx = (x - x0) / cell, fz = (z - z0) / cell, column = Math.floor(fx), row = Math.floor(fz);
+    if (column < 0 || row < 0 || column >= columns - 1 || row >= rows - 1) return NaN;
+    const tx = fx - column, tz = fz - row, i = row * columns + column;
+    return (field[i] * (1 - tx) + field[i + 1] * tx) * (1 - tz) + (field[i + columns] * (1 - tx) + field[i + columns + 1] * tx) * tz;
+  };
+  const inField = (x: number, z: number) => x > x0 + 1 && x < x0 + (columns - 2) * cell && z > z0 + 1 && z < z0 + (rows - 2) * cell;
+
+  /** Distance from the brook, its water surface and the depth at its centre line, blended over the cells that hold a brook. */
+  const brookBedAt = (x: number, z: number): { distance: number; surface: number; depth: number; half: number } => {
+    const distance = bilinear(brookDistance, x, z);
+    if (!(distance < reach)) return { distance: Infinity, surface: 0, depth: 0, half: brookHalfWidth };
+    // Cells with no brook near them hold 99, so only blend the bed over cells that really have one.
+    let sum = 0, weight = 0, depthSum = 0, halfSum = 0;
+    const fx = (x - x0) / cell, fz = (z - z0) / cell, column = Math.floor(fx), row = Math.floor(fz), tx = fx - column, tz = fz - row;
+    for (const [dc, dr, w] of [[0, 0, (1 - tx) * (1 - tz)], [1, 0, tx * (1 - tz)], [0, 1, (1 - tx) * tz], [1, 1, tx * tz]] as const) {
+      const index = (row + dr) * columns + column + dc;
+      if (brookDistance[index] < 90) { sum += brookBed[index] * w; depthSum += brookDepth[index] * w; halfSum += brookHalf[index] * w; weight += w; }
+    }
+    return { distance, surface: weight > 0 ? sum / weight : 0, depth: weight > 0 ? depthSum / weight : 0, half: weight > 0 ? halfSum / weight : brookHalfWidth };
+  };
+
+  const ground = (x: number, z: number): number => {
+    let height = raw(x, z);
+    if (!inField(x, z)) return height;
+    const weight = bilinear(cutWeight, x, z);
+    if (weight > 0.001) {
+      // Height of the nearest cut line, weighted by the weight of each corner so empty corners add nothing.
+      const fx = (x - x0) / cell, fz = (z - z0) / cell, column = Math.floor(fx), row = Math.floor(fz), tx = fx - column, tz = fz - row;
+      let sum = 0, total = 0;
+      for (const [dc, dr, w] of [[0, 0, (1 - tx) * (1 - tz)], [1, 0, tx * (1 - tz)], [0, 1, (1 - tx) * tz], [1, 1, tx * tz]] as const) {
+        const index = (row + dr) * columns + column + dc;
+        sum += cutHeight[index] * cutWeight[index] * w; total += cutWeight[index] * w;
+      }
+      if (total > 0) height += (sum / total - height) * weight;
+    }
+    const brook = brookBedAt(x, z);
+    if (brook.distance < Infinity) {
+      // Channel: the floor is deepest on the centre line and shoals to a hand's depth at the banks, which rise to the surrounding ground.
+      const floor = brook.surface - brook.depth + (brook.depth - brookEdgeDepth) * smooth(brook.distance, brook.half * 0.3, brook.half);
+      const bank = 1 - smooth(brook.distance, brook.half * 0.9, brook.half + 2.2);
+      const channel = Math.min(height, floor + (brook.distance > brook.half ? (brook.distance - brook.half) * 0.55 : 0));
+      // The sloping banks of a brook never eat into a trail's bench beside it; only the channel proper crosses a trail (under a bridge).
+      const trailNear = brook.distance > brook.half * 1.4 ? 1 - smooth(bilinear(cutDistance, x, z), 1.5, 3.2) : 0;
+      height += (channel - height) * bank * (1 - trailNear);
+    }
+    return height;
+  };
+
+  const streamDistance = (x: number, z: number): number => {
+    if (!inField(x, z)) return Infinity;
+    const distance = bilinear(brookDistance, x, z);
+    return distance < reach ? distance : Infinity;
+  };
+  const waterSurface = (x: number, z: number): number | undefined => {
+    if (!inField(x, z)) return undefined;
+    const brook = brookBedAt(x, z);
+    return brook.distance < brook.half ? brook.surface : undefined;
+  };
+  const trailDistance = (x: number, z: number): number => {
+    if (!inField(x, z)) return Infinity;
+    const distance = bilinear(cutDistance, x, z);
+    return distance < reach ? distance : Infinity;
+  };
+
+  const covers = (x: number, z: number) => x > x0 && x < x0 + (columns - 1) * cell && z > z0 && z < z0 + (rows - 1) * cell;
+  return { trails, streams, lookouts, covers, ground, streamDistance, waterSurface, trailDistance };
+}

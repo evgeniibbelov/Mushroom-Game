@@ -1,14 +1,17 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { groundHeight, worldLimit } from './world';
+import { groundHeight, clampToWorld } from './world';
+import { blocksWalker } from './lake';
 import type { Ladder } from './tower';
 
 /** Eye-to-body-centre offsets: the capsule centre sits 0.9 m above the feet. */
+/** Running (6.6 m/s) must clearly beat the forester's chase pace (3.8 m/s, see forester.ts). */
+const runSpeed = 6.6;
 const bodyLift = 0.9, climbSpeed = 1.7, ladderStandOff = 0.5;
 type Climb = { ladder: Ladder; s: number; phase: 'mount-up' | 'climb' | 'mount-down'; blend: number; lock: boolean; from: THREE.Vector3 };
 
 export class PlayerController {
-  readonly camera = new THREE.PerspectiveCamera(66, innerWidth / innerHeight, 0.025, 160);
+  readonly camera = new THREE.PerspectiveCamera(66, innerWidth / innerHeight, 0.04, 700);
   readonly keys = new Set<string>();
   readonly touch = new THREE.Vector2();
   readonly body: RAPIER.RigidBody;
@@ -34,6 +37,9 @@ export class PlayerController {
   private jumpRequested = false;
   private wheelForward = 0;
   private wheelSideways = 0;
+  /** 0 standing, 1 fully crouched; eased so the eye height glides down and up. */
+  private crouchAmount = 0;
+  get crouching(): boolean { return this.crouchAmount > 0.5; }
   /** Ladders the walker can climb; set by the world. */
   ladders: Ladder[] = [];
   private climb: Climb | null = null;
@@ -54,8 +60,8 @@ export class PlayerController {
     this.camera.rotation.set(this.pitch, this.yaw, 0);
     this.syncCamera(0);
     addEventListener('keydown', event => {
-      if (event.code === 'Space' && !event.repeat && !(event.target instanceof HTMLInputElement || event.target instanceof HTMLButtonElement || event.target instanceof HTMLSelectElement)) { this.requestJump(); event.preventDefault(); }
-      if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'KeyC'].includes(event.code) && !(event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)) {
+      if (event.code === 'Space' && !event.repeat && !((event.target instanceof HTMLInputElement && event.target.id !== 'key-sink') || event.target instanceof HTMLButtonElement || event.target instanceof HTMLSelectElement)) { this.requestJump(); event.preventDefault(); }
+      if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'KeyC', 'ControlLeft', 'ControlRight', 'KeyX', 'KeyJ', 'KeyL', 'KeyI', 'KeyK'].includes(event.code) && !((event.target instanceof HTMLInputElement && event.target.id !== 'key-sink') || event.target instanceof HTMLSelectElement)) {
         this.keys.add(event.code);
         event.preventDefault();
       }
@@ -75,28 +81,46 @@ export class PlayerController {
   walkWithWheel(deltaY: number, deltaMode = 0, deltaX = 0): void {
     if (!Number.isFinite(deltaY) || !Number.isFinite(deltaX)) return;
     const units = deltaMode === 1 ? 16 : deltaMode === 2 ? 120 : 1;
-    this.wheelForward = THREE.MathUtils.clamp(this.wheelForward - deltaY * units * 0.0045, -2.5, 2.5);
+    // A larger wheel reserve while Shift is held, so a running walker is not starved after each short flick.
+    const reserve = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 7 : 2.5;
+    this.wheelForward = THREE.MathUtils.clamp(this.wheelForward - deltaY * units * 0.0045, -reserve, reserve);
     this.wheelSideways = THREE.MathUtils.clamp(this.wheelSideways + deltaX * units * 0.0045, -2.5, 2.5);
   }
 
   step(delta: number, enabled: boolean): void {
     const forward = Number(this.keys.has('KeyW') || this.keys.has('ArrowUp')) - Number(this.keys.has('KeyS') || this.keys.has('ArrowDown')) + this.touch.y + (Math.abs(this.wheelForward) > 0.001 ? Math.sign(this.wheelForward) : 0);
     const sideways = Number(this.keys.has('KeyD') || this.keys.has('ArrowRight')) - Number(this.keys.has('KeyA') || this.keys.has('ArrowLeft')) + this.touch.x + (Math.abs(this.wheelSideways) > 0.001 ? Math.sign(this.wheelSideways) : 0);
+    if (this.rider) {
+      // Rowing: the boat takes the walker's inputs and carries them; the walker only looks around.
+      const spot = this.rider(enabled ? Math.max(-1, Math.min(1, forward)) : 0, enabled ? Math.max(-1, Math.min(1, sideways)) : 0, delta, this.yaw);
+      this.body.setNextKinematicTranslation(spot);
+      this.wheelForward -= Math.sign(this.wheelForward) * Math.min(Math.abs(this.wheelForward), delta * 2.65);
+      this.wheelSideways -= Math.sign(this.wheelSideways) * Math.min(Math.abs(this.wheelSideways), delta * 2.65);
+      this.moving = false; this.running = false; this.quiet = true; this.verticalSpeed = 0;
+      return;
+    }
     const direction = new THREE.Vector3(sideways, 0, -forward);
+    const wantsCrouch = enabled && !this.climb && !this.stepOff && (this.keys.has('ControlLeft') || this.keys.has('ControlRight') || this.keys.has('KeyX'));
+    this.crouchAmount += ((wantsCrouch ? 1 : 0) - this.crouchAmount) * (1 - Math.exp(-delta * 10));
+    const crouched = this.crouching;
+    if (enabled) {
+      const turn = Number(this.keys.has('KeyL')) - Number(this.keys.has('KeyJ')), tilt = Number(this.keys.has('KeyI')) - Number(this.keys.has('KeyK'));
+      if (turn || tilt) { this.yaw -= turn * 1.9 * delta; this.pitch = THREE.MathUtils.clamp(this.pitch + tilt * 1.2 * delta, -1.38, 1.3); this.camera.rotation.set(this.pitch, this.yaw, 0); }
+    }
     this.moving = enabled && direction.lengthSq() > 0.01;
-    this.quiet = this.keys.has('KeyC') || !this.moving;
-    this.running = this.moving && !this.keys.has('KeyC') && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'));
+    this.quiet = this.keys.has('KeyC') || crouched || !this.moving;
+    this.running = this.moving && !this.keys.has('KeyC') && !crouched && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'));
     if (direction.lengthSq() > 1) direction.normalize();
     if (this.stepOff) { this.advanceStepOff(delta); return; }
     if (this.climb || (enabled && this.tryStartClimb(direction))) { this.stepClimb(delta, enabled, forward); return; }
     direction.applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
-    direction.multiplyScalar(enabled ? delta * (this.running ? 5.5 : this.keys.has('KeyC') ? 1.0 : 2.65) : 0);
+    direction.multiplyScalar(enabled ? delta * (this.running ? runSpeed : this.keys.has('KeyC') ? 1.0 : crouched ? 1.4 : 2.65) : 0);
     if (enabled) {
-      const consumed = delta * (this.running ? 5.5 : this.keys.has('KeyC') ? 1 : 2.65);
+      const consumed = delta * (this.running ? runSpeed : this.keys.has('KeyC') ? 1 : crouched ? 1.4 : 2.65);
       this.wheelForward -= Math.sign(this.wheelForward) * Math.min(Math.abs(this.wheelForward), consumed);
       this.wheelSideways -= Math.sign(this.wheelSideways) * Math.min(Math.abs(this.wheelSideways), consumed);
     }
-    if (enabled && this.jumpRequested && this.controller.computedGrounded()) this.verticalSpeed = 4.8;
+    if (enabled && this.jumpRequested && !crouched && this.controller.computedGrounded()) this.verticalSpeed = 4.8;
     this.jumpRequested = false;
     this.verticalSpeed = Math.max(-12, this.verticalSpeed - delta * 11);
     if (this.verticalSpeed > 0) this.controller.disableSnapToGround();
@@ -106,11 +130,10 @@ export class PlayerController {
     const movement = this.controller.computedMovement();
     if (this.controller.computedGrounded() && this.verticalSpeed < 0) this.verticalSpeed = 0;
     const position = this.body.translation();
-    this.body.setNextKinematicTranslation({
-      x: THREE.MathUtils.clamp(position.x + movement.x, -worldLimit, worldLimit),
-      y: position.y + movement.y,
-      z: THREE.MathUtils.clamp(position.z + movement.z, -worldLimit, worldLimit),
-    });
+    let inside = clampToWorld(position.x + movement.x, position.z + movement.z);
+    // The lake's deep water is a wall: the walker wades the shallows and slides along the edge of the deep.
+    if (blocksWalker(inside.x, inside.z)) inside = !blocksWalker(inside.x, position.z) ? { x: inside.x, z: position.z } : !blocksWalker(position.x, inside.z) ? { x: position.x, z: inside.z } : { x: position.x, z: position.z };
+    this.body.setNextKinematicTranslation({ x: inside.x, y: position.y + movement.y, z: inside.z });
     if (this.moving) this.walkingTime += delta;
   }
 
@@ -199,7 +222,7 @@ export class PlayerController {
 
   syncCamera(_delta: number): void {
     const position = this.body.translation();
-    this.camera.position.set(position.x, position.y + 0.70 + (this.moving ? Math.sin(this.walkingTime * 9) * 0.018 : 0), position.z);
+    this.camera.position.set(position.x, position.y + 0.70 - this.crouchAmount * 0.6 + (this.moving ? Math.sin(this.walkingTime * 9) * 0.018 : 0), position.z);
     this.camera.updateMatrixWorld();
   }
 
@@ -209,12 +232,24 @@ export class PlayerController {
     this.moving = false;
     this.running = false;
     this.quiet = true;
+    this.crouchAmount = 0;
     this.jumpRequested = false;
     this.wheelForward = 0;
     this.wheelSideways = 0;
   }
 
+  /** While set, the walker sits in a boat: each step calls this with the inputs and gets the body's new position. */
+  rider: ((forward: number, sideways: number, delta: number, yaw: number) => { x: number; y: number; z: number }) | null = null;
+  /** Moves the walker at once (boarding or leaving the boat). */
+  teleport(x: number, y: number, z: number): void {
+    this.body.setTranslation({ x, y, z }, true); this.body.setNextKinematicTranslation({ x, y, z });
+    this.verticalSpeed = 0; this.syncCamera(0);
+  }
+  /** The view direction as a unit vector on the ground plane. */
+  get viewYaw(): number { return this.yaw; }
+
   reset(): void {
+    this.rider = null;
     this.clearInput();
     this.climb = null; this.stepOff = null; this.climbBlocked = false;
     this.verticalSpeed = 0;

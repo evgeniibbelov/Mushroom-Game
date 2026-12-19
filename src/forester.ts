@@ -44,6 +44,8 @@ export class Forester {
   private rounding = 0;
   /** Current walking speed in metres per second; drives the idle/walk/run animation blend. */
   speed = 0;
+  /** Optional waypoint on the way to `to`: the world sets it so he walks the lake path to the pier instead of cutting through the shore. */
+  route: ((from: { x: number; z: number }, to: { x: number; z: number }) => { x: number; z: number } | null) | null = null;
 
   update(delta: number, player: PlayerState, visible: boolean): void {
     this.timer += delta;
@@ -72,13 +74,15 @@ export class Forester {
     }
     if (this.timer > 95 && this.mode !== 'approaching') this.mode = 'leaving';
     if (this.mode === 'leaving') this.destination = { x: this.position.x >= 0 ? 108 : -108, z: this.position.z >= 0 ? 108 : -108 };
-    const dx = this.destination.x - this.position.x, dz = this.destination.z - this.position.z;
+    // Some goals lie beyond a pass he must use (the lake path): head for the way in first.
+    const target = this.route?.(this.position, this.destination) ?? this.destination;
+    const dx = target.x - this.position.x, dz = target.z - this.position.z;
     const remaining = Math.hypot(dx, dz);
     const step = Math.min(remaining, delta * (this.mode === 'approaching' ? 3.8 : 1.7));
     this.speed = delta > 0 ? step / delta : 0;
     if (remaining > 0) { this.position.x += dx / remaining * step; this.position.z += dz / remaining * step; }
     if (this.mode === 'leaving' && (remaining < 2 || this.timer > 145)) { this.mode = 'absent'; this.timer = 0; this.nextVisit = 80 + Math.random() * 60; }
-    else if (this.mode === 'patrolling' && remaining < 2) this.destination = { x: -this.destination.x, z: -this.destination.z };
+    else if (this.mode === 'patrolling' && Math.hypot(this.destination.x - this.position.x, this.destination.z - this.position.z) < 2) this.destination = { x: -this.destination.x, z: -this.destination.z };
   }
 
   inspect(weightGrams: number, disturbances: number): ForestInspection | null {

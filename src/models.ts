@@ -580,3 +580,45 @@ export function createLeafGeometry(): THREE.BufferGeometry {
   geometry.computeVertexNormals();
   return geometry;
 }
+/** Fine grey speckle for bare rock and snow: close to white so the terrain's vertex colours decide rock, scree, snow or ice. */
+/** Neutral warm sand: fine grains and faint wind ripples; the terrain's vertex colours supply the hue. */
+export function createSandTexture(): THREE.CanvasTexture {
+  const random = randomGenerator(1291);
+  const map = texture((context, size) => {
+    context.fillStyle = '#efe6d2';
+    context.fillRect(0, 0, size, size);
+    for (let index = 0; index < 6500; index++) {
+      const x = random() * size, y = random() * size, tone = Math.floor(205 + random() * 50);
+      context.fillStyle = `rgba(${tone},${tone - 8},${tone - 26},${0.16 + random() * 0.34})`;
+      context.beginPath(); context.ellipse(x, y, 0.5 + random() * 2.2, 0.4 + random() * 1.6, random() * 3, 0, Math.PI * 2); context.fill();
+    }
+    for (let index = 0; index < 36; index++) {
+      context.strokeStyle = `rgba(120,98,60,${0.05 + random() * 0.08})`; context.lineWidth = 0.7 + random() * 0.8;
+      const y = random() * size, x = random() * size; context.beginPath(); context.moveTo(x, y);
+      context.bezierCurveTo(x + 20, y - 4 + random() * 8, x + 42, y + 4 - random() * 8, x + 64 + random() * 30, y + (random() - 0.5) * 6); context.stroke();
+    }
+  });
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(70, 70);
+  return map;
+}
+
+export function createAlpineTexture(): THREE.CanvasTexture {
+  const random = randomGenerator(733);
+  const map = texture((context, size) => {
+    context.fillStyle = '#d9d9d6';
+    context.fillRect(0, 0, size, size);
+    for (let index = 0; index < 5200; index++) {
+      const x = random() * size, y = random() * size, tone = Math.floor(150 + random() * 105);
+      context.fillStyle = `rgba(${tone},${tone},${tone + 4},${0.18 + random() * 0.4})`;
+      context.beginPath(); context.ellipse(x, y, 0.8 + random() * 3.5, 0.6 + random() * 2.4, random() * 3, 0, Math.PI * 2); context.fill();
+    }
+    for (let index = 0; index < 90; index++) {
+      context.strokeStyle = `rgba(70,70,74,${0.05 + random() * 0.14})`; context.lineWidth = 0.6 + random();
+      const x = random() * size, y = random() * size; context.beginPath(); context.moveTo(x, y); context.lineTo(x + (random() - 0.5) * 40, y + (random() - 0.5) * 40); context.stroke();
+    }
+  });
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(70, 70);
+  return map;
+}

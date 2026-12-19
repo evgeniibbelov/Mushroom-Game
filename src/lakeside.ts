@@ -1,0 +1,547 @@
+import * as THREE from 'three';
+import type { AnimalInstance } from './wildlife';
+import { isLakeside, lakesideKinds } from './lakeside-types';
+import type { LakesideKind, LakesideModel } from './lakeside-types';
+import { buildWaterModels } from './lakeside-models-water';
+import { buildMammalModels } from './lakeside-models-mammals';
+import { buildBirdModels } from './lakeside-models-birds';
+
+/**
+ * The lake's own animals: herons and egrets wading in the shallows, ducks, swans and a cygnet on the water, otters that swim and run along the
+ * bank, partridges and black grouse in the meadow, badgers at the wood's edge, an osprey circling and plunging for fish and a kingfisher that darts
+ * from its perch. Every one of them follows the game's rule for animals: it notices the walker, calls three times, and only then goes — a bird
+ * takes off, a swan or an otter slips away over the water, a badger lopes into the wood.
+ */
+export { isLakeside } from './lakeside-types';
+export type { LakesideKind } from './lakeside-types';
+
+export interface LakesideField {
+  ground(x: number, z: number): number;
+  waterLevel: number;
+  /** Metres from the shoreline: negative on the water, positive on land. */
+  shore(x: number, z: number): number;
+  /** Open dry ground a land animal may stand on (clear of trees, bushes, water and the world's edge). */
+  walkable(x: number, z: number): boolean;
+  /** Spots, picked at random: open water, the wading shallows, the bank, and the meadow back from the shore. */
+  waterSpot(random: () => number): { x: number; z: number };
+  shallowSpot(random: () => number): { x: number; z: number };
+  bankSpot(random: () => number): { x: number; z: number };
+  meadowSpot(random: () => number): { x: number; z: number };
+  /** The lake's centre, for the osprey's circling. */
+  centre: { x: number; z: number };
+}
+export interface LakesideHooks {
+  advance(animal: AnimalInstance, distance: number, delta: number): boolean;
+  cry(animal: AnimalInstance, distance: number, first: boolean): void;
+  flee(animal: AnimalInstance): void;
+  splash(x: number, y: number, z: number, strength: number): void;
+}
+
+export const lakesidePopulation: Record<LakesideKind, number> = {
+  'grey-heron': 2, 'great-egret': 2, 'mallard-drake': 2, 'mallard-duck': 2, 'mute-swan': 2, 'swan-cygnet': 1, otter: 3, badger: 2,
+  partridge: 2, 'black-grouse': 1, 'black-grouse-hen': 1, osprey: 1, kingfisher: 1,
+};
+
+type Archetype = 'wader' | 'floater' | 'otter' | 'walker' | 'ground-bird' | 'osprey' | 'kingfisher';
+const archetypeOf = (kind: LakesideKind): Archetype => kind === 'grey-heron' || kind === 'great-egret' ? 'wader'
+  : kind === 'mallard-drake' || kind === 'mallard-duck' || kind === 'mute-swan' || kind === 'swan-cygnet' ? 'floater'
+  : kind === 'otter' ? 'otter' : kind === 'badger' ? 'walker' : kind === 'osprey' ? 'osprey' : kind === 'kingfisher' ? 'kingfisher' : 'ground-bird';
+
+/** How deep each swimmer sits (m below the waterline of its feet's level), and its cruising and fleeing speeds (m/s). */
+const swimDrop: Partial<Record<LakesideKind, number>> = { 'mallard-drake': 0.07, 'mallard-duck': 0.07, 'mute-swan': 0.17, 'swan-cygnet': 0.05, otter: 0.07 };
+const speeds: Record<LakesideKind, { walk: number; flee: number; fly: number }> = {
+  'grey-heron': { walk: 0.35, flee: 0.9, fly: 9 }, 'great-egret': { walk: 0.35, flee: 0.9, fly: 9.5 },
+  'mallard-drake': { walk: 0.8, flee: 4.5, fly: 15 }, 'mallard-duck': { walk: 0.8, flee: 4.5, fly: 15 },
+  'mute-swan': { walk: 0.7, flee: 3.2, fly: 0 }, 'swan-cygnet': { walk: 0.6, flee: 2.6, fly: 0 },
+  otter: { walk: 1.1, flee: 5.5, fly: 0 }, badger: { walk: 0.9, flee: 5.5, fly: 0 },
+  partridge: { walk: 0.6, flee: 3.8, fly: 14 }, 'black-grouse': { walk: 0.6, flee: 3.6, fly: 13 }, 'black-grouse-hen': { walk: 0.6, flee: 3.6, fly: 13 },
+  osprey: { walk: 0, flee: 0, fly: 11 }, kingfisher: { walk: 0, flee: 0, fly: 13 },
+};
+
+type State = 'idle' | 'wander' | 'forage' | 'strike' | 'dabble' | 'rest' | 'fly' | 'land' | 'flee' | 'dive' | 'under' | 'perch' | 'circle' | 'plunge' | 'climb' | 'groom';
+interface Flight { from: THREE.Vector3; to: THREE.Vector3; t: number; duration: number; peak: number; onLand: State }
+interface Creature {
+  kind: LakesideKind; archetype: Archetype; animal: AnimalInstance; model: LakesideModel; parts: Record<string, THREE.Object3D | undefined>;
+  x: number; z: number; y: number; heading: number; speed: number; state: State; timer: number; phase: number; seed: number;
+  target?: { x: number; z: number }; flight?: Flight;
+  fold: number; flap: number; lift: number; neck: number; head: number; headYaw: number; jaw: number; pitch: number; roll: number; tipUp: number; sink: number;
+  mother?: Creature; mate?: Creature; callAt: number; nextCallAt: number; stride: number; perch?: { x: number; z: number; y: number }; orbit?: number; notice: number;
+}
+
+const TAU = Math.PI * 2;
+const angleDifference = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+const smooth = (value: number, from: number, to: number) => { const t = Math.min(1, Math.max(0, (value - from) / (to - from))); return t * t * (3 - 2 * t); };
+const approach = (current: number, target: number, rate: number, delta: number) => current + (target - current) * Math.min(1, rate * delta);
+
+export class LakesideLife {
+  readonly creatures: Creature[] = [];
+  private readonly field: LakesideField;
+  private readonly random: () => number;
+  private readonly group = new THREE.Group();
+  private elapsed = 0;
+  private posts: { x: number; z: number; y: number }[] = [];
+
+  constructor(parent: THREE.Object3D, field: LakesideField, random: () => number) {
+    this.field = field; this.random = random;
+    this.group.name = 'Lakeside animals'; parent.add(this.group);
+    const builders: Record<string, () => LakesideModel> = { ...buildWaterModels, ...buildMammalModels, ...buildBirdModels };
+    let swan: Creature | undefined, drake: Creature | undefined;
+    for (const kind of lakesideKinds) for (let index = 0; index < lakesidePopulation[kind]; index++) {
+      const model = builders[kind]();
+      model.group.rotation.order = 'YXZ'; model.group.userData.animalKind = kind; this.group.add(model.group);
+      const parts: Record<string, THREE.Object3D | undefined> = {};
+      model.group.traverse(object => { if (object.name && parts[object.name] === undefined) parts[object.name] = object; });
+      const animal: AnimalInstance = { kind, mesh: model.group, mood: 'idle', direction: new THREE.Vector3(0, 0, 1), phase: random() * 6, home: new THREE.Vector3() };
+      const creature: Creature = {
+        kind, archetype: archetypeOf(kind), animal, model, parts, x: 0, z: 0, y: 0, heading: random() * TAU, speed: 0, state: 'idle', timer: 0, phase: random() * TAU, seed: random() * 100,
+        fold: 1, flap: 0, lift: 0, neck: 0, head: 0, headYaw: 0, jaw: 0, pitch: 0, roll: 0, tipUp: 0, sink: 0, callAt: -99, nextCallAt: 6 + random() * 25, stride: 0, notice: 0,
+      };
+      if (kind === 'mute-swan' && !swan) swan = creature;
+      if (kind === 'mute-swan' && swan && creature !== swan) creature.mate = swan;
+      if (kind === 'swan-cygnet') creature.mother = swan;
+      if (kind === 'mallard-drake') drake = drake ?? creature;
+      this.creatures.push(creature);
+    }
+    for (const creature of this.creatures) if (creature.kind === 'mallard-duck') creature.mate = this.creatures.find(other => other.kind === 'mallard-drake' && !this.creatures.some(item => item.mate === other));
+    for (const creature of this.creatures) if (creature.mate && creature.mate.mate === undefined) creature.mate.mate = creature;
+    this.reset();
+  }
+
+  get animals(): AnimalInstance[] { return this.creatures.map(creature => creature.animal); }
+
+  reset(): void {
+    const { field, random } = this;
+    this.posts = [];
+    for (let attempt = 0; attempt < 12; attempt++) { const spot = field.bankSpot(random); this.posts.push({ ...spot, y: field.ground(spot.x, spot.z) }); }
+    let swanSpot = field.waterSpot(random);
+    for (const c of this.creatures) {
+      let spot: { x: number; z: number };
+      switch (c.archetype) {
+        case 'wader': spot = field.shallowSpot(random); break;
+        case 'floater': spot = c.mother ? { x: swanSpot.x + 1.2, z: swanSpot.z + 0.8 } : c.kind === 'mute-swan' ? swanSpot : field.waterSpot(random); break;
+        case 'otter': spot = random() < 0.5 ? field.waterSpot(random) : field.bankSpot(random); break;
+        case 'walker': case 'ground-bird': spot = field.meadowSpot(random); break;
+        case 'osprey': spot = field.waterSpot(random); break;
+        default: spot = this.posts[Math.floor(random() * this.posts.length)] ?? field.bankSpot(random);
+      }
+      if (c.kind === 'mute-swan' && c.mate === undefined) swanSpot = spot;
+      if (c.kind === 'mute-swan' && c.mate && c.mate.x !== 0) spot = { x: c.mate.x + 2.4, z: c.mate.z + 1.4 };
+      Object.assign(c, { x: spot.x, z: spot.z, heading: random() * TAU, speed: 0, state: 'idle' as State, timer: 1 + random() * 6, target: undefined, flight: undefined, fold: 1, flap: 0, lift: 0, neck: 0, head: 0, headYaw: 0, jaw: 0, pitch: 0, roll: 0, tipUp: 0, sink: 0 });
+      if (c.archetype === 'kingfisher') { const post = this.posts[0]; c.perch = { x: post.x, z: post.z, y: post.y + 1.15 }; c.x = post.x; c.z = post.z; c.state = 'perch'; }
+      if (c.archetype === 'osprey') { c.state = 'circle'; c.orbit = random() * TAU; c.fold = 0; }
+      c.y = this.groundOf(c);
+      c.animal.mood = 'idle'; c.animal.warning = undefined; c.animal.mesh.visible = true; c.animal.home.set(c.x, c.y, c.z);
+      this.pose(c, 0);
+    }
+  }
+
+  // --- Helpers ------------------------------------------------------------------------------------------------------
+
+  private groundOf(c: Creature): number {
+    const ground = this.field.ground(c.x, c.z);
+    if (c.archetype === 'osprey') return this.field.waterLevel + 26;
+    if (c.archetype === 'kingfisher' && c.perch && c.state === 'perch') return c.perch.y;
+    if (c.archetype === 'floater' || (c.archetype === 'otter' && this.field.shore(c.x, c.z) < 0.2)) return Math.max(ground, this.field.waterLevel) - (swimDrop[c.kind] ?? 0);
+    return ground;
+  }
+  private inWater(c: Creature): boolean { return this.field.shore(c.x, c.z) < -0.4; }
+  private distanceTo(c: Creature, viewer: THREE.Vector3): number { return Math.hypot(viewer.x - c.x, viewer.z - c.z); }
+
+  /** Turns toward a heading and walks, swims or wades; returns true if it moved. A land animal never steps onto ground it may not cross. */
+  private steer(c: Creature, desired: number, speed: number, delta: number, turnRate = 2.6): boolean {
+    const wet = c.archetype === 'floater' || (c.archetype === 'otter' && this.inWater(c));
+    let chosen: number | null = null;
+    for (const offset of [0, 0.5, -0.5, 1, -1, 1.7, -1.7, 2.5, -2.5]) {
+      const heading = desired + offset, reach = Math.max(0.9, speed * 0.6), x = c.x + Math.sin(heading) * reach, z = c.z + Math.sin(heading + 1.5708) * 0 + Math.cos(heading) * reach;
+      if (this.canStand(c, x, z, wet)) { chosen = heading; break; }
+    }
+    if (chosen === null) { c.speed *= 0.8; return false; }
+    const diff = angleDifference(chosen, c.heading);
+    c.heading += Math.sign(diff) * Math.min(Math.abs(diff), turnRate * delta);
+    c.speed = approach(c.speed, speed * Math.max(0.3, 1 - Math.abs(diff) * 0.45), 4, delta);
+    c.x += Math.sin(c.heading) * c.speed * delta; c.z += Math.cos(c.heading) * c.speed * delta;
+    return c.speed > 0.03;
+  }
+
+  private canStand(c: Creature, x: number, z: number, wet: boolean): boolean {
+    const shore = this.field.shore(x, z);
+    switch (c.archetype) {
+      case 'floater': return shore < -0.6;
+      case 'wader': return shore < 3 && shore > -2.2 && (shore > 0 ? this.field.walkable(x, z) : true);
+      case 'otter': return wet ? (shore < 1.5 || this.field.walkable(x, z)) : (shore > -0.8 && this.field.walkable(x, z)) || (shore < 0.3 && shore > -3);
+      default: return this.field.walkable(x, z) && shore > 1;
+    }
+  }
+
+  private flee(c: Creature, viewer: THREE.Vector3): void {
+    const { field, random } = this;
+    const candidate = (): { x: number; z: number } => {
+      for (let attempt = 0; attempt < 30; attempt++) {
+        const spot = c.archetype === 'wader' ? (random() < 0.5 ? field.shallowSpot(random) : field.bankSpot(random)) : c.archetype === 'floater' || c.archetype === 'otter' ? field.waterSpot(random) : c.archetype === 'kingfisher' ? this.posts[Math.floor(random() * this.posts.length)] : field.meadowSpot(random);
+        if (Math.hypot(spot.x - viewer.x, spot.z - viewer.z) > (speeds[c.kind].fly > 0 ? 38 : 28)) return spot;
+      }
+      return { x: c.x + Math.sin(c.heading) * 40, z: c.z + Math.cos(c.heading) * 40 };
+    };
+    const spot = candidate();
+    if (c.archetype === 'floater' && c.kind !== 'mallard-drake' && c.kind !== 'mallard-duck' || c.archetype === 'walker') { c.target = spot; c.state = 'flee'; return; }
+    if (c.archetype === 'otter') {
+      // An otter on the bank slides into the water and dives; one already swimming dives where it is.
+      c.target = field.waterSpot(random); c.state = this.inWater(c) ? 'dive' : 'flee'; c.timer = 0; return;
+    }
+    this.takeOff(c, spot, c.archetype === 'ground-bird' ? 2.5 : c.archetype === 'kingfisher' ? 1.2 : 7);
+  }
+
+  private takeOff(c: Creature, spot: { x: number; z: number }, peak: number): void {
+    const dist = Math.hypot(spot.x - c.x, spot.z - c.z), speed = speeds[c.kind].fly || 10;
+    const toWater = c.archetype === 'floater' || (c.archetype === 'wader' && this.field.shore(spot.x, spot.z) < -0.3);
+    const endY = toWater ? this.field.waterLevel - (swimDrop[c.kind] ?? 0) : this.field.ground(spot.x, spot.z) + (c.archetype === 'kingfisher' && c.perch ? 1.15 : 0);
+    c.flight = { from: new THREE.Vector3(c.x, c.y, c.z), to: new THREE.Vector3(spot.x, endY, spot.z), t: 0, duration: Math.max(2, dist / speed), peak, onLand: c.archetype === 'kingfisher' ? 'perch' : 'idle' };
+    c.state = 'fly'; c.timer = 0; c.heading = Math.atan2(spot.x - c.x, spot.z - c.z);
+    if (c.archetype === 'kingfisher') c.perch = { x: spot.x, z: spot.z, y: endY };
+  }
+
+  // --- Behaviour ----------------------------------------------------------------------------------------------------
+
+  update(delta: number, viewer: THREE.Vector3, hooks?: LakesideHooks): void {
+    delta = Math.min(delta, 0.05);
+    if (delta <= 0) return;
+    this.elapsed += delta;
+    for (const c of this.creatures) {
+      const distance = this.distanceTo(c, viewer), { animal } = c;
+      if (distance > 190 && c.state !== 'circle') { animal.mesh.visible = false; continue; }
+      if (c.state !== 'under') animal.mesh.visible = true;
+      const alreadyFleeing = animal.mood === 'fleeing';
+      if (hooks && c.state !== 'under') {
+        if (hooks.advance(animal, c.archetype === 'osprey' ? 1e6 : distance, delta)) {
+          c.callAt = this.elapsed; animal.mesh.userData.callAt = this.elapsed; hooks.cry(animal, distance, !!animal.warning && animal.warning.calls <= 1);
+        }
+        if (!alreadyFleeing && animal.mood === 'fleeing') hooks.flee(animal);
+      }
+      // Hissing, croaking, quacking: the animal holds still, faces the walker and calls.
+      if (animal.warning && c.state !== 'fly') {
+        c.speed = approach(c.speed, 0, 6, delta);
+        const wanted = Math.atan2(viewer.x - c.x, viewer.z - c.z);
+        c.heading += Math.sign(angleDifference(wanted, c.heading)) * Math.min(Math.abs(angleDifference(wanted, c.heading)), 3 * delta);
+        c.notice = approach(c.notice, 1, 6, delta);
+        this.pose(c, delta); continue;
+      }
+      c.notice = approach(c.notice, animal.mood === 'alert' ? 0.6 : 0, 3, delta);
+      if (animal.mood === 'fleeing' && c.state !== 'fly' && c.state !== 'flee' && c.state !== 'dive' && c.state !== 'under' && c.state !== 'land' && c.archetype !== 'osprey') this.flee(c, viewer);
+      this.think(c, delta, viewer, distance, hooks);
+      this.pose(c, delta);
+    }
+  }
+
+  private think(c: Creature, delta: number, viewer: THREE.Vector3, distance: number, hooks?: LakesideHooks): void {
+    const { random, field } = this;
+    c.timer -= delta; c.phase += delta;
+    // Ambient calls now and then.
+    if (hooks && this.elapsed > c.nextCallAt && c.state !== 'fly' && c.state !== 'under' && distance < 60 && c.kind !== 'otter') {
+      c.nextCallAt = this.elapsed + 18 + random() * 40; c.callAt = this.elapsed; c.animal.mesh.userData.callAt = this.elapsed; hooks.cry(c.animal, distance, false);
+    }
+    if (c.state === 'fly') { this.fly(c, delta, hooks); return; }
+    switch (c.archetype) {
+      case 'wader': this.wader(c, delta); break;
+      case 'floater': this.floater(c, delta, viewer); break;
+      case 'otter': this.otter(c, delta, hooks); break;
+      case 'walker': this.walker(c, delta); break;
+      case 'ground-bird': this.groundBird(c, delta); break;
+      case 'osprey': this.osprey(c, delta, hooks); break;
+      case 'kingfisher': this.kingfisher(c, delta, hooks); break;
+    }
+    c.y = this.groundOf(c);
+  }
+
+  private wander(c: Creature, delta: number, spotter: () => { x: number; z: number }, speed: number): boolean {
+    if (!c.target || Math.hypot(c.target.x - c.x, c.target.z - c.z) < 1.2) return false;
+    return this.steer(c, Math.atan2(c.target.x - c.x, c.target.z - c.z), speed, delta);
+  }
+
+  private wader(c: Creature, delta: number): void {
+    const { random, field } = this;
+    switch (c.state) {
+      case 'idle': case 'groom':
+        c.speed = approach(c.speed, 0, 5, delta);
+        if (c.timer <= 0) {
+          const roll = random();
+          if (roll < 0.45) { c.state = 'wander'; c.timer = 6 + random() * 10; c.target = { x: c.x + (random() - 0.5) * 8, z: c.z + (random() - 0.5) * 8 }; if (!this.canStand(c, c.target.x, c.target.z, false)) c.target = field.shallowSpot(random); }
+          else if (roll < 0.75) { c.state = 'strike'; c.timer = 1.8; }
+          else { c.state = 'idle'; c.timer = 5 + random() * 12; }
+        }
+        break;
+      case 'wander':
+        if (!this.wander(c, delta, () => c.target!, speeds[c.kind].walk) || c.timer <= 0) { c.state = 'idle'; c.timer = 4 + random() * 9; }
+        break;
+      case 'strike':
+        // A long stillness, then the neck darts down at the water.
+        c.speed = approach(c.speed, 0, 5, delta);
+        if (c.timer <= 0) { c.state = 'idle'; c.timer = 3 + random() * 8; }
+        break;
+      case 'flee': c.state = 'idle'; break;
+    }
+  }
+
+  private floater(c: Creature, delta: number, viewer: THREE.Vector3): void {
+    const { random, field } = this;
+    const swan = c.kind === 'mute-swan', cygnet = c.kind === 'swan-cygnet', duck = !swan && !cygnet;
+    const follow = c.mother ?? c.mate;
+    switch (c.state) {
+      case 'idle': case 'wander': case 'dabble': case 'rest': {
+        if (cygnet && c.mother) {
+          // The cygnet paddles close behind its mother.
+          const behind = { x: c.mother.x - Math.sin(c.mother.heading) * 1.1, z: c.mother.z - Math.cos(c.mother.heading) * 1.1 };
+          const gap = Math.hypot(behind.x - c.x, behind.z - c.z);
+          if (gap > 0.35) this.steer(c, Math.atan2(behind.x - c.x, behind.z - c.z), Math.min(speeds[c.kind].walk * (1 + gap), 1.6), delta, 4); else c.speed = approach(c.speed, 0, 4, delta);
+          break;
+        }
+        if (c.state === 'dabble') {
+          c.speed = approach(c.speed, 0, 4, delta); c.tipUp = approach(c.tipUp, Math.sin(Math.min(1, (1 - c.timer / 3)) * Math.PI) , 5, delta);
+          if (c.timer <= 0) { c.state = 'wander'; c.timer = 6 + random() * 10; }
+          break;
+        }
+        c.tipUp = approach(c.tipUp, 0, 4, delta);
+        if (c.timer <= 0 || !c.target) {
+          const keep = follow && Math.hypot(follow.x - c.x, follow.z - c.z) > 6 ? { x: follow.x + (random() - 0.5) * 3, z: follow.z + (random() - 0.5) * 3 } : undefined;
+          if (duck && random() < 0.25 && !keep) { c.state = 'dabble'; c.timer = 3; break; }
+          c.target = keep ?? { x: c.x + (random() - 0.5) * 30, z: c.z + (random() - 0.5) * 30 };
+          if (field.shore(c.target.x, c.target.z) > -2) c.target = field.waterSpot(random);
+          c.state = 'wander'; c.timer = 10 + random() * 14;
+        }
+        if (!this.steer(c, Math.atan2(c.target.x - c.x, c.target.z - c.z), speeds[c.kind].walk, delta, swan ? 1.3 : 2) || Math.hypot(c.target.x - c.x, c.target.z - c.z) < 1.5) { c.speed = approach(c.speed, 0, 3, delta); if (Math.hypot(c.target.x - c.x, c.target.z - c.z) < 1.5) c.timer = Math.min(c.timer, 0.1 + random() * 4); }
+        break;
+      }
+      case 'flee':
+        if (c.target && this.steer(c, Math.atan2(c.target.x - c.x, c.target.z - c.z), speeds[c.kind].flee, delta, 2.4) && Math.hypot(c.target.x - c.x, c.target.z - c.z) > 2) break;
+        c.state = 'idle'; c.timer = 4 + random() * 6; c.target = undefined;
+        break;
+    }
+    if (cygnet && c.mother && c.mother.state === 'flee') { c.state = 'flee'; c.target = c.mother.target; }
+    void viewer;
+  }
+
+  private otter(c: Creature, delta: number, hooks?: LakesideHooks): void {
+    const { random, field } = this;
+    const wet = this.inWater(c);
+    switch (c.state) {
+      case 'idle': case 'wander':
+        if (c.timer <= 0 || !c.target) {
+          c.target = random() < 0.65 ? field.waterSpot(random) : field.bankSpot(random);
+          if (Math.hypot(c.target.x - c.x, c.target.z - c.z) > 45) c.target = { x: c.x + (c.target.x - c.x) * 0.4, z: c.z + (c.target.z - c.z) * 0.4 };
+          c.state = 'wander'; c.timer = 10 + random() * 10;
+          if (random() < 0.25) { c.state = 'dive'; c.timer = 0; }
+        }
+        if (c.state === 'wander') {
+          const reached = Math.hypot(c.target!.x - c.x, c.target!.z - c.z) < 1.4;
+          if (reached || !this.steer(c, Math.atan2(c.target!.x - c.x, c.target!.z - c.z), (wet ? 1.2 : speeds.otter.walk * 1.8), delta, 3.2)) { c.state = 'idle'; c.timer = 1 + random() * 5; c.speed = approach(c.speed, 0, 3, delta); }
+        } else c.speed = approach(c.speed, 0, 3, delta);
+        break;
+      case 'dive':
+        // Down it goes: a splash, then out of sight for a while, surfacing elsewhere.
+        if (c.timer === 0 && c.sink === 0) { hooks?.splash(c.x, field.waterLevel, c.z, 0.4); c.timer = 0.01; }
+        c.sink = approach(c.sink, 1, 3, delta);
+        c.speed = approach(c.speed, 1.2, 3, delta); c.x += Math.sin(c.heading) * c.speed * delta; c.z += Math.cos(c.heading) * c.speed * delta;
+        if (c.sink > 0.97) { c.state = 'under'; c.timer = 5 + random() * 8; c.animal.mesh.visible = false; }
+        break;
+      case 'under': {
+        c.animal.mesh.visible = false;
+        const goal = c.target ?? field.waterSpot(random);
+        const diff = Math.atan2(goal.x - c.x, goal.z - c.z);
+        c.heading = diff; c.x += Math.sin(diff) * 3 * delta; c.z += Math.cos(diff) * 3 * delta;
+        if (field.shore(c.x, c.z) > -0.5) { c.x -= Math.sin(diff) * 3 * delta; c.z -= Math.cos(diff) * 3 * delta; }
+        if (c.timer <= 0) { c.state = 'wander'; c.animal.mesh.visible = true; c.sink = 0.9; hooks?.splash(c.x, field.waterLevel, c.z, 0.25); c.timer = 12; c.target = field.waterSpot(random); c.animal.mood = 'idle'; }
+        break;
+      }
+      case 'flee':
+        if (!c.target) { c.state = 'dive'; c.timer = 0; break; }
+        if (this.steer(c, Math.atan2(c.target.x - c.x, c.target.z - c.z), speeds.otter.flee, delta, 5) && !this.inWater(c)) break;
+        c.state = 'dive'; c.timer = 0;
+        break;
+    }
+    if (c.state !== 'dive' && c.state !== 'under') c.sink = approach(c.sink, 0, 2, delta);
+  }
+
+  private walker(c: Creature, delta: number): void {
+    const { random, field } = this;
+    switch (c.state) {
+      case 'idle': case 'forage': case 'wander':
+        if (c.timer <= 0) {
+          const roll = random();
+          if (roll < 0.5) { c.state = 'wander'; c.timer = 8 + random() * 10; c.target = field.meadowSpot(random); if (Math.hypot(c.target.x - c.x, c.target.z - c.z) > 30) c.target = { x: c.x + (c.target.x - c.x) * 0.3, z: c.z + (c.target.z - c.z) * 0.3 }; }
+          else { c.state = 'forage'; c.timer = 5 + random() * 8; }
+        }
+        if (c.state === 'wander' && c.target) { if (Math.hypot(c.target.x - c.x, c.target.z - c.z) < 1.4 || !this.steer(c, Math.atan2(c.target.x - c.x, c.target.z - c.z), speeds.badger.walk, delta)) { c.state = 'idle'; c.timer = 2; } }
+        else c.speed = approach(c.speed, 0, 4, delta);
+        break;
+      case 'flee':
+        if (c.target && Math.hypot(c.target.x - c.x, c.target.z - c.z) > 2 && this.steer(c, Math.atan2(c.target.x - c.x, c.target.z - c.z), speeds.badger.flee, delta, 4)) break;
+        c.state = 'idle'; c.timer = 4;
+        break;
+    }
+  }
+
+  private groundBird(c: Creature, delta: number): void {
+    const { random, field } = this;
+    switch (c.state) {
+      case 'idle': case 'forage': case 'wander':
+        if (c.timer <= 0) {
+          const roll = random();
+          if (roll < 0.4) { c.state = 'wander'; c.timer = 6 + random() * 8; c.target = { x: c.x + (random() - 0.5) * 10, z: c.z + (random() - 0.5) * 10 }; if (!this.canStand(c, c.target.x, c.target.z, false)) c.target = field.meadowSpot(random); }
+          else { c.state = 'forage'; c.timer = 3 + random() * 6; }
+        }
+        if (c.state === 'wander' && c.target) { if (Math.hypot(c.target.x - c.x, c.target.z - c.z) < 0.8 || !this.steer(c, Math.atan2(c.target.x - c.x, c.target.z - c.z), speeds[c.kind].walk, delta, 3)) { c.state = 'idle'; c.timer = 1.5; } }
+        else c.speed = approach(c.speed, 0, 5, delta);
+        break;
+      case 'flee': c.state = 'idle'; break;
+    }
+  }
+
+  private osprey(c: Creature, delta: number, hooks?: LakesideHooks): void {
+    const { field, random } = this;
+    const centre = field.centre;
+    switch (c.state) {
+      case 'circle': {
+        c.orbit = (c.orbit ?? 0) + delta * 0.1; const radius = 34 + Math.sin(c.orbit * 1.7) * 9;
+        const nx = centre.x + Math.cos(c.orbit) * radius * 0.7 + Math.sin(c.orbit * 0.6) * 6, nz = centre.z + Math.sin(c.orbit) * radius * 1.35;
+        c.heading = Math.atan2(nx - c.x, nz - c.z); c.x = nx; c.z = nz; c.fold = 0; c.roll = approach(c.roll, 0.28, 1, delta);
+        c.flap = Math.max(0, Math.sin(c.phase * 0.5)) * 0.15; c.lift = field.waterLevel + 26 + Math.sin(c.orbit * 2.3) * 4;
+        if (c.timer <= 0) { c.state = 'plunge'; c.timer = 0; c.target = field.waterSpot(random); c.flight = { from: new THREE.Vector3(c.x, c.lift, c.z), to: new THREE.Vector3(c.target.x, field.waterLevel + 0.1, c.target.z), t: 0, duration: 5.5, peak: 0, onLand: 'climb' }; }
+        break;
+      }
+      case 'plunge': {
+        const f = c.flight!; f.t += delta / f.duration;
+        const k = Math.min(1, f.t); c.x = THREE.MathUtils.lerp(f.from.x, f.to.x, k); c.z = THREE.MathUtils.lerp(f.from.z, f.to.z, k); c.lift = THREE.MathUtils.lerp(f.from.y, f.to.y, k * k);
+        c.heading = Math.atan2(f.to.x - f.from.x, f.to.z - f.from.z); c.fold = smooth(k, 0.55, 0.9) * 0.8; c.pitch = approach(c.pitch, smooth(k, 0.5, 0.85) * 1.1, 4, delta); c.roll = approach(c.roll, 0, 2, delta);
+        if (k >= 1) { hooks?.splash(c.x, field.waterLevel, c.z, 0.9); c.state = 'climb'; c.timer = 3; c.flight = undefined; }
+        break;
+      }
+      case 'climb':
+        c.fold = approach(c.fold, 0, 3, delta); c.pitch = approach(c.pitch, -0.35, 2, delta); c.flap = 1;
+        c.heading += delta * 0.7; c.x += Math.sin(c.heading) * 7 * delta; c.z += Math.cos(c.heading) * 7 * delta; c.lift += delta * 5.5;
+        if (c.lift > field.waterLevel + 24 || c.timer <= 0 && c.lift > field.waterLevel + 18) { c.state = 'circle'; c.timer = 40 + random() * 50; c.pitch = 0; c.orbit = Math.atan2(c.z - centre.z, c.x - centre.x); }
+        break;
+    }
+    c.y = c.lift || field.waterLevel + 26;
+    if (c.timer <= 0 && c.state === 'idle') { c.state = 'circle'; c.timer = 25 + random() * 20; }
+    if (c.state === 'circle' && c.timer <= -1000) c.timer = 30;
+  }
+
+  private kingfisher(c: Creature, delta: number, hooks?: LakesideHooks): void {
+    const { random, field } = this;
+    const perch = c.perch!;
+    switch (c.state) {
+      case 'perch':
+        c.x = perch.x; c.z = perch.z; c.y = perch.y; c.speed = 0;
+        if (c.timer <= 0) {
+          // A fish below: dive from the post, hit the water, return with a flick.
+          const angle = random() * TAU, reach = 2.5 + random() * 2.5;
+          let tx = perch.x + Math.sin(angle) * reach, tz = perch.z + Math.cos(angle) * reach;
+          for (let attempt = 0; attempt < 20 && field.shore(tx, tz) > -0.5; attempt++) { const a = random() * TAU; tx = perch.x + Math.sin(a) * (2 + random() * 6); tz = perch.z + Math.cos(a) * (2 + random() * 6); }
+          c.target = { x: tx, z: tz }; c.state = 'dive'; c.timer = 0; c.flight = { from: new THREE.Vector3(perch.x, perch.y, perch.z), to: new THREE.Vector3(tx, field.waterLevel, tz), t: 0, duration: 0.9, peak: 0, onLand: 'perch' };
+          c.heading = Math.atan2(tx - perch.x, tz - perch.z);
+        }
+        break;
+      case 'dive': {
+        const f = c.flight!; f.t += delta / f.duration; const k = Math.min(1, f.t);
+        c.x = THREE.MathUtils.lerp(f.from.x, f.to.x, k); c.z = THREE.MathUtils.lerp(f.from.z, f.to.z, k); c.y = THREE.MathUtils.lerp(f.from.y, f.to.y, k * k * (3 - 2 * k) * 0.5 + k * 0.5);
+        c.fold = 0.75; c.pitch = approach(c.pitch, 0.9, 6, delta);
+        if (k >= 1) { hooks?.splash(c.x, field.waterLevel, c.z, 0.2); c.state = 'climb'; c.flight = { from: new THREE.Vector3(c.x, field.waterLevel, c.z), to: new THREE.Vector3(perch.x, perch.y, perch.z), t: 0, duration: 1.1, peak: 0.8, onLand: 'perch' }; c.pitch = -0.4; }
+        break;
+      }
+      case 'climb': {
+        const f = c.flight!; f.t += delta / f.duration; const k = Math.min(1, f.t);
+        c.x = THREE.MathUtils.lerp(f.from.x, f.to.x, k); c.z = THREE.MathUtils.lerp(f.from.z, f.to.z, k); c.y = THREE.MathUtils.lerp(f.from.y, f.to.y, k) + Math.sin(k * Math.PI) * f.peak;
+        c.heading = Math.atan2(f.to.x - f.from.x, f.to.z - f.from.z); c.fold = 0; c.flap = 1; c.pitch = approach(c.pitch, -0.2, 6, delta);
+        if (k >= 1) { c.state = 'perch'; c.timer = 9 + random() * 16; c.flight = undefined; c.pitch = 0; c.flap = 0; }
+        break;
+      }
+    }
+    if (c.state === 'perch') c.fold = approach(c.fold, 1, 8, delta);
+  }
+
+  private fly(c: Creature, delta: number, hooks?: LakesideHooks): void {
+    const f = c.flight; if (!f) { c.state = 'idle'; return; }
+    f.t += delta / f.duration; const k = Math.min(1, f.t);
+    c.x = THREE.MathUtils.lerp(f.from.x, f.to.x, k); c.z = THREE.MathUtils.lerp(f.from.z, f.to.z, k);
+    const climb = smooth(k, 0, 0.3) * (1 - smooth(k, 0.7, 1));
+    c.y = THREE.MathUtils.lerp(f.from.y, f.to.y, smooth(k, 0.1, 0.95)) + climb * f.peak;
+    c.heading = approach(c.heading, Math.atan2(f.to.x - f.from.x, f.to.z - f.from.z), 6, delta);
+    c.flap = 1; c.fold = approach(c.fold, 0, 8, delta); c.pitch = approach(c.pitch, k < 0.3 ? -0.35 : k > 0.75 ? -0.3 : 0.05, 3, delta); c.speed = speeds[c.kind].fly;
+    if (k >= 1) {
+      c.state = f.onLand === 'perch' ? 'perch' : 'idle'; c.timer = 4 + this.random() * 8; c.flight = undefined; c.flap = 0; c.pitch = 0; c.speed = 0;
+      if (this.field.shore(c.x, c.z) < -0.3 && (c.archetype === 'floater')) hooks?.splash(c.x, this.field.waterLevel, c.z, 0.5);
+      if (c.state === 'idle') c.fold = 0.9;
+      c.target = undefined;
+    }
+  }
+
+  // --- Posing -------------------------------------------------------------------------------------------------------
+
+  private pose(c: Creature, delta: number): void {
+    const { parts, animal, kind } = c, mesh = animal.mesh, t = this.elapsed + c.seed;
+    const moving = c.speed > 0.05, flying = c.state === 'fly' || c.state === 'plunge' || c.state === 'circle' || (c.state === 'climb' && c.archetype !== 'otter') || (c.archetype === 'kingfisher' && c.state === 'dive');
+    c.stride += delta * c.speed * (c.archetype === 'wader' ? 2.4 : c.archetype === 'ground-bird' ? 5 : c.archetype === 'otter' ? 4.5 : 3.2);
+    let y = c.archetype === 'osprey' ? c.y : c.y;
+    let pitch = c.pitch, roll = c.roll;
+    const wet = c.archetype === 'floater' || (c.archetype === 'otter' && this.inWater(c));
+    if (wet && !flying) y += Math.sin(t * 1.3) * 0.012;
+    if (c.archetype === 'otter') {
+      // Swimming: sunk low with only back and head showing; on land: a bounding hump-backed lope.
+      y -= c.sink * 0.35;
+      if (!wet && moving) { pitch += Math.sin(c.stride * 3) * 0.08; y += Math.abs(Math.sin(c.stride * 1.5)) * 0.04; }
+      if (wet) pitch += Math.sin(t * 2) * 0.03 - c.sink * 0.8;
+    }
+    if (c.archetype === 'floater' && c.tipUp > 0) { pitch = c.tipUp * 1.15; y -= c.tipUp * 0.05; }
+    if (c.archetype === 'osprey' || flying) roll += Math.sin(t * 0.9) * 0.04;
+    mesh.position.set(c.x, y, c.z);
+    mesh.rotation.set(pitch, c.heading, roll);
+    animal.direction.set(Math.sin(c.heading), 0, Math.cos(c.heading));
+
+    // Wings: open and flapping in flight, folded back along the body otherwise.
+    const folded = flying ? c.fold : 1;
+    const flapRate = c.archetype === 'kingfisher' ? 28 : c.archetype === 'floater' ? 9 : c.archetype === 'osprey' ? 5 : c.archetype === 'wader' ? 4 : 14;
+    const beat = flying && c.flap > 0.5 ? Math.sin(t * flapRate) : c.archetype === 'osprey' ? Math.sin(t * 0.8) * 0.06 : 0;
+    const amp = c.archetype === 'wader' ? 0.55 : c.archetype === 'osprey' ? 0.5 : 0.7;
+    for (const [name, side] of [['wingL', 1], ['wingR', -1]] as const) {
+      const wing = parts[name]; if (!wing) continue;
+      wing.rotation.set(0, side * 1.45 * (flying ? c.fold : 1), side * beat * amp + (flying ? 0 : 0));
+      wing.scale.set(1 - 0.5 * folded, 1, 1 - 0.55 * folded);
+    }
+    // Legs: stepping on the ground, trailing in flight.
+    if (parts.legL || parts.legR) {
+      const bird = c.archetype !== 'otter' && c.archetype !== 'walker';
+      if (bird) {
+        const swing = flying ? 0 : Math.sin(c.stride * TAU) * (c.archetype === 'wader' ? 0.45 : 0.6) * Math.min(1, c.speed * 2 + 0.01) * (wet ? 0.3 : 1);
+        for (const [name, side] of [['legL', 1], ['legR', -1]] as const) { const leg = parts[name]; if (leg) leg.rotation.x = flying ? (kind === 'grey-heron' || kind === 'great-egret' ? 1.3 : 1.0) : swing * side; }
+        if (parts.shinL || parts.shinR) { const bend = flying ? 0 : Math.max(0, Math.sin(c.stride * TAU)) * 0.4 * Math.min(1, c.speed * 2); if (parts.shinL) parts.shinL.rotation.x = -bend; if (parts.shinR) parts.shinR.rotation.x = -Math.max(0, -Math.sin(c.stride * TAU)) * 0.4 * Math.min(1, c.speed * 2); }
+        if (wet && parts.feetL) parts.feetL.rotation.x = Math.sin(t * 3) * 0.3;
+      }
+    }
+    if (parts.legFL) {
+      const amplitude = Math.min(1, c.speed / 1.5) * (c.speed > 2.5 ? 0.9 : 0.55), swing = Math.sin(c.stride * TAU);
+      const set = (part: THREE.Object3D | undefined, value: number) => { if (part) part.rotation.x = value; };
+      if (wet) { const paddle = Math.sin(t * 6) * 0.5; set(parts.legFL, paddle); set(parts.legBR, paddle); set(parts.legFR, -paddle); set(parts.legBL, -paddle); }
+      else { set(parts.legFL, swing * amplitude); set(parts.legBR, swing * amplitude); set(parts.legFR, -swing * amplitude); set(parts.legBL, -swing * amplitude); }
+    }
+    // Neck, head and beak.
+    const alert = c.notice, calling = this.elapsed - c.callAt < 0.9 ? Math.sin(Math.min(1, (this.elapsed - c.callAt) / 0.9) * Math.PI) : 0;
+    let neck = 0, head = 0, yaw = Math.sin(t * 0.6) * 0.18 * (1 - alert);
+    if (c.archetype === 'wader') {
+      neck = alert * -0.32 + (c.state === 'strike' ? Math.sin(Math.min(1, (1 - c.timer / 1.8)) * Math.PI) ** 6 * 1.25 : 0);
+      head = -neck * 0.4;
+      if (c.state === 'flee' || flying) neck = flying ? -0.45 : 0;
+    } else if (c.archetype === 'floater') {
+      neck = alert * -0.25 + (c.tipUp > 0 ? c.tipUp * 0.9 : 0) + Math.sin(t * 0.8) * 0.04; head = -neck * 0.3;
+      if (c.kind === 'mute-swan' && alert > 0.5) { neck = -0.45; head = 0.3; }
+    } else if (c.archetype === 'ground-bird') {
+      const peck = c.state === 'forage' ? Math.max(0, Math.sin(t * 2.6 + c.seed)) ** 3 : 0; neck = peck * 0.9 + alert * -0.2; head = peck * 0.5;
+    } else if (c.archetype === 'walker' || c.archetype === 'otter') {
+      const sniff = c.state === 'forage' ? 0.35 + Math.sin(t * 5) * 0.06 : 0; head = sniff + alert * 0.05;
+    }
+    c.neck = approach(c.neck, neck, 8, delta); c.head = approach(c.head, head, 8, delta); c.headYaw = approach(c.headYaw, yaw, 4, delta);
+    if (parts.neck) parts.neck.rotation.x = c.neck;
+    if (parts.head) { parts.head.rotation.x = c.head; parts.head.rotation.y = c.headYaw; }
+    if (parts.jaw) parts.jaw.rotation.x = calling * (c.archetype === 'walker' ? 0.7 : 0.55);
+    if (parts.tail) parts.tail.rotation.x = c.archetype === 'otter' ? Math.sin(t * 3) * 0.1 : c.archetype === 'floater' ? (c.tipUp > 0 ? 0.3 : Math.sin(t * 5) * (calling ? 0.2 : 0.02)) : Math.sin(t * 1.5) * 0.05 + (flying ? 0.2 : 0);
+    if (parts.body && c.archetype === 'walker' && moving) parts.body.rotation.z = Math.sin(c.stride * TAU) * 0.04;
+  }
+}

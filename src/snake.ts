@@ -10,11 +10,19 @@ import type { PondProps, TurtleHooks } from './turtle';
  *  - smooth snake (Schlingnatter, Coronella austriaca): harmless, slender, grey-brown with paired dark spots and a dark stripe through the eye;
  *  - adder (Kreuzotter, Vipera berus): venomous, stocky, dark zigzag band down a grey-brown back, broad head with a dark V and slit pupils.
  */
-export type SnakeKind = 'grass-snake' | 'smooth-snake' | 'adder';
-export const snakeKinds: SnakeKind[] = ['grass-snake', 'smooth-snake', 'adder'];
+export type SnakeKind = 'grass-snake' | 'smooth-snake' | 'adder' | DesertSnakeKind;
+/**
+ * Five desert snakes: harmless Caspian whip snake (yellow-olive, fast, rears its head to look around) and sand boa (stout, sand-coloured, buries itself),
+ * and venomous Central Asian cobra (spreads its hood), sand viper Echis (sidewinds, rubs its scales with a sizzling rasp) and Halys pit viper.
+ */
+export type DesertSnakeKind = 'whip-snake' | 'sand-boa' | 'cobra' | 'sand-viper' | 'halys';
+export const desertSnakeKinds: DesertSnakeKind[] = ['whip-snake', 'sand-boa', 'cobra', 'sand-viper', 'halys'];
+export const snakeKinds: SnakeKind[] = ['grass-snake', 'smooth-snake', 'adder', ...desertSnakeKinds];
 export const isSnake = (kind: string): kind is SnakeKind => (snakeKinds as string[]).includes(kind);
 /** Grass snakes live at the pond; smooth snakes and adders in the forest. */
-export const snakePopulation: Record<SnakeKind, number> = { 'grass-snake': 2, 'smooth-snake': 5, adder: 3 };
+export const snakePopulation: Record<SnakeKind, number> = { 'grass-snake': 2, 'smooth-snake': 5, adder: 3, 'whip-snake': 0, 'sand-boa': 0, cobra: 0, 'sand-viper': 0, halys: 0 };
+/** What lives on the desert's sand. */
+export const desertSnakePopulation: Record<SnakeKind, number> = { 'grass-snake': 0, 'smooth-snake': 0, adder: 0, 'whip-snake': 3, 'sand-boa': 3, cobra: 2, 'sand-viper': 3, halys: 2 };
 
 const RINGS = 30, SIDES = 12;
 /** Number of rings along a snake body: the length `shapeBody` expects of its spine (xyz triples). */
@@ -70,6 +78,61 @@ const paintAdder: Paint = (s, length, angle, ring, side, out) => {
   if (s > 0.86) out.lerp(colour('#c8a24a'), (s - 0.86) * 4 * (top < 0 ? 1 : 0.4));
 };
 
+const paintWhip: Paint = (s, length, angle, ring, side, out) => {
+  const top = Math.sin(angle), along = s * length;
+  if (top < -0.35) out.set('#e9dca0');
+  else {
+    out.set('#a39a62').lerp(colour('#7e7442'), smooth((top - 0.1) / 0.8));
+    // Pale streaks on the neck and forebody, a darker tail.
+    if (s < 0.4 && Math.sin(along * 70 + (Math.cos(angle) > 0 ? 0 : 2)) > 0.6 && top > 0) out.lerp(colour('#d6c985'), 0.5);
+    if (s < 0.08 && top > 0.4) out.lerp(colour('#4a3f26'), 0.5);
+  }
+  if (s > 0.78) out.lerp(colour('#5d4d2f'), (s - 0.78) * 3);
+};
+const paintBoa: Paint = (s, length, angle, ring, side, out) => {
+  const top = Math.sin(angle), along = s * length;
+  if (top < -0.25) out.set('#e5d6ac');
+  else {
+    out.set('#cdb27a').lerp(colour('#b9996a'), smooth((top - 0.1) / 0.6));
+    // Brown blotches in a row down the back, smaller spots along the flanks.
+    if (top > 0.45 && Math.sin(along * 38) > 0.2) out.lerp(colour('#6f5233'), 0.8);
+    if (top > -0.15 && top < 0.4 && Math.sin(along * 38 + 1.6) > 0.5) out.lerp(colour('#8c6c45'), 0.65);
+  }
+};
+const paintCobra: Paint = (s, length, angle, ring, side, out) => {
+  const top = Math.sin(angle), along = s * length;
+  if (top < -0.3) { out.set('#cbb98d'); if (s < 0.22 && Math.sin(along * 20) > 0.3) out.lerp(colour('#2a2218'), 0.8); }
+  else {
+    out.set('#6a5d3e').lerp(colour('#4a4029'), smooth((top - 0.1) / 0.8));
+    // Faint pale crossbands on the back, deep black behind the head.
+    if (Math.sin(along * 24) > 0.8) out.lerp(colour('#7a6c4c'), 0.35);
+    if (s < 0.2 && s > 0.06 && top > 0.3) out.lerp(colour('#16120c'), 0.6);
+  }
+};
+const paintViper: Paint = (s, length, angle, ring, side, out) => {
+  const top = Math.sin(angle), lateral = Math.cos(angle), along = s * length;
+  if (top < -0.3) out.set('#e2d8c0');
+  else {
+    out.set('#b9a782').lerp(colour('#a38f68'), smooth((top - 0.1) / 0.7));
+    // Dark saddles down the back; a pale wavy line along each flank (the Echis "sword" pattern).
+    if (top > 0.35 && Math.sin(along * 52) > 0.45) out.lerp(colour('#6f5d3f'), 0.7);
+    if (top > -0.2 && top < 0.25 && Math.sin(along * 52 + (lateral > 0 ? 0 : 1.1)) > 0.2) out.lerp(colour('#f2eadb'), 0.8);
+    if (s < 0.1 && top > 0.45) out.lerp(colour('#e6dcc4'), 0.5);
+  }
+};
+const paintHalys: Paint = (s, length, angle, ring, side, out) => {
+  const top = Math.sin(angle), along = s * length;
+  if (top < -0.3) out.set('#cfc7b4');
+  else {
+    out.set('#8f8470').lerp(colour('#776c58'), smooth((top - 0.1) / 0.7));
+    // Large dark brown blotches, paired along the back, pale-edged.
+    if (top > 0.2 && Math.sin(along * 34) > 0.15) out.lerp(colour('#4a3b2b'), 0.85);
+    if (top > -0.3 && top < 0.2 && Math.sin(along * 34 + 1.4) > 0.6) out.lerp(colour('#5b4a37'), 0.6);
+    if (s < 0.1 && top > 0.45) out.lerp(colour('#3b2f22'), 0.5);
+  }
+  if (s > 0.88) out.lerp(colour('#4d4332'), (s - 0.88) * 5);
+};
+
 function headPart(head: THREE.Object3D, material: THREE.Material, scale: [number, number, number], position: [number, number, number]): THREE.Mesh {
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), material); mesh.scale.set(...scale); mesh.position.set(...position); head.add(mesh); return mesh;
 }
@@ -102,6 +165,36 @@ const species: Record<SnakeKind, Species> = {
       },
     },
   },
+  'whip-snake': {
+    length: [1.15, 1.45], radius: 0.019, neck: 0.8, tailAt: 0.62, amp: 1.1, lift: 0.4, speed: 0.34, flee: 0.5, paint: paintWhip,
+    head: { scale: [1.3, 1.25, 1.4], skin: '#8a8052', lip: '#e9dca0', eye: '#2a1d10', slit: false },
+  },
+  'sand-boa': {
+    length: [0.5, 0.7], radius: 0.027, neck: 0.95, tailAt: 0.82, amp: 0.8, lift: 0.07, speed: 0.1, flee: 0.9, paint: paintBoa,
+    head: { scale: [1.45, 1.1, 1.0], skin: '#c4a870', lip: '#e6d8ae', eye: '#1b140a', slit: true },
+  },
+  cobra: {
+    length: [1.35, 1.7], radius: 0.034, neck: 0.8, tailAt: 0.7, amp: 1.0, lift: 0.5, speed: 0.22, flee: 0.8, paint: paintCobra,
+    head: { scale: [1.7, 1.45, 1.55], skin: '#3a3224', lip: '#cbb98d', eye: '#1a120a', slit: false },
+  },
+  'sand-viper': {
+    length: [0.45, 0.6], radius: 0.021, neck: 0.55, tailAt: 0.86, amp: 2.1, lift: 0.14, speed: 0.2, flee: 0.9, paint: paintViper,
+    head: {
+      scale: [1.9, 1.5, 1.2], skin: '#b4a27c', lip: '#e2d8c0', eye: '#c9a64a', slit: true,
+      extras: (head, skin) => { for (const side of [-1, 1]) headPart(head, skin, [0.0058, 0.0058, 0.008], [side * 0.0105, 0.0006, 0.004]); },
+    },
+  },
+  halys: {
+    length: [0.55, 0.75], radius: 0.026, neck: 0.58, tailAt: 0.84, amp: 1.1, lift: 0.14, speed: 0.12, flee: 0.7, paint: paintHalys,
+    head: {
+      scale: [2.0, 1.7, 1.5], skin: '#7b705c', lip: '#cfc7b4', eye: '#b8913a', slit: true,
+      extras: (head, skin) => {
+        for (const side of [-1, 1]) headPart(head, skin, [0.0058, 0.0058, 0.008], [side * 0.0105, 0.0006, 0.004]);
+        const mark = new THREE.MeshStandardMaterial({ color: '#2f2418', roughness: 0.7 });
+        for (const side of [-1, 1]) headPart(head, mark, [0.0014, 0.0022, 0.0105], [side * 0.0138, 0.0028, 0.0155]);
+      },
+    },
+  },
 };
 
 /** Body radius from head (s = 0) to tail tip (s = 1). */
@@ -127,6 +220,8 @@ export function shapeBody(geometry: THREE.BufferGeometry, spine: ArrayLike<numbe
     }
   }
   position.needsUpdate = true; geometry.computeVertexNormals();
+  // The body bends every frame: a stale bounding sphere would make it impossible to aim at.
+  geometry.computeBoundingSphere();
 }
 
 function buildBody(kind: SnakeKind, length: number): THREE.Mesh {
@@ -161,20 +256,28 @@ function buildHead(kind: SnakeKind): THREE.Group {
     if (spec.slit) pupil.position.x = side * 0.0134;
   }
   spec.extras?.(head, skin);
-  if (kind === 'adder') {
+  if (isVenomous(kind)) {
     const fangs = new THREE.Group(); fangs.name = 'fangs'; fangs.visible = false; head.add(fangs);
     const fang = new THREE.MeshStandardMaterial({ color: '#f4f0dc', roughness: 0.2 });
     for (const side of [-1, 1]) { const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.0016, 0.011, 8), fang); tooth.rotation.x = Math.PI + 0.25; tooth.position.set(side * 0.0045, -0.0105, 0.0245); fangs.add(tooth); }
   }
+  if (kind === 'cobra') {
+    // The hood: skin of the neck spread by the long front ribs, a pale shield with a dark band across the throat.
+    const hood = new THREE.Group(); hood.name = 'hood'; hood.visible = false; head.add(hood);
+    const shield = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), new THREE.MeshStandardMaterial({ color: '#463c2a', roughness: 0.6 }));
+    shield.scale.set(0.034, 0.03, 0.0035); shield.position.set(0, -0.004, -0.018); hood.add(shield);
+    const belly = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8), new THREE.MeshStandardMaterial({ color: '#cbb98d', roughness: 0.6 }));
+    belly.scale.set(0.026, 0.024, 0.0012); belly.position.set(0, -0.006, -0.0155); hood.add(belly);
+  }
   const tongue = new THREE.Group(); tongue.name = 'tongue'; tongue.position.set(0, -0.0045, 0.0265); tongue.visible = false; head.add(tongue);
-  const tongueMaterial = new THREE.MeshStandardMaterial({ color: kind === 'adder' ? '#3a0c10' : '#2b0f14', roughness: 0.6 });
+  const tongueMaterial = new THREE.MeshStandardMaterial({ color: isVenomous(kind) ? '#3a0c10' : '#2b0f14', roughness: 0.6 });
   const stem = new THREE.Mesh(new THREE.BoxGeometry(0.0016, 0.0012, 0.016), tongueMaterial); stem.position.z = 0.008; tongue.add(stem);
   for (const side of [-1, 1]) { const fork = new THREE.Mesh(new THREE.BoxGeometry(0.001, 0.001, 0.007), tongueMaterial); fork.position.set(side * 0.0022, 0, 0.0185); fork.rotation.y = -side * 0.35; tongue.add(fork); }
   return head;
 }
 
 export function createSnake(kind: SnakeKind = 'grass-snake', length = (species[kind].length[0] + species[kind].length[1]) / 2): THREE.Group {
-  const snake = new THREE.Group(); snake.name = { 'grass-snake': 'Ringelnatter', 'smooth-snake': 'Schlingnatter', adder: 'Kreuzotter' }[kind];
+  const snake = new THREE.Group(); snake.name = ({ 'grass-snake': 'Ringelnatter', 'smooth-snake': 'Schlingnatter', adder: 'Kreuzotter', 'whip-snake': 'Pfeilnatter', 'sand-boa': 'Sandboa', cobra: 'Zentralasiatische Kobra', 'sand-viper': 'Sandrasselotter', halys: 'Halys-Grubenotter' } as Record<SnakeKind, string>)[kind];
   const body = buildBody(kind, length), head = buildHead(kind);
   snake.add(body, head);
   snake.userData.length = length; snake.userData.snakeBody = body; snake.userData.snakeKind = kind;
@@ -217,7 +320,7 @@ export function planBanks(field: WaterField, props: PondProps, count = 18): Bank
 export type SnakeState = 'swim' | 'toBank' | 'crawlOut' | 'rest' | 'crawlIn' | 'wander' | 'flee' | 'strike';
 export interface Snake {
   kind: SnakeKind; mesh: THREE.Group; animal: AnimalInstance; state: SnakeState; x: number; z: number; heading: number; speed: number; turn: number;
-  seed: number; index: number; length: number; k: number; timer: number; swimUntil: number; fleeUntil: number; fast: boolean; wave: number; raise: number;
+  seed: number; index: number; length: number; k: number; timer: number; swimUntil: number; fleeUntil: number; fast: boolean; wave: number; raise: number; sink?: number;
   stuck: number; bank?: Bank; target?: { x: number; z: number }; home: { x: number; z: number }; trail: { x: number; z: number }[]; wakeAt: number; flickAt: number; wasWet?: boolean;
   spine: Float32Array; body: THREE.Mesh; head: THREE.Object3D; jaw: THREE.Object3D; tongue: THREE.Object3D;
 }
@@ -237,8 +340,10 @@ export const hissDistance = 3;
 export const strikeDistance = 3.6;
 /** Seconds the adder stays coiled with open mouth before it bites; stepping beyond `strikeRelease` in that time makes it back off. */
 export const strikeTime = 2.5, strikeRelease = 4.5;
+/** Seconds at the end of the strike in which the adder darts at the walker. */
+const lungeTime = 0.5;
 /** Venomous kinds that escalate to a bite. */
-export const isVenomous = (kind: SnakeKind) => kind === 'adder';
+export const isVenomous = (kind: SnakeKind) => kind === 'adder' || kind === 'cobra' || kind === 'sand-viper' || kind === 'halys';
 const trailStep = 0.012, trailMax = 150;
 
 export class SnakeLife {
@@ -257,7 +362,7 @@ export class SnakeLife {
   constructor(parent: THREE.Object3D, field: WaterField, random: () => number, props: PondProps, options: SnakeOptions = {}) {
     this.field = field; this.random = random; this.props = props; this.options = options;
     this.banks = planBanks(field, props);
-    const counts = { 'grass-snake': snakePopulation['grass-snake'], 'smooth-snake': 0, adder: 0, ...options.counts };
+    const counts: Record<SnakeKind, number> = { ...snakePopulation, 'smooth-snake': 0, adder: 0, ...options.counts };
     for (const kind of snakeKinds) for (let index = 0; index < counts[kind]; index++) this.spawn(parent, kind, index);
   }
 
@@ -367,7 +472,11 @@ export class SnakeLife {
     snake.speed = 0; snake.timer -= delta;
     snake.heading += clamp(angleDifference(Math.atan2(viewer.x - snake.x, viewer.z - snake.z), snake.heading), -1, 1) * Math.min(1, delta * 4);
     if (distance > strikeRelease) { snake.state = 'flee'; snake.fast = true; snake.animal.mood = 'fleeing'; return; }
-    if (snake.timer <= 0.25 && snake.timer > 0) { snake.x += Math.sin(snake.heading) * 1.4 * delta; snake.z += Math.cos(snake.heading) * 1.4 * delta; }
+    // The lunge: in the last half second the snake darts at the walker, mouth wide open, until it is at their feet.
+    if (snake.timer <= lungeTime && snake.timer > 0 && distance > 0.35) {
+      const step = Math.min(distance - 0.3, (distance / Math.max(snake.timer, 0.08)) * delta * 1.6);
+      snake.x += Math.sin(snake.heading) * step; snake.z += Math.cos(snake.heading) * step;
+    }
     if (snake.timer > 0) return;
     this.onBite?.(snake.kind);
     snake.state = 'rest'; snake.timer = 60; snake.animal.mood = 'idle';
@@ -495,7 +604,9 @@ export class SnakeLife {
     const target = striking ? 1.25 : warning ? 1 : snake.state === 'rest' ? 0.07 : wet ? 0.2 : snake.fast ? 0.02 : 0.03;
     snake.raise += (target - snake.raise) * Math.min(1, delta * (warning || striking ? 4 : 2));
     const lift = snake.raise * spec.lift, moving = clamp(snake.speed / 0.2, 0, 1), amplitude = (0.035 + (wet ? 0.04 : 0.03) * moving) * spec.amp * Math.max(0.7, scale);
-    const step = snake.length / (RINGS - 1), headY = this.baseY(snake.x, snake.z, spec.radius * 0.6);
+    // A sand boa lies half-buried while it rests.
+    snake.sink = (snake.sink ?? 0) + ((snake.kind === 'sand-boa' && snake.state === 'rest' ? 0.022 : 0) - (snake.sink ?? 0)) * Math.min(1, delta * 2); const sink = snake.sink;
+    const step = snake.length / (RINGS - 1), headY = this.baseY(snake.x, snake.z, spec.radius * 0.6) - sink;
     mesh.position.set(snake.x, headY, snake.z);
     // Walk the head's trail, laying the rings along it with a travelling S-wave across the path.
     let index = 0, startX = snake.x, startZ = snake.z, consumed = 0;
@@ -515,7 +626,7 @@ export class SnakeLife {
       const x = startX + dx * along - dz * offset, z = startZ + dz * along + dx * offset, radius = snakeRadius(s, snake.kind);
       const bump = Math.pow(Math.max(0, 1 - distance / (0.3 * scale)), 2);
       const base = ring * 3;
-      snake.spine[base] = x - snake.x; snake.spine[base + 1] = this.baseY(x, z, radius) - headY + lift * bump; snake.spine[base + 2] = z - snake.z;
+      snake.spine[base] = x - snake.x; snake.spine[base + 1] = this.baseY(x, z, radius) - sink - headY + lift * bump; snake.spine[base + 2] = z - snake.z;
     }
     shapeBody(snake.body.geometry, snake.spine, snake.kind);
     // Head sits on the first ring, turned to the snake's heading and tipped down toward the intruder when reared up.
@@ -523,11 +634,12 @@ export class SnakeLife {
     snake.head.rotation.order = 'YXZ';
     snake.head.rotation.set(0.05 + (striking ? 0.55 : warning ? 0.3 : 0) + Math.sin(t * 1.9) * 0.05 * snake.raise, snake.heading + (warning ? Math.sin(t * 2.3) * 0.07 : 0), 0);
     const gape = striking ? 1 : this.gape(mesh.userData.callAt as number | undefined);
-    snake.jaw.rotation.x = gape * (striking ? 0.75 : 0.55);
-    const fangs = snake.head.getObjectByName('fangs'); if (fangs) fangs.visible = gape > 0.45;
+    snake.jaw.rotation.x = gape * (striking ? 1.05 : 0.55);
+    const hood = snake.head.getObjectByName('hood'); if (hood) { const open = smooth((snake.raise - 0.35) / 0.65); hood.visible = open > 0.03; hood.scale.set(Math.max(0.01, open), Math.max(0.01, open), 1); }
+    const fangs = snake.head.getObjectByName('fangs'); if (fangs) { fangs.visible = gape > 0.45; fangs.scale.setScalar(striking ? 1.5 : 1); }
     // Tongue: flickering fast while defending, now and then when calm.
     const tongue = snake.tongue;
-    if (striking) tongue.visible = false;
+    if (striking) { tongue.visible = true; tongue.scale.z = 0.7 + 0.3 * Math.abs(Math.sin(t * 14)); }
     else if (warning) { tongue.visible = true; tongue.scale.z = 0.45 + 0.55 * Math.abs(Math.sin(t * 9)); }
     else if (this.elapsed >= snake.flickAt) {
       const k = (this.elapsed - snake.flickAt) / 0.55;

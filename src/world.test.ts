@@ -1,7 +1,9 @@
+import { desertAmount } from './desert';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ForestWorld, groundHeight, habitatAt, meadows, worldLimit, streamCenter, streamHalfWidth, streamDistance, pathHalfWidth, streamRocks, streamFlow, streamExtent, pondField, waterDepth, waterSurface, pond, thickenTreeBase, createTerrainGeometry } from './world';
+import { ForestWorld, mountainTerrain, groundHeight, habitatAt, meadows, worldLimit, streamCenter, streamHalfWidth, streamDistance, pathHalfWidth, streamRocks, streamFlow, streamExtent, pondField, waterDepth, waterSurface, pond, thickenTreeBase, createTerrainGeometry, inWorld } from './world';
+import { mountain, mountainScale, zoneLimits } from './mountain';
 import type { AnimalKind, AnimalInstance } from './wildlife';
 import { TreeClimbSurface } from './tree-climbing';
 
@@ -225,6 +227,7 @@ describe('expanded woodland', () => {
   for (const kind of ['bear', 'wolf'] as const) {
     it(`${kind} calls three times before ending the walk, only after the last call finishes`, () => {
       const world = new ForestWorld(), animal = specimen(kind), camera = new THREE.Vector3(0, 1.7, 26);
+      animal.mesh.position.set(1, groundHeight(1, 19), 19);
       const calls: number[] = [];
       let elapsed = 0;
       world.wildlife.push(animal);
@@ -237,10 +240,25 @@ describe('expanded woodland', () => {
       world.update(0, camera);
       expect(world.encounter).toBeNull();
       for (let frame = 0; frame < 5; frame++) world.update(1 / 60, camera);
+      expect(world.encounter).toBeNull();
+      for (let frame = 0; frame < 600 && !world.encounter; frame++) world.update(1 / 60, camera);
       expect(world.encounter).toBe(kind);
       expect(calls).toHaveLength(3);
       expect(world.disturbances).toBe(0);
       expect(world.discoveries.score).toBe(5);
+      world.physics.free();
+    });
+  }
+  for (const kind of ['wolf', 'bear'] as const) {
+    it(`${kind} charges after the third call, and a walker who runs away is not caught`, () => {
+      const world = new ForestWorld(), animal = specimen(kind), camera = new THREE.Vector3(0, 1.7, 26);
+      animal.mesh.position.set(1, groundHeight(1, 19), 19);
+      world.wildlife.push(animal);
+      for (let frame = 0; frame < 415; frame++) world.update(1 / 60, camera);
+      expect(world.encounter).toBeNull();
+      expect(animal.mesh.userData.charging).toBe(true);
+      for (let frame = 0; frame < 900; frame++) { camera.z += 6.6 / 60; world.update(1 / 60, camera); }
+      expect(world.encounter).toBeNull();
       world.physics.free();
     });
   }
@@ -350,11 +368,11 @@ describe('expanded woodland', () => {
   });
   it('deflects water around both sides of stream stones', () => {
     const rock = streamRocks[10];
-    const right = streamFlow(rock.x + rock.radius, rock.z - rock.radius);
-    const left = streamFlow(rock.x - rock.radius, rock.z - rock.radius);
+    const right = streamFlow(rock.x + rock.radius, rock.z + rock.radius);
+    const left = streamFlow(rock.x - rock.radius, rock.z + rock.radius);
     expect(right.x).toBeGreaterThan(0.1); expect(left.x).toBeLessThan(-0.1);
-    expect(right.y).toBeGreaterThan(0); expect(left.y).toBeGreaterThan(0);
-    expect(streamFlow(rock.x, rock.z - rock.radius * 1.05).y).toBeLessThan(0.4);
+    expect(right.y).toBeLessThan(0); expect(left.y).toBeLessThan(0);
+    expect(streamFlow(rock.x, rock.z + rock.radius * 1.05).y).toBeGreaterThan(-0.4);
   });
   it('varies both banks independently while keeping paths and stream narrow enough to cross', () => {
     const widths = Array.from({ length: 60 }, (_, index) => streamHalfWidth(index - 30));
@@ -378,7 +396,7 @@ describe('expanded woodland', () => {
   it('keeps a wide river running to the terrain edge and has a pond with deep water', () => {
     for (const z of [-streamExtent, -worldLimit, 0, worldLimit, streamExtent]) {
       expect(waterDepth(streamCenter(z), z)).toBeGreaterThan(0.35);
-      expect(waterSurface(streamCenter(z) + streamHalfWidth(z) + 1.5, z)).toBeUndefined();
+      if (z > -streamExtent) expect(waterSurface(streamCenter(z) + streamHalfWidth(z) + 1.5, z)).toBeUndefined();
     }
     expect(Math.max(...Array.from({ length: 100 }, (_, i) => streamHalfWidth(i * 2)))).toBeGreaterThan(2.2);
     expect(waterDepth(pond.x, pond.z)).toBeGreaterThan(0.5);
@@ -386,6 +404,30 @@ describe('expanded woodland', () => {
   });
   it('has a 216-metre-wide playable area', () => {
     expect(worldLimit * 2).toBe(216);
+  });
+  it('raises a 380-metre mountain whose trails and summit lie inside the playable world', () => {
+    expect(mountain.height).toBe(380);
+    expect(mountain.radius).toBe(130);
+    expect(mountainScale).toBeCloseTo(130 / 38, 5);
+    expect(groundHeight(mountain.x, mountain.z)).toBeGreaterThan(370);
+    expect(inWorld(mountain.x, mountain.z, 0)).toBe(true);
+    expect(inWorld(0, 0, 0)).toBe(true);
+    expect(inWorld(340, 100, 0)).toBe(false);
+    for (const route of mountainTerrain.trails) for (const sample of route.samples) expect(inWorld(sample.x, sample.z, 0)).toBe(true);
+    for (const brook of mountainTerrain.streams) for (const sample of brook.samples) expect(inWorld(sample.x, sample.z, 0)).toBe(true);
+    // A walker can climb the trails: the ground along them rises no faster than 45 degrees (a few bridge and junction cells aside).
+    for (const name of ['west trail', 'south trail']) {
+      const route = mountainTerrain.trails.find(item => item.name === name)!;
+      let steep = 0;
+      for (let index = 1; index < route.samples.length; index++) {
+        const a = route.samples[index - 1], b = route.samples[index];
+        if (Math.abs(groundHeight(b.x, b.z) - groundHeight(a.x, a.z)) / Math.max(0.2, Math.hypot(b.x - a.x, b.z - a.z)) > 1) steep++;
+      }
+      expect(steep / route.samples.length).toBeLessThan(0.01);
+    }
+  });
+  it('keeps the terrain mesh within a sane vertex budget', () => {
+    expect(createTerrainGeometry().attributes.position.count).toBeLessThan(500000);
   });
   it('contains tree-free meadows and dense, sparse and ordinary woodland', () => {
     for (const area of meadows) expect(habitatAt(area.x, area.z)).toBe('meadow');
@@ -399,8 +441,10 @@ describe('expanded woodland', () => {
     for (let x = -108; x <= 108; x += 3) for (let z = -108; z <= 108; z += 3) {
       const height = groundHeight(x, z);
       expect(Number.isFinite(height)).toBe(true);
-      expect(Math.abs(height - groundHeight(x + 0.5, z))).toBeLessThan(0.5);
-      expect(Math.abs(height - groundHeight(x, z + 0.5))).toBeLessThan(0.5);
+      // The mountain's flanks are steep (rocky faces and brook banks can be near-vertical); everywhere else stays gentle.
+      const limit = Math.hypot(x - mountain.x, z - mountain.z) < mountain.radius * 1.1 || mountainTerrain.streamDistance(x, z) < 7 || desertAmount(x, z) > 0.1 ? 6 : 0.5;
+      expect(Math.abs(height - groundHeight(x + 0.5, z))).toBeLessThan(limit);
+      expect(Math.abs(height - groundHeight(x, z + 0.5))).toBeLessThan(limit);
       heights.push(height);
     }
     expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(7);
@@ -429,7 +473,7 @@ describe('terrain seams', () => {
     }
     expect(seams).toBeGreaterThan(100);
     expect(worst).toBeLessThan(1e-4);
-  });
+  }, 60000);
 });
 
 

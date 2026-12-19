@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { SnakeLife, createSnake, hissDistance, snakeCallInterval, snakeKinds, snakePopulation } from './snake';
+import type { SnakeKind } from './snake';
+import { SnakeLife, createSnake, shapeBody, hissDistance, snakeCallInterval, snakeKinds, snakePopulation } from './snake';
 import { planPondProps } from './turtle';
 import type { TurtleHooks } from './turtle';
 import { advanceAnimalWarning, animalCallInterval, animalNames, animalRules } from './wildlife';
@@ -14,7 +15,7 @@ const field: WaterField = {
   river: z => ({ x: streamCenter(z), half: streamHalfWidth(z) }), riverZ: [-95, 100],
 };
 const props = planPondProps(field);
-const make = (seed: number, counts = snakePopulation) => new SnakeLife(new THREE.Scene(), field, randomGenerator(seed), props, {
+const make = (seed: number, counts: Partial<Record<SnakeKind, number>> = snakePopulation) => new SnakeLife(new THREE.Scene(), field, randomGenerator(seed), props, {
   counts, walkable: (x, z) => streamDistance(x, z) > 2.5 && Math.abs(x) < 100 && Math.abs(z) < 100, spot: random => ({ x: 20 + random() * 30, z: -40 + random() * 30 }),
 });
 
@@ -31,7 +32,7 @@ describe('snakes', () => {
   it('keeps the population: 2 grass snakes, 5 smooth snakes, 3 adders', () => {
     const life = make(5);
     for (const kind of snakeKinds) expect(life.snakes.filter(snake => snake.kind === kind)).toHaveLength(snakePopulation[kind]);
-    expect(snakePopulation).toEqual({ 'grass-snake': 2, 'smooth-snake': 5, adder: 3 });
+    expect(snakePopulation).toMatchObject({ 'grass-snake': 2, 'smooth-snake': 5, adder: 3 });
   });
   it('swims constantly, crawls out onto the bank, rests, and swims again', () => {
     const life = make(7, { 'grass-snake': 2, 'smooth-snake': 0, adder: 0 }), viewer = new THREE.Vector3(60, 1.7, 90);
@@ -137,6 +138,13 @@ describe('snakes', () => {
     const hooks: TurtleHooks = { advance: advanceAnimalWarning, cry: () => {}, flee: () => {} };
     for (const snake of life.snakes) for (let step = 0; step < 60 * 15; step++) life.update(1 / 60, new THREE.Vector3(snake.x + 2.5, 1.7, snake.z), hooks);
     expect(bites).toHaveLength(0);
+  });
+  it('keeps the body bounds current as it bends so the crosshair can find it', () => {
+    const body = createSnake('adder', 0.7).userData.snakeBody as THREE.Mesh;
+    const rings = body.geometry.getAttribute('position').count / 12, spine = new Float32Array(rings * 3);
+    for (let ring = 0; ring < rings; ring++) spine[ring * 3] = 5 + ring * 0.02;
+    shapeBody(body.geometry, spine, 'adder');
+    expect(body.geometry.boundingSphere!.center.x).toBeGreaterThan(4);
   });
   it('synthesises hisses', () => {
     for (const deep of [0, 1, 2]) {

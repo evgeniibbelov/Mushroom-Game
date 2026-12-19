@@ -30,7 +30,7 @@
         "hidden": ""
       },
       "ImageDescription": {
-        "value": "Hirsch (<i><a href=\"//commons.wikimedia.org/wiki/Cervus_elaphus\" title=\"Cervus elaphus\">Cervus elaphus</a></i>) röhrt.",
+        "value": "Hirsch (<i><a href=\"//commons.wikimedia.org/wiki/Cervus_elaphus\" title=\"Cervus elaphus\">Cervus elaphus</a></i>) r\u00f6hrt.",
         "source": "commons-desc-page"
       },
       "DateTimeOriginal": {
@@ -42,7 +42,7 @@
         "source": "commons-desc-page"
       },
       "Artist": {
-        "value": "<a href=\"//commons.wikimedia.org/w/index.php?title=User:Jugr%C3%BC&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:Jugrü (page does not exist)\">Jugrü</a>",
+        "value": "<a href=\"//commons.wikimedia.org/w/index.php?title=User:Jugr%C3%BC&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:Jugr\u00fc (page does not exist)\">Jugr\u00fc</a>",
         "source": "commons-desc-page"
       },
       "LicenseShortName": {
@@ -420,7 +420,7 @@
         "source": "commons-desc-page"
       },
       "Permission": {
-        "value": "<p><span class=\"layouttemplateargs\" style=\"display:none;speak:none;\" title=\"template=PermissionTicket 1%3Dhttps%3A%2F%2Fticket.wikimedia.org%2Fotrs%2Findex.pl%3FAction%3DAgentTicketZoom%26TicketNumber%3D2015111010010706 2%3D2015111010010706\"> </span>\n</p>\n<style data-mw-deduplicate=\"TemplateStyles:r1254222110\">.mw-parser-output .messagebox{margin:4px 0;width:auto;border-collapse:collapse;border:2px solid var(--border-color-progressive,#6485d1);background-color:var(--background-color-neutral-subtle,#fbfcff);color:var(--color-base,#202122);box-sizing:border-box;border-inline-start-width:8px}.mw-parser-output .messagebox.mbox-small{font-size:88%;line-height:1.25em}.mw-parser-output .mbox-warning,.mw-parser-output .mbox-speedy{border:2px solid var(--border-color-error,#b22222);background:var(--background-color-error-subtle,#ffdbdb);border-inline-start-width:8px}.mw-parser-output .mbox-serious,.mw-parser-output .mbox-delete,.mw-parser-output .mbox-stop{border:2px solid var(--border-color-error,#b22222);border-inline-start-width:8px}.mw-parser-output .mbox-issue,.mw-parser-output .mbox-content{border:2px solid #f28500;background:var(--background-color-warning-subtle,#ffe);border-inline-start-width:8px}.mw-parser-output .mbox-query,.mw-parser-output .mbox-style{border:2px solid #f4c430;background:var(--background-color-warning-subtle,#ffe);border-inline-start-width:8px}.mw-parser-output .mbox-shit{border:2px solid #960;border-inline-start-width:8px}.mw-parser-output .mbox-license{border:2px solid #88a;border-inline-start-width:initial}.mw-parser-output .mbox-legal{border:2px solid var(--border-color-notice,#666);background:var(--background-color-base,#fff);border-inline-start-width:8px}.mw-parser-output .mbox-honor{border:2px solid #ca3;background:var(--background-color-warning-subtle,#fcf4db);border-inline-start-width:8px}.mw-parser-output .mbox-growth{border:2px solid #8d4;background:var(--background-color-success-subtle,#d5fdf4);border-inline-start-width:8px}.mw-parser-output .mbox-move{border:2px solid #93c;border-inline-start-width:8px}.mw-parser-output .mbox-protection,.mw-parser-output .mbox-message{border:2px solid var(--border-color-base,#aaa);border-inline-start-width:8px}.mw-parser-output .messagebox .mbox-text{border:none;padding:0.25em 0.9em;width:100%}.mw-parser-output .messagebox .mbox-image{border:none;padding-top:2px;padding-bottom:2px;padding-inline-start:0.9em;padding-inline-end:0;text-align:center}.mw-parser-output .messagebox .mbox-imageright{border:none;padding-top:2px;padding-bottom:2px;padding-inline-start:0;padding-inline-end:0.9em;text-align:center}.mw-parser-output .messagebox .mbox-empty-cell{border:none;padding:0;width:1px}.mw-parser-output .messagebox .mbox-invalid-type{text-align:center}@media(min-width:720px){.mw-parser-output .messagebox{margin:4px 10%}.mw-parser-output .messagebox.mbox-small{clear:right;float:right;margin:4px 0 4px 1em;width:238px}}body.skin--responsive .mw-parser-output table.messagebox img{max-width:none!important}</style><table class=\"plainlinks messagebox mbox-notice layouttemplate\" role=\"presentation\" style=\"margin:0.3em 0;width:100%;\"><tbody><tr><td class=\"mbox-image\"><span typeof=\"mw:File\"><span title=\"VRT Wikimedia\"><img alt=\"VRT Wikimedia\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f0/Permission_logo_2021.svg/120px-Permission_logo_2021.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"75\" height=\"48\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f0/Permission_logo_2021.svg/250px-Permission_logo_2021.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"935\" data-file-height=\"600\"></span></span></td><td class=\"mbox-text\">This work is <a href=\"https://freedomdefined.org/Definition\" class=\"extiw\" title=\"freedomdefined:Definition\">free</a> and may be used by anyone for any purpose. If you wish to <b><a href=\"//commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia\" title=\"Commons:Reusing content outside Wikimedia\">use this content</a></b>, you do not need to request permission as long as you follow any licensing requirements mentioned on this page.\n<p>The Wikimedia Foundation has received an e-mail confirming that the copyright holder has approved publication under the terms mentioned on this page. This correspondence has been <strong style=\"color: var(--color-content-added, darkgreen);\">reviewed</strong> by a <a href=\"//commons.wikimedia.org/wiki/Template:PermissionTicket/Users\" title=\"Template:PermissionTicket/Users\">Volunteer Response Team (VRT) member</a> and stored in our <a href=\"//commons.wikimedia.org/wiki/Commons:Volunteer_Response_Team\" title=\"Commons:Volunteer Response Team\">permission archive</a>. The correspondence is available to trusted volunteers as <b><a href=\"https://ticket.wikimedia.org/otrs/index.pl?Action=AgentTicketZoom&amp;TicketNumber=2015111010010706\" class=\"extiw\" title=\"ticket:2015111010010706\">ticket #2015111010010706</a></b>.\n</p><p><small>If you have questions about the archived correspondence, please use the <a href=\"//commons.wikimedia.org/wiki/Commons:Volunteer_Response_Team/Noticeboard\" title=\"Commons:Volunteer Response Team/Noticeboard\">VRT noticeboard</a>.</small>\n<small>Ticket link: <a class=\"external free\" href=\"https://ticket.wikimedia.org/otrs/index.pl?Action=AgentTicketZoom&amp;TicketNumber=2015111010010706\">https://ticket.wikimedia.org/otrs/index.pl?Action=AgentTicketZoom&amp;TicketNumber=2015111010010706</a></small>\n<br><small>Find other files from the same ticket:</small> <span typeof=\"mw:File\"><a href=\"https://wcqs-beta.wmflabs.org/#%23defaultView%3AImageGrid%09%0ASELECT%20%3Fimage%20%20%20%7B%0A%20%20%3Ffile%20wdt%3AP6305%20%222015111010010706%22%20.%0A%20%20%3Ffile%20schema%3Aurl%20%3Fimage.%0A%7D%20%0A\" title=\"SDC query (SPARQL)\" rel=\"nofollow\"><img alt=\"SDC query (SPARQL)\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/7/77/Wikimedia_Commons_Query_Service_Logo.svg/20px-Wikimedia_Commons_Query_Service_Logo.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"15\" height=\"20\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/7/77/Wikimedia_Commons_Query_Service_Logo.svg/40px-Wikimedia_Commons_Query_Service_Logo.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"512\" data-file-height=\"688\"></a></span>\n</p>\n<span id=\"field-otrs\" title=\"https://ticket.wikimedia.org/otrs/index.pl?Action=AgentTicketZoom&amp;TicketNumber=2015111010010706\"></span></td></tr></tbody></table><div class=\"responsive-license-cc layouttemplate licensetpl\" dir=\"ltr\" lang=\"en\"><div class=\"rlicense-icons\"><span class=\"skin-invert\" typeof=\"mw:File\"><span title=\"w:en:Creative Commons\"><img alt=\"w:en:Creative Commons\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/7/79/CC_some_rights_reserved.svg/120px-CC_some_rights_reserved.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"90\" height=\"36\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/7/79/CC_some_rights_reserved.svg/250px-CC_some_rights_reserved.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"744\" data-file-height=\"300\"></span></span><br>\n<span class=\"skin-invert\" typeof=\"mw:File\"><span title=\"attribution\"><img alt=\"attribution\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/1/11/Cc-by_new_white.svg/40px-Cc-by_new_white.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"24\" height=\"24\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/1/11/Cc-by_new_white.svg/60px-Cc-by_new_white.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"64\" data-file-height=\"64\"></span></span> <span class=\"skin-invert\" typeof=\"mw:File\"><span title=\"share alike\"><img alt=\"share alike\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/d/df/Cc-sa_white.svg/40px-Cc-sa_white.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"24\" height=\"24\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/d/df/Cc-sa_white.svg/60px-Cc-sa_white.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"64\" data-file-height=\"64\"></span></span></div><div class=\"rlicense-text\"><div class=\"rlicense-declaration\">This file is licensed under the <a href=\"https://en.wikipedia.org/wiki/en:Creative_Commons\" class=\"extiw\" title=\"w:en:Creative Commons\">Creative Commons</a> <a href=\"//creativecommons.org/licenses/by-sa/4.0/deed.en\" class=\"extiw\" title=\"creativecommons:by-sa/4.0/deed.en\">Attribution-Share Alike 4.0 International</a> license.</div><div class=\"rlicense-desc\" style=\"text-align:start;\" lang=\"en\">\n<dl><dd>You are free:\n<ul><li><b>to share</b> – to copy, distribute and transmit the work</li>\n<li><b>to remix</b> – to adapt the work</li></ul></dd>\n<dd>Under the following conditions:\n<ul><li><b>attribution</b> – You must give appropriate credit, provide a link to the license, and indicate if changes were made. You may do so in any reasonable manner, but not in any way that suggests the licensor endorses you or your use.</li>\n<li><b>share alike</b> – If you remix, transform, or build upon the material, you must distribute your contributions under the <a href=\"https://creativecommons.org/share-your-work/licensing-considerations/compatible-licenses\" class=\"extiw\" title=\"ccorg:share-your-work/licensing-considerations/compatible-licenses\">same or compatible license</a> as the original.</li></ul></dd></dl></div><span class=\"licensetpl_link\" style=\"display:none;\">https://creativecommons.org/licenses/by-sa/4.0</span><span class=\"licensetpl_short\" style=\"display:none;\">CC BY-SA 4.0 </span><span class=\"licensetpl_long\" style=\"display:none;\">Creative Commons Attribution-Share Alike 4.0 </span><span class=\"licensetpl_link_req\" style=\"display:none;\">true</span><span class=\"licensetpl_attr_req\" style=\"display:none;\">true</span></div></div>",
+        "value": "<p><span class=\"layouttemplateargs\" style=\"display:none;speak:none;\" title=\"template=PermissionTicket 1%3Dhttps%3A%2F%2Fticket.wikimedia.org%2Fotrs%2Findex.pl%3FAction%3DAgentTicketZoom%26TicketNumber%3D2015111010010706 2%3D2015111010010706\">\u00a0</span>\n</p>\n<style data-mw-deduplicate=\"TemplateStyles:r1254222110\">.mw-parser-output .messagebox{margin:4px 0;width:auto;border-collapse:collapse;border:2px solid var(--border-color-progressive,#6485d1);background-color:var(--background-color-neutral-subtle,#fbfcff);color:var(--color-base,#202122);box-sizing:border-box;border-inline-start-width:8px}.mw-parser-output .messagebox.mbox-small{font-size:88%;line-height:1.25em}.mw-parser-output .mbox-warning,.mw-parser-output .mbox-speedy{border:2px solid var(--border-color-error,#b22222);background:var(--background-color-error-subtle,#ffdbdb);border-inline-start-width:8px}.mw-parser-output .mbox-serious,.mw-parser-output .mbox-delete,.mw-parser-output .mbox-stop{border:2px solid var(--border-color-error,#b22222);border-inline-start-width:8px}.mw-parser-output .mbox-issue,.mw-parser-output .mbox-content{border:2px solid #f28500;background:var(--background-color-warning-subtle,#ffe);border-inline-start-width:8px}.mw-parser-output .mbox-query,.mw-parser-output .mbox-style{border:2px solid #f4c430;background:var(--background-color-warning-subtle,#ffe);border-inline-start-width:8px}.mw-parser-output .mbox-shit{border:2px solid #960;border-inline-start-width:8px}.mw-parser-output .mbox-license{border:2px solid #88a;border-inline-start-width:initial}.mw-parser-output .mbox-legal{border:2px solid var(--border-color-notice,#666);background:var(--background-color-base,#fff);border-inline-start-width:8px}.mw-parser-output .mbox-honor{border:2px solid #ca3;background:var(--background-color-warning-subtle,#fcf4db);border-inline-start-width:8px}.mw-parser-output .mbox-growth{border:2px solid #8d4;background:var(--background-color-success-subtle,#d5fdf4);border-inline-start-width:8px}.mw-parser-output .mbox-move{border:2px solid #93c;border-inline-start-width:8px}.mw-parser-output .mbox-protection,.mw-parser-output .mbox-message{border:2px solid var(--border-color-base,#aaa);border-inline-start-width:8px}.mw-parser-output .messagebox .mbox-text{border:none;padding:0.25em 0.9em;width:100%}.mw-parser-output .messagebox .mbox-image{border:none;padding-top:2px;padding-bottom:2px;padding-inline-start:0.9em;padding-inline-end:0;text-align:center}.mw-parser-output .messagebox .mbox-imageright{border:none;padding-top:2px;padding-bottom:2px;padding-inline-start:0;padding-inline-end:0.9em;text-align:center}.mw-parser-output .messagebox .mbox-empty-cell{border:none;padding:0;width:1px}.mw-parser-output .messagebox .mbox-invalid-type{text-align:center}@media(min-width:720px){.mw-parser-output .messagebox{margin:4px 10%}.mw-parser-output .messagebox.mbox-small{clear:right;float:right;margin:4px 0 4px 1em;width:238px}}body.skin--responsive .mw-parser-output table.messagebox img{max-width:none!important}</style><table class=\"plainlinks messagebox mbox-notice layouttemplate\" role=\"presentation\" style=\"margin:0.3em 0;width:100%;\"><tbody><tr><td class=\"mbox-image\"><span typeof=\"mw:File\"><span title=\"VRT Wikimedia\"><img alt=\"VRT Wikimedia\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f0/Permission_logo_2021.svg/120px-Permission_logo_2021.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"75\" height=\"48\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f0/Permission_logo_2021.svg/250px-Permission_logo_2021.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"935\" data-file-height=\"600\"></span></span></td><td class=\"mbox-text\">This work is <a href=\"https://freedomdefined.org/Definition\" class=\"extiw\" title=\"freedomdefined:Definition\">free</a> and may be used by anyone for any purpose. If you wish to <b><a href=\"//commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia\" title=\"Commons:Reusing content outside Wikimedia\">use this content</a></b>, you do not need to request permission as long as you follow any licensing requirements mentioned on this page.\n<p>The Wikimedia Foundation has received an e-mail confirming that the copyright holder has approved publication under the terms mentioned on this page. This correspondence has been <strong style=\"color: var(--color-content-added, darkgreen);\">reviewed</strong> by a <a href=\"//commons.wikimedia.org/wiki/Template:PermissionTicket/Users\" title=\"Template:PermissionTicket/Users\">Volunteer Response Team (VRT) member</a> and stored in our <a href=\"//commons.wikimedia.org/wiki/Commons:Volunteer_Response_Team\" title=\"Commons:Volunteer Response Team\">permission archive</a>. The correspondence is available to trusted volunteers as <b><a href=\"https://ticket.wikimedia.org/otrs/index.pl?Action=AgentTicketZoom&amp;TicketNumber=2015111010010706\" class=\"extiw\" title=\"ticket:2015111010010706\">ticket #2015111010010706</a></b>.\n</p><p><small>If you have questions about the archived correspondence, please use the <a href=\"//commons.wikimedia.org/wiki/Commons:Volunteer_Response_Team/Noticeboard\" title=\"Commons:Volunteer Response Team/Noticeboard\">VRT noticeboard</a>.</small>\n<small>Ticket link: <a class=\"external free\" href=\"https://ticket.wikimedia.org/otrs/index.pl?Action=AgentTicketZoom&amp;TicketNumber=2015111010010706\">https://ticket.wikimedia.org/otrs/index.pl?Action=AgentTicketZoom&amp;TicketNumber=2015111010010706</a></small>\n<br><small>Find other files from the same ticket:</small> <span typeof=\"mw:File\"><a href=\"https://wcqs-beta.wmflabs.org/#%23defaultView%3AImageGrid%09%0ASELECT%20%3Fimage%20%20%20%7B%0A%20%20%3Ffile%20wdt%3AP6305%20%222015111010010706%22%20.%0A%20%20%3Ffile%20schema%3Aurl%20%3Fimage.%0A%7D%20%0A\" title=\"SDC query (SPARQL)\" rel=\"nofollow\"><img alt=\"SDC query (SPARQL)\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/7/77/Wikimedia_Commons_Query_Service_Logo.svg/20px-Wikimedia_Commons_Query_Service_Logo.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"15\" height=\"20\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/7/77/Wikimedia_Commons_Query_Service_Logo.svg/40px-Wikimedia_Commons_Query_Service_Logo.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"512\" data-file-height=\"688\"></a></span>\n</p>\n<span id=\"field-otrs\" title=\"https://ticket.wikimedia.org/otrs/index.pl?Action=AgentTicketZoom&amp;TicketNumber=2015111010010706\"></span></td></tr></tbody></table><div class=\"responsive-license-cc layouttemplate licensetpl\" dir=\"ltr\" lang=\"en\"><div class=\"rlicense-icons\"><span class=\"skin-invert\" typeof=\"mw:File\"><span title=\"w:en:Creative Commons\"><img alt=\"w:en:Creative Commons\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/7/79/CC_some_rights_reserved.svg/120px-CC_some_rights_reserved.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"90\" height=\"36\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/7/79/CC_some_rights_reserved.svg/250px-CC_some_rights_reserved.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"744\" data-file-height=\"300\"></span></span><br>\n<span class=\"skin-invert\" typeof=\"mw:File\"><span title=\"attribution\"><img alt=\"attribution\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/1/11/Cc-by_new_white.svg/40px-Cc-by_new_white.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"24\" height=\"24\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/1/11/Cc-by_new_white.svg/60px-Cc-by_new_white.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"64\" data-file-height=\"64\"></span></span> <span class=\"skin-invert\" typeof=\"mw:File\"><span title=\"share alike\"><img alt=\"share alike\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/d/df/Cc-sa_white.svg/40px-Cc-sa_white.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"24\" height=\"24\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/d/df/Cc-sa_white.svg/60px-Cc-sa_white.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"64\" data-file-height=\"64\"></span></span></div><div class=\"rlicense-text\"><div class=\"rlicense-declaration\">This file is licensed under the <a href=\"https://en.wikipedia.org/wiki/en:Creative_Commons\" class=\"extiw\" title=\"w:en:Creative Commons\">Creative Commons</a> <a href=\"//creativecommons.org/licenses/by-sa/4.0/deed.en\" class=\"extiw\" title=\"creativecommons:by-sa/4.0/deed.en\">Attribution-Share Alike 4.0 International</a> license.</div><div class=\"rlicense-desc\" style=\"text-align:start;\" lang=\"en\">\n<dl><dd>You are free:\n<ul><li><b>to share</b> \u2013 to copy, distribute and transmit the work</li>\n<li><b>to remix</b> \u2013 to adapt the work</li></ul></dd>\n<dd>Under the following conditions:\n<ul><li><b>attribution</b> \u2013 You must give appropriate credit, provide a link to the license, and indicate if changes were made. You may do so in any reasonable manner, but not in any way that suggests the licensor endorses you or your use.</li>\n<li><b>share alike</b> \u2013 If you remix, transform, or build upon the material, you must distribute your contributions under the <a href=\"https://creativecommons.org/share-your-work/licensing-considerations/compatible-licenses\" class=\"extiw\" title=\"ccorg:share-your-work/licensing-considerations/compatible-licenses\">same or compatible license</a> as the original.</li></ul></dd></dl></div><span class=\"licensetpl_link\" style=\"display:none;\">https://creativecommons.org/licenses/by-sa/4.0</span><span class=\"licensetpl_short\" style=\"display:none;\">CC BY-SA 4.0 </span><span class=\"licensetpl_long\" style=\"display:none;\">Creative Commons Attribution-Share Alike 4.0 </span><span class=\"licensetpl_link_req\" style=\"display:none;\">true</span><span class=\"licensetpl_attr_req\" style=\"display:none;\">true</span></div></div>",
         "source": "commons-desc-page",
         "hidden": ""
       },
@@ -503,7 +503,7 @@
         "source": "commons-desc-page"
       },
       "Artist": {
-        "value": "Oona Räisänen (<a href=\"https://en.wikipedia.org/wiki/User:Mysid\" class=\"extiw\" title=\"w:User:Mysid\">Mysid</a>)",
+        "value": "Oona R\u00e4is\u00e4nen (<a href=\"https://en.wikipedia.org/wiki/User:Mysid\" class=\"extiw\" title=\"w:User:Mysid\">Mysid</a>)",
         "source": "commons-desc-page"
       },
       "LicenseShortName": {
@@ -559,7 +559,7 @@
         "hidden": ""
       },
       "Categories": {
-        "value": "Xeno-canto|Audio files of Erithacus rubecula|Sound files uploaded by Fæ",
+        "value": "Xeno-canto|Audio files of Erithacus rubecula|Sound files uploaded by F\u00e6",
         "source": "commons-categories",
         "hidden": ""
       },
@@ -582,7 +582,7 @@
         "hidden": ""
       },
       "ImageDescription": {
-        "value": ":Bird singing from the brush in a mixed-tree low forest.\n<dl><dd>Distance: &lt;5m</dd>\n<dd>Edits: -6dB high-pass filter at 1200Hz</dd>\n<dd>Equipment: Sennheiser ME66/K6, Rycote Windjammer, Tascam DR-05</dd>\n<dd>bird-seen:yes</dd>\n<dd>playback-used:no</dd>\n<dd><b>Common name:</b> European Robin</dd>\n<dd><b>Type:</b> song</dd>\n<dd><b>Genus:</b> Erithacus</dd>\n<dd><b>Species:</b> rubecula</dd>\n<dd><b>Location:</b> Lagorce, Ardèche, Auvergne-Rhône-Alpes</dd>\n<dd><b>Country:</b> France</dd>\n<dd><b>Elevation:</b> 280 m</dd></dl>",
+        "value": ":Bird singing from the brush in a mixed-tree low forest.\n<dl><dd>Distance: &lt;5m</dd>\n<dd>Edits: -6dB high-pass filter at 1200Hz</dd>\n<dd>Equipment: Sennheiser ME66/K6, Rycote Windjammer, Tascam DR-05</dd>\n<dd>bird-seen:yes</dd>\n<dd>playback-used:no</dd>\n<dd><b>Common name:</b> European Robin</dd>\n<dd><b>Type:</b> song</dd>\n<dd><b>Genus:</b> Erithacus</dd>\n<dd><b>Species:</b> rubecula</dd>\n<dd><b>Location:</b> Lagorce, Ard\u00e8che, Auvergne-Rh\u00f4ne-Alpes</dd>\n<dd><b>Country:</b> France</dd>\n<dd><b>Elevation:</b> 280 m</dd></dl>",
         "source": "commons-desc-page"
       },
       "DateTimeOriginal": {
@@ -594,7 +594,7 @@
         "source": "commons-desc-page"
       },
       "Artist": {
-        "value": "Marie-Lan Taÿ Pamart",
+        "value": "Marie-Lan Ta\u00ff Pamart",
         "source": "commons-desc-page"
       },
       "LicenseShortName": {
@@ -654,7 +654,7 @@
         "hidden": ""
       },
       "Categories": {
-        "value": "Xeno-canto|Audio files of Parus major|Sound files uploaded by Fæ",
+        "value": "Xeno-canto|Audio files of Parus major|Sound files uploaded by F\u00e6",
         "source": "commons-categories",
         "hidden": ""
       },
@@ -749,7 +749,7 @@
         "hidden": ""
       },
       "Categories": {
-        "value": "Garrulus glandarius glandarius|Xeno-canto|Garrulus glandarius in France|Files with coordinates missing SDC location of creation|Audio files of Garrulus glandarius|Sound files uploaded by Fæ",
+        "value": "Garrulus glandarius glandarius|Xeno-canto|Garrulus glandarius in France|Files with coordinates missing SDC location of creation|Audio files of Garrulus glandarius|Sound files uploaded by F\u00e6",
         "source": "commons-categories",
         "hidden": ""
       },
@@ -772,7 +772,7 @@
         "hidden": ""
       },
       "ImageDescription": {
-        "value": ":Bird calling from the underbrush in a small mixed deciduous-coniferous forest, several other jays in the area.\n<dl><dd>Distance: &gt;5m</dd>\n<dd>Equipment: Tascam DR-100mkIII + Sennheiser ME66/K6 + Rycote Super Softie</dd>\n<dd>Edits: -6dB high-pass filter at 500Hz</dd>\n<dd>bird-seen:no</dd>\n<dd>playback-used:no</dd>\n<dd><b>Common name:</b> Eurasian Jay</dd>\n<dd><b>Type:</b> call</dd>\n<dd><b>Genus:</b> Garrulus</dd>\n<dd><b>Species:</b> glandarius</dd>\n<dd><b>Location:</b> Durmignat, Puy-de-Dôme, Auvergne-Rhône-Alpes</dd>\n<dd><b>Country:</b> France</dd>\n<dd><b>Elevation:</b> 500 m</dd></dl>",
+        "value": ":Bird calling from the underbrush in a small mixed deciduous-coniferous forest, several other jays in the area.\n<dl><dd>Distance: &gt;5m</dd>\n<dd>Equipment: Tascam DR-100mkIII + Sennheiser ME66/K6 + Rycote Super Softie</dd>\n<dd>Edits: -6dB high-pass filter at 500Hz</dd>\n<dd>bird-seen:no</dd>\n<dd>playback-used:no</dd>\n<dd><b>Common name:</b> Eurasian Jay</dd>\n<dd><b>Type:</b> call</dd>\n<dd><b>Genus:</b> Garrulus</dd>\n<dd><b>Species:</b> glandarius</dd>\n<dd><b>Location:</b> Durmignat, Puy-de-D\u00f4me, Auvergne-Rh\u00f4ne-Alpes</dd>\n<dd><b>Country:</b> France</dd>\n<dd><b>Elevation:</b> 500 m</dd></dl>",
         "source": "commons-desc-page"
       },
       "DateTimeOriginal": {
@@ -784,7 +784,7 @@
         "source": "commons-desc-page"
       },
       "Artist": {
-        "value": "Marie-Lan Taÿ Pamart",
+        "value": "Marie-Lan Ta\u00ff Pamart",
         "source": "commons-desc-page"
       },
       "LicenseShortName": {
@@ -844,7 +844,7 @@
         "hidden": ""
       },
       "Categories": {
-        "value": "Xeno-canto|Audio files of Dendrocopos major|Sound files uploaded by Fæ",
+        "value": "Xeno-canto|Audio files of Dendrocopos major|Sound files uploaded by F\u00e6",
         "source": "commons-categories",
         "hidden": ""
       },
@@ -879,7 +879,7 @@
         "source": "commons-desc-page"
       },
       "Artist": {
-        "value": "Benoît Van Hecke",
+        "value": "Beno\u00eet Van Hecke",
         "source": "commons-desc-page"
       },
       "LicenseShortName": {
@@ -959,5 +959,75 @@
     "source": "https://freesound.org/people/iainmccurdy/sounds/640245/",
     "url": "https://cdn.freesound.org/previews/640/640245_3655844-hq.mp3",
     "changes": "MP3 preview; runtime excerpt, peak normalization and edge fades."
+  },
+  {
+    "kind": "saiga",
+    "title": "Single Goat Bleating 2x",
+    "artist": "Kinoton",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "source": "https://freesound.org/people/Kinoton/sounds/581240/",
+    "url": "https://cdn.freesound.org/previews/581/581240_2247456-hq.mp3",
+    "note": "Domestic goat bleat plus a blackbuck snort, used as audio proxies for the saiga (no saiga recording under a free licence was found). Mono excerpt, loudness-normalised and joined with the other clips of this animal."
+  },
+  {
+    "kind": "saiga",
+    "title": "Antelope - Blackbuck; Snort, Single",
+    "artist": "TheKingOfGeeks360",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "source": "https://freesound.org/people/TheKingOfGeeks360/sounds/850008/",
+    "url": "https://cdn.freesound.org/previews/850/850008_15895934-hq.mp3",
+    "note": "Domestic goat bleat plus a blackbuck snort, used as audio proxies for the saiga (no saiga recording under a free licence was found). Mono excerpt, loudness-normalised and joined with the other clips of this animal."
+  },
+  {
+    "kind": "saiga-calf",
+    "title": "Baby goat bleating",
+    "artist": "jsbarrett",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "source": "https://freesound.org/people/jsbarrett/sounds/200333/",
+    "url": "https://cdn.freesound.org/previews/200/200333_3159560-hq.mp3",
+    "note": "Baby-goat bleat used as an audio proxy for the saiga calf. Mono excerpt, loudness-normalised and joined with the other clips of this animal."
+  },
+  {
+    "kind": "little-suslik",
+    "title": "Ground Squirrel First Chirp",
+    "artist": "burgersmoke",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "source": "https://freesound.org/people/burgersmoke/sounds/640992/",
+    "url": "https://cdn.freesound.org/previews/640/640992_392990-hq.mp3",
+    "note": "Real ground-squirrel chirps (field recordings) used for the little ground squirrel. Mono excerpt, loudness-normalised and joined with the other clips of this animal."
+  },
+  {
+    "kind": "little-suslik",
+    "title": "Ground Squirrel Second Chirp",
+    "artist": "burgersmoke",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "source": "https://freesound.org/people/burgersmoke/sounds/640993/",
+    "url": "https://cdn.freesound.org/previews/640/640993_392990-hq.mp3",
+    "note": "Real ground-squirrel chirps (field recordings) used for the little ground squirrel. Mono excerpt, loudness-normalised and joined with the other clips of this animal."
+  },
+  {
+    "kind": "little-suslik",
+    "title": "Ground Squirrel 2 Chirps Near Its Den",
+    "artist": "burgersmoke",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "source": "https://freesound.org/people/burgersmoke/sounds/640990/",
+    "url": "https://cdn.freesound.org/previews/640/640990_392990-hq.mp3",
+    "note": "Real ground-squirrel chirps (field recordings) used for the little ground squirrel. Mono excerpt, loudness-normalised and joined with the other clips of this animal."
+  },
+  {
+    "kind": "bustard",
+    "title": "Avutarda.mp3",
+    "artist": "rockeso3",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "source": "https://freesound.org/people/rockeso3/sounds/521446/",
+    "url": "https://cdn.freesound.org/previews/521/521446_3454578-hq.mp3",
+    "note": "Field recording of a great bustard (Avutarda). Mono excerpt, loudness-normalised and joined with the other clips of this animal."
   }
 ]

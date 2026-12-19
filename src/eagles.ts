@@ -10,8 +10,10 @@ import type { SnakeKind } from './snake';
  * the open, circles it, stoops from the sky, seizes it in its talons and carries it, shrieking and thrashing, to the big eyrie in a
  * tall tree, where four eaglets beg for it.
  */
-export type PreyKind = 'rat' | 'frog' | 'snake';
-export const preyKinds: PreyKind[] = ['rat', 'frog', 'snake'];
+export type PreyKind = 'rat' | 'frog' | 'snake' | 'fish';
+/** The land quarry; fish are taken only from a big lake. */
+export type LandPrey = 'rat' | 'frog' | 'snake';
+export const preyKinds: LandPrey[] = ['rat', 'frog', 'snake'];
 export type EagleState = 'soar' | 'scout' | 'stoop' | 'grab' | 'carry' | 'approach' | 'land' | 'feed' | 'takeoff';
 
 /** Seconds into the walk when each eagle first hunts, and the pause between later hunts (each eagle hunts only every few minutes). */
@@ -24,12 +26,30 @@ export interface EagleField {
   ground(x: number, z: number): number;
   /** Half-width of the playable square. */
   limit: number;
+  /** True inside the playable world, `margin` metres from its edge. */
+  inside?: (x: number, z: number, margin: number) => boolean;
   /** Free radius (metres, capped around 8) of open ground around a point: below zero means unusable (water, trunk). */
   clearance(x: number, z: number): number;
   /** A fresh rat model (group, head toward +z, feet on y = 0, optionally `userData.jaw`). */
   makeRat(): THREE.Group;
+  /** How plentiful each land quarry is at a spot (0 = none there): frogs by water, snakes and rodents on dry ground, no frogs in the desert. */
+  preyWeights?(x: number, z: number): Record<LandPrey, number>;
+  /** A big lake the eagles may fish: surface height (undefined on land), the water's depth, a fish model of about a metre long scale-free, and its splash and ripples. */
+  lake?: EagleLake;
   /** Eyrie: trunk position and radius, nest height above the ground and which way the nest sits from the trunk (radians, 0 = +x). */
   nest: { trunk: THREE.Vector3; trunkRadius: number; height: number; side: number };
+}
+
+export interface EagleLake {
+  /** Height of the lake surface at a point, or undefined away from the lake. */
+  level(x: number, z: number): number | undefined;
+  depth(x: number, z: number): number;
+  /** Distance to the shoreline, negative on the water. */
+  shore(x: number, z: number): number;
+  /** A fish model, head toward +z, of any size (it is rescaled to a size an eagle can lift). */
+  makeFish(): { mesh: THREE.Object3D; kind: string };
+  ripple?(x: number, z: number, size: number): void;
+  splash?(x: number, y: number, z: number, strength: number): void;
 }
 
 export interface Prey {
@@ -46,6 +66,8 @@ export interface Prey {
   snake?: { mesh: THREE.Group; body: THREE.Mesh; head: THREE.Object3D; jaw: THREE.Object3D; tongue: THREE.Object3D; spine: Float32Array; length: number; kind: SnakeKind; k: number };
   site: { x: number; z: number };
   velocity: THREE.Vector2;
+  /** A fish: its model, the next time it stirs the surface. */
+  fish?: { body: THREE.Object3D; ripple: number };
 }
 
 export interface Eagle {
@@ -66,6 +88,8 @@ export interface Eagle {
   carried: number; screamAt: number; feedBeat: number; dived: boolean; lastTurn: number;
 }
 
+/** Seconds the adult spends feeding: four tear-and-offer rounds, one per eaglet, and the share of the prey each round uses up. */
+const feedRound = 3.2, feedDuration = 12.9, feedShare = 0.22;
 const tmpTarget = new THREE.Vector3(), tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
 const clamp = THREE.MathUtils.clamp;
 const smoothstep = (t: number) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
@@ -92,6 +116,14 @@ export class EagleLife {
   private begTarget = 0;
   private readonly chickBeg: number[] = [];
   private readonly nestFloor = new THREE.Vector3();
+  /** Yaw the feeding adult stands at; by default facing the trunk, until a lookout is set with `faceLookout`. */
+  private feedYaw: number;
+  /** A torn-off strip of prey carried from the adult's beak to a chick's mouth. */
+  private readonly morsel = new THREE.Group();
+  private readonly morselSkin: THREE.Mesh;
+  /** Seconds left of each eaglet's swallow, and the round it was last fed in (so it gulps once). */
+  private readonly gulp: number[] = [];
+  private fedRound = -1;
 
   constructor(parent: THREE.Object3D, field: EagleField, random: () => number) {
     this.field = field; this.random = random; this.parent = parent;
@@ -108,6 +140,13 @@ export class EagleLife {
       chick.group.rotation.y = Math.atan2(this.nest.perch.x - chick.home.x, this.nest.perch.z - chick.home.z);
     });
     this.nestOrigin.copy(this.nestFloor);
+    this.feedYaw = Math.atan2(-outward.x, -outward.z);
+    const flesh = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshStandardMaterial({ color: '#a63d38', roughness: 0.55 }));
+    flesh.scale.set(0.022, 0.014, 0.04);
+    this.morselSkin = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshStandardMaterial({ color: '#6f8a3c', roughness: 0.6 }));
+    this.morselSkin.scale.set(0.016, 0.008, 0.03); this.morselSkin.position.set(0, 0.011, -0.004);
+    this.morsel.add(flesh, this.morselSkin); this.morsel.visible = false; this.nest.group.add(this.morsel);
+    this.nest.eaglets.forEach(() => this.gulp.push(0));
     parent.add(this.nest.group); this.nest.group.updateMatrixWorld(true);
     for (let index = 0; index < eagleCount; index++) {
       const rig = createEagle(); rig.group.scale.setScalar(eagleScale); parent.add(rig.group);
@@ -159,7 +198,11 @@ export class EagleLife {
     eagle.rig.group.rotation.set(-eagle.pitch, eagle.yaw, eagle.roll, 'YXZ');
   }
 
-  private ground(x: number, z: number): number { return this.field.ground(x, z); }
+  /** Height of the ground, or of the lake's surface where there is water: the eagles skim over a lake instead of sinking into it. */
+  private ground(x: number, z: number): number {
+    const floor = this.field.ground(x, z), water = this.field.lake?.level(x, z);
+    return water !== undefined && water > floor ? water : floor;
+  }
 
   /** Pursues `target` at `speed` with limited turn and pitch rates, banking into turns. */
   private steer(eagle: Eagle, target: THREE.Vector3, speed: number, delta: number, turn = 1, dive = 0.5, climb = 0.45, pitchRate = 0.7): void {
@@ -179,6 +222,14 @@ export class EagleLife {
   private orbitTarget(eagle: Eagle, out: THREE.Vector3, altitude: number): THREE.Vector3 {
     const { center, radius } = eagle.orbit, angle = Math.atan2(eagle.position.z - center.y, eagle.position.x - center.x) + eagle.direction * 0.45;
     return out.set(center.x + Math.cos(angle) * radius, altitude, center.y + Math.sin(angle) * radius);
+  }
+
+  /** Turns the feeding adult to show a three-quarter profile (never its back) to a lookout at `point`, so the chicks and the prey are seen. */
+  faceLookout(point: THREE.Vector3): void {
+    const toward = Math.atan2(point.x - this.nestOrigin.x, point.z - this.nestOrigin.z), inward = this.outward().negate();
+    const candidates = [toward + Math.PI / 2 - 0.35, toward - Math.PI / 2 + 0.35];
+    // Of the two profiles, take the one whose beak points toward the middle of the nest, where the chicks sit.
+    this.feedYaw = candidates.reduce((best, yaw) => Math.sin(yaw) * inward.x + Math.cos(yaw) * inward.z > Math.sin(best) * inward.x + Math.cos(best) * inward.z ? yaw : best);
   }
 
   /** Outward from the trunk, the side of the nest an arriving bird approaches from. */
@@ -254,7 +305,7 @@ export class EagleLife {
       case 'land': {
         const k = smoothstep(eagle.timer / 1.5), perch = this.perchPoint(tmpTarget); perch.y += 0.36;
         position.lerpVectors(eagle.from, perch, k);
-        const face = Math.atan2(-this.outward().x, -this.outward().z);
+        const face = this.feedYaw;
         eagle.yaw = eagle.fromYaw + angleDifference(face, eagle.fromYaw) * k;
         eagle.pitch += (0.5 - eagle.pitch) * Math.min(1, delta * 3) * (1 - k); eagle.roll += (0 - eagle.roll) * Math.min(1, delta * 4);
         eagle.speed = 3 * (1 - k); eagle.perch = k;
@@ -267,8 +318,15 @@ export class EagleLife {
         this.perchPoint(position); position.y += 0.36;
         eagle.feedBeat += delta;
         // The adult tears morsels (head down, tugging) and holds them up to the chicks in turn.
-        if (prey) { prey.vigor = 0; if (eagle.timer > 7) prey.appear = Math.max(0, 1 - (eagle.timer - 7) / 2.6); }
-        if (eagle.timer > 10.5) { eagle.state = 'takeoff'; eagle.timer = 0; eagle.from.copy(position); this.begTarget = 0; if (prey) prey.state = 'gone'; eagle.prey = undefined; }
+        if (prey) {
+          // Each tearing spell takes a strip off the prey (it tugs and jerks as the beak pulls), so it dwindles with every chick fed.
+          const { beat, cycle } = this.feedPlan(eagle), tearing = cycle < 0.5 ? Math.sin(eagle.feedBeat * 5) * (1 - cycle * 2) : 0;
+          prey.vigor = 0; prey.appear = Math.max(0, 1 - feedShare * (beat + smoothstep(cycle / 0.5)));
+          const base = prey.group.userData.nestBase as THREE.Vector3 | undefined;
+          if (base) prey.group.position.set(base.x + Math.sin(this.feedYaw) * tearing * 0.025, base.y, base.z + Math.cos(this.feedYaw) * tearing * 0.025);
+          prey.group.rotation.y = 0.7 + tearing * 0.08;
+        }
+        if (eagle.timer > feedDuration) { eagle.state = 'takeoff'; eagle.timer = 0; eagle.from.copy(position); this.begTarget = 0; if (prey) prey.state = 'gone'; eagle.prey = undefined; }
         break;
       }
       case 'takeoff': {
@@ -305,7 +363,7 @@ export class EagleLife {
     for (let attempt = 0; attempt < 140; attempt++) {
       const angle = attempt % 4 === 3 ? this.random() * Math.PI * 2 : facing + (this.random() - 0.5) * 2.2, distance = 14 + this.random() * 20;
       const x = viewer.x + Math.sin(angle) * distance, z = viewer.z + Math.cos(angle) * distance;
-      if (Math.abs(x) > this.field.limit - 8 || Math.abs(z) > this.field.limit - 8) continue;
+      if (this.field.inside ? !this.field.inside(x, z, 8) : (Math.abs(x) > this.field.limit - 8 || Math.abs(z) > this.field.limit - 8)) continue;
       const clear = this.field.clearance(x, z);
       if (clear < 2.2) continue;
       const score = Math.min(clear, 7) * 1.2 - Math.abs(distance - 22) * 0.1 + this.random() * 1.5 - (nearNest ? Math.hypot(x - this.nestOrigin.x, z - this.nestOrigin.z) * 0.035 : 0);
@@ -314,11 +372,46 @@ export class EagleLife {
     return best;
   }
 
+  /** The land quarry that fits the place: weighted by what lives there, and not the same as last time when there is a choice. */
+  private pickLandPrey(site: { x: number; z: number }): LandPrey {
+    const weights = this.field.preyWeights?.(site.x, site.z) ?? { rat: 1, frog: 1, snake: 1 };
+    let options = preyKinds.filter(kind => weights[kind] > 0 && kind !== this.lastPrey);
+    if (!options.length) options = preyKinds.filter(kind => weights[kind] > 0);
+    if (!options.length) options = preyKinds;
+    const total = options.reduce((sum, kind) => sum + Math.max(weights[kind], 0.01), 0);
+    let pick = this.random() * total;
+    for (const kind of options) { pick -= Math.max(weights[kind], 0.01); if (pick <= 0) return kind; }
+    return options[options.length - 1];
+  }
+
+  /** Open deep water 14-46 m from the walker, preferably ahead, when the walker is near enough to the lake to watch; and only now and then. */
+  pickWaterSite(viewer: THREE.Vector3): { x: number; z: number } | undefined {
+    const lake = this.field.lake; if (!lake) return undefined;
+    const shore = lake.shore(viewer.x, viewer.z);
+    if (shore > 64 || this.random() > (shore < 30 ? 0.8 : 0.5)) return undefined;
+    const facing = Math.atan2(this.facing.x, this.facing.z);
+    let best: { x: number; z: number } | undefined, bestScore = -Infinity;
+    for (let attempt = 0; attempt < 120; attempt++) {
+      const angle = attempt % 3 === 2 ? this.random() * Math.PI * 2 : facing + (this.random() - 0.5) * 2.4, distance = 14 + this.random() * 32;
+      const x = viewer.x + Math.sin(angle) * distance, z = viewer.z + Math.cos(angle) * distance;
+      if (this.field.inside && !this.field.inside(x, z, 4)) continue;
+      // Deep enough all round that the fish has room to dart, clear of the shore, the pier and the boat.
+      let deep = lake.depth(x, z) > 1.6 && lake.shore(x, z) < -7;
+      for (let side = 0; deep && side < 4; side++) deep = lake.depth(x + Math.cos(side * 1.571) * 4, z + Math.sin(side * 1.571) * 4) > 1.1;
+      if (!deep) continue;
+      const score = -Math.abs(distance - 24) * 0.1 + this.random() * 1.5 - Math.abs(Math.atan2(Math.sin(angle - facing), Math.cos(angle - facing))) * 0.5;
+      if (score > bestScore) { bestScore = score; best = { x, z }; }
+    }
+    return best;
+  }
+
   private beginHunt(eagle: Eagle, viewer: THREE.Vector3): void {
-    const site = this.pickSite(viewer);
+    // Beside a big lake an eagle often fishes instead: a fish near the surface, seized from the water.
+    const water = this.field.lake ? this.pickWaterSite(viewer) : undefined;
+    const site = water ?? this.pickSite(viewer);
     if (!site) { eagle.nextHuntAt = this.elapsed + 6; return; }
-    const options = preyKinds.filter(kind => kind !== this.lastPrey), kind = options[Math.floor(this.random() * options.length)];
-    this.lastPrey = kind;
+    const kind = water ? 'fish' : this.pickLandPrey(site);
+    if (!water) this.lastPrey = kind as LandPrey;
     const prey = this.spawnPrey(kind, site);
     eagle.prey = prey; eagle.state = 'scout'; eagle.timer = 0; eagle.scoutFor = 9 + this.random() * 4; eagle.orbit.radius = Math.max(eagle.orbit.radius, 22);
     this.sound('eagle-cry', eagle.position, viewer, 1);
@@ -333,6 +426,10 @@ export class EagleLife {
     this.place(eagle); eagle.rig.group.updateMatrixWorld(true); prey.group.updateMatrixWorld(true);
     eagle.rig.carry.attach(prey.group);
     prey.state = 'held'; prey.heldFor = 0; prey.fleeing = false; prey.vigor = 1; prey.screamAt = 0; prey.speed = 0;
+    if (prey.kind === 'fish') {
+      const level = this.ground(prey.x, prey.z), lake = this.field.lake;
+      lake?.splash?.(eagle.position.x, level, eagle.position.z, 1.1); lake?.ripple?.(eagle.position.x, eagle.position.z, 1.6);
+    }
     this.scream(prey, eagle.position, viewer);
   }
 
@@ -340,12 +437,17 @@ export class EagleLife {
     const prey = eagle.prey; if (!prey) return;
     this.nest.group.attach(prey.group);
     prey.state = 'nest'; prey.vigor = 0;
-    prey.group.position.set(this.nest.perch.x * 0.78, this.nest.perch.y - 0.06, this.nest.perch.z * 0.78); prey.group.rotation.set(0, 0.7, 0); prey.group.scale.setScalar(1);
+    prey.group.position.set(this.nest.perch.x * 0.85 + Math.sin(this.feedYaw) * 0.3, this.nest.perch.y - 0.06, this.nest.perch.z * 0.85 + Math.cos(this.feedYaw) * 0.3); prey.group.rotation.set(0, 0.7, 0); prey.group.scale.setScalar(1);
+    prey.group.userData.nestBase = prey.group.position.clone();
+    const skin = prey.kind === 'frog' ? '#6f8a3c' : prey.kind === 'rat' ? '#7a6a5a' : prey.kind === 'fish' ? '#9aa38c' : '#6d7a43';
+    if (prey.fish) { prey.group.rotation.set(0, 0.7, Math.PI / 2); prey.fish.body.rotation.set(0, 0, 0); prey.group.position.y += 0.03; }
+    (this.morselSkin.material as THREE.MeshStandardMaterial).color.set(skin); this.morsel.userData.snake = prey.kind === 'snake';
     if (prey.snake) this.poseSnake(prey, 0, 'nest');
     if (prey.frog) poseFrog(prey.frog, { crouch: 0.4, extend: 0.5, kick: 0, mouth: 0, breath: 0, time: this.elapsed });
   }
 
   private scream(prey: Prey, at: THREE.Vector3, viewer: THREE.Vector3): void {
+    if (prey.kind === 'fish') { prey.screamAt = this.elapsed; return; }
     const sound: EagleSound = prey.kind === 'rat' ? 'rat-squeal' : prey.kind === 'frog' ? 'frog-scream' : 'snake-hiss';
     this.sound(sound, at, viewer, 1);
     prey.screamAt = this.elapsed;
@@ -367,6 +469,12 @@ export class EagleLife {
       prey.rat = { jaw: rat.userData.jaw as THREE.Object3D | undefined, body: rat };
     } else if (kind === 'frog') {
       const rig = createFrog(); rig.group.scale.setScalar(1.6); group.add(rig.group); prey.frog = rig; prey.size = { height: 0.1, length: 0.2 };
+    } else if (kind === 'fish') {
+      const { mesh } = this.field.lake!.makeFish(), box = new THREE.Box3().setFromObject(mesh), size = box.getSize(new THREE.Vector3());
+      // Whatever the species, a fish an eagle can carry: about half a metre.
+      const length = 0.42 + this.random() * 0.14, scale = length / Math.max(size.z, size.x, 0.01);
+      mesh.scale.multiplyScalar(scale); mesh.position.y = 0;
+      group.add(mesh); prey.fish = { body: mesh, ripple: 0 }; prey.size = { height: 0.1, length };
     } else {
       const snakeKind: SnakeKind = (['grass-snake', 'smooth-snake', 'adder'] as const)[Math.floor(this.random() * 3)], length = 0.62 + this.random() * 0.2;
       const mesh = createSnake(snakeKind, length); group.add(mesh);
@@ -374,7 +482,7 @@ export class EagleLife {
       prey.size = { height: 0.04, length };
       this.poseSnake(prey, 0, 'ground');
     }
-    group.position.set(prey.x, this.ground(prey.x, prey.z), prey.z); group.rotation.y = prey.heading; group.scale.setScalar(0.01);
+    group.position.set(prey.x, this.ground(prey.x, prey.z) - (kind === 'fish' ? 0.07 : 0), prey.z); group.rotation.y = prey.heading; group.scale.setScalar(0.01);
     this.parent.add(group); this.prey.push(prey);
     return prey;
   }
@@ -433,6 +541,8 @@ export class EagleLife {
       if (prey.rat!.jaw) prey.rat!.jaw.rotation.x = prey.wait > 0 ? (0.1 + 0.1 * Math.sin(prey.clock * 20)) : 0;
       body.rotation.y = Math.sin(prey.clock * 9) * 0.05 * running;
       prey.group.position.set(prey.x, this.ground(prey.x, prey.z), prey.z);
+    } else if (prey.kind === 'fish') {
+      this.swimPrey(prey, delta, run, toSite);
     } else {
       // Snake: unhurried slither with a flicking tongue; speeds up in alarm.
       prey.speed += ((run ? 0.9 : 0.4) - prey.speed) * Math.min(1, delta * 2);
@@ -448,6 +558,23 @@ export class EagleLife {
     prey.velocity.set((prey.x - before.x) / Math.max(delta, 1e-4), (prey.z - before.z) / Math.max(delta, 1e-4));
     if (prey.kind !== 'frog') prey.group.rotation.y = prey.heading; else prey.group.rotation.y = prey.heading;
     prey.group.scale.setScalar(Math.max(0.01, smoothstep(prey.appear)));
+  }
+
+  /** A fish idles just under the surface, the back and fin showing, drifting and turning; it bolts when the eagle's shadow falls. */
+  private swimPrey(prey: Prey, delta: number, run: boolean, toSite: number): void {
+    const lake = this.field.lake!, fish = prey.fish!;
+    prey.speed += ((run ? 2.8 : 0.32) - prey.speed) * Math.min(1, delta * 3);
+    const turn = toSite > 5 && !run ? angleDifference(Math.atan2(prey.site.x - prey.x, prey.site.z - prey.z), prey.heading) * 1.2 : Math.sin(prey.clock * 0.6 + prey.seed) * 0.7;
+    prey.heading += clamp(turn, -2, 2) * delta;
+    // Turn away from shallows and the shore.
+    const ahead = 1.2 + prey.speed;
+    if (lake.depth(prey.x + Math.sin(prey.heading) * ahead, prey.z + Math.cos(prey.heading) * ahead) < 1) prey.heading += 3 * delta;
+    prey.x += Math.sin(prey.heading) * prey.speed * delta; prey.z += Math.cos(prey.heading) * prey.speed * delta;
+    const wag = Math.sin(prey.clock * (5 + prey.speed * 6)) * (0.1 + prey.speed * 0.1);
+    fish.body.rotation.y = wag; fish.body.rotation.z = Math.sin(prey.clock * 1.3) * 0.04;
+    prey.group.position.set(prey.x, this.ground(prey.x, prey.z) - 0.07 + Math.sin(prey.clock * 1.7) * 0.012, prey.z);
+    fish.ripple -= delta;
+    if (fish.ripple <= 0) { lake.ripple?.(prey.x, prey.z, run ? 0.9 : 0.35); fish.ripple = run ? 0.18 : 1.1 + this.random() * 0.8; }
   }
 
   /** Ring positions for a snake: crawling along the ground, hanging from the eagle's feet, or lying in the nest. */
@@ -502,6 +629,11 @@ export class EagleLife {
       prey.group.position.lerp(tmpA.set(0, -0.07, 0.01), blend);
       prey.group.rotation.set(0.5 + jerk * 0.3 * vigor, prey.group.rotation.y + (0 - prey.group.rotation.y) * blend, twist * 0.3 * vigor);
       poseFrog(prey.frog!, { crouch: 0.2, extend: 0.75, kick: vigor, mouth: 0.55 + 0.45 * Math.sin(t * 8), breath: 1, time: t });
+    } else if (prey.kind === 'fish') {
+      // Gripped across the middle, the head forward: it arches and flaps, the tail lashing from side to side.
+      prey.group.position.lerp(tmpA.set(0, -0.06, 0.02), blend);
+      prey.group.rotation.set(0.1 + jerk * 0.12 * vigor, prey.group.rotation.y + (0 - prey.group.rotation.y) * blend, twist * 0.45 * vigor);
+      prey.fish!.body.rotation.y = Math.sin(t * 22) * 0.45 * vigor; prey.fish!.body.rotation.z = Math.sin(t * 15 + 1) * 0.25 * vigor;
     } else {
       prey.group.position.lerp(tmpA.set(0, -0.02, 0.0), blend);
       prey.group.rotation.set(0, prey.group.rotation.y + (0 - prey.group.rotation.y) * blend, 0);
@@ -545,10 +677,10 @@ export class EagleLife {
         break;
       case 'feed': {
         target.spread = 0; target.splay = 0.2; target.tailFan = 0.15; target.tailPitch = 0; target.leg = 0.5; target.grip = 0.9;
-        const cycle = (eagle.feedBeat % 3.2) / 3.2, offer = smoothstep((cycle - 0.55) / 0.12) * smoothstep((0.95 - cycle) / 0.1);
+        const { cycle, chick } = this.feedPlan(eagle), offer = smoothstep((cycle - 0.55) / 0.12) * smoothstep((0.95 - cycle) / 0.1);
         // Tearing: head down with tugs; offering: head lifted toward the chicks, beak open.
-        target.headPitch = THREE.MathUtils.lerp(0.95 + Math.abs(Math.sin(eagle.feedBeat * 5)) * 0.25 * (cycle < 0.5 ? 1 : 0), -0.1, offer);
-        target.headYaw = offer * Math.sin(eagle.feedBeat * 0.6 + 1) * 0.9; target.beak = offer * 0.7 + (cycle < 0.5 ? Math.max(0, Math.sin(eagle.feedBeat * 5)) * 0.25 : 0);
+        target.headPitch = THREE.MathUtils.lerp(0.95 + Math.abs(Math.sin(eagle.feedBeat * 5)) * 0.25 * (cycle < 0.5 ? 1 : 0), 0.3, offer);
+        target.headYaw = offer * this.chickBearing(chick); target.beak = offer * 0.7 + (cycle < 0.5 ? Math.max(0, Math.sin(eagle.feedBeat * 5)) * 0.25 : 0);
         break;
       }
       case 'takeoff':
@@ -573,6 +705,38 @@ export class EagleLife {
 
   // --- Nest -----------------------------------------------------------------------------------------------------------------
 
+  /** Which tear-and-offer round the feeding adult is in, how far through it, and which eaglet gets this round's morsel. */
+  private feedPlan(eagle: Eagle): { beat: number; cycle: number; chick: number } {
+    const beat = Math.floor(eagle.feedBeat / feedRound);
+    return { beat, cycle: (eagle.feedBeat % feedRound) / feedRound, chick: beat % this.nest.eaglets.length };
+  }
+
+  /** Direction of an eaglet from the adult's beak, relative to the way the adult faces. */
+  private chickBearing(index: number): number {
+    const home = this.nest.eaglets[index].home, perch = this.nest.perch;
+    return clamp(angleDifference(Math.atan2(home.x - perch.x, home.z - perch.z), this.feedYaw), -1.3, 1.3);
+  }
+
+  /** Carries the morsel torn from the prey to the chosen eaglet, which reaches up, takes it and gulps it down. */
+  private animateMorsel(delta: number): void {
+    const feeder = this.eagles.find(eagle => eagle.state === 'feed');
+    for (let index = 0; index < this.gulp.length; index++) this.gulp[index] = Math.max(0, this.gulp[index] - delta);
+    if (!feeder || !feeder.prey) { this.morsel.visible = false; this.fedRound = -1; return; }
+    const { beat, cycle, chick } = this.feedPlan(feeder), eaglet = this.nest.eaglets[chick];
+    this.nest.group.updateMatrixWorld(true); feeder.rig.group.updateMatrixWorld(true);
+    const beak = this.nest.group.worldToLocal(feeder.rig.head.localToWorld(tmpA.set(0, -0.045, 0.105)));
+    const mouth = this.nest.group.worldToLocal(eaglet.head.localToWorld(tmpB.set(0, -0.025, 0.09)));
+    const grown = smoothstep((cycle - 0.4) / 0.08);
+    let scale = 0;
+    if (cycle >= 0.4 && cycle < 0.78) { this.morsel.position.copy(beak); scale = grown; }
+    else if (cycle >= 0.78 && cycle < 0.9) { const k = smoothstep((cycle - 0.78) / 0.12); this.morsel.position.lerpVectors(beak, mouth, k); this.morsel.position.y += Math.sin(k * Math.PI) * 0.03; scale = 1; }
+    else if (cycle >= 0.9 && cycle < 0.97) { this.morsel.position.copy(mouth); scale = 1 - smoothstep((cycle - 0.9) / 0.07); }
+    if (cycle >= 0.9 && this.fedRound !== beat) { this.fedRound = beat; this.gulp[chick] = 0.9; }
+    this.morsel.visible = scale > 0.02; this.morsel.scale.setScalar(Math.max(0.001, scale));
+    this.morsel.rotation.set(0, this.feedYaw, 0);
+    if (this.morsel.userData.snake) this.morsel.scale.z *= 1.8;
+  }
+
   private animateEaglets(delta: number, viewer: THREE.Vector3): void {
     this.beg += (this.begTarget - this.beg) * Math.min(1, delta * 2.5);
     const feeding = this.eagles.some(eagle => eagle.state === 'feed' || eagle.state === 'land');
@@ -588,13 +752,20 @@ export class EagleLife {
         calm * Math.sin(t * 0.35 + phase * 2) * 0.6 + b * Math.sin(t * 3.1 + phase) * 0.25, 0,
       );
       chick.head.position.y = 0.22 + b * 0.07; chick.head.position.z = 0.12 + b * 0.04;
+      // The chick being fed stretches up to the beak with its mouth wide, then gulps the morsel down.
+      const feeder = this.eagles.find(eagle => eagle.state === 'feed' && eagle.prey), plan = feeder ? this.feedPlan(feeder) : undefined;
+      const reach = plan && plan.chick === index ? smoothstep((plan.cycle - 0.55) / 0.12) * smoothstep((0.93 - plan.cycle) / 0.05) : 0, swallow = this.gulp[index] > 0 ? Math.sin((1 - this.gulp[index] / 0.9) * Math.PI) : 0;
+      chick.head.rotation.x += -reach * 0.6 + swallow * (0.55 + 0.2 * Math.sin(t * 22));
+      chick.head.position.y += reach * 0.05; chick.head.position.z += reach * 0.03;
       chick.jaw.rotation.x = b * (0.65 + 0.35 * Math.sin(t * 13 + phase)) + calm * Math.max(0, Math.sin(t * 0.9 + phase * 3) - 0.92) * 4;
+      chick.jaw.rotation.x = Math.max(chick.jaw.rotation.x, reach * 0.9) * (1 - swallow * 0.8);
       const mouth = chick.head.userData.mouth as THREE.Object3D | undefined; if (mouth) mouth.visible = chick.jaw.rotation.x > 0.12;
       chick.wings.forEach((wing, side) => { wing.rotation.z = (side ? -1 : 1) * b * (0.35 + 0.35 * Math.sin(t * 22 + phase + side)); });
       chick.group.position.y = chick.home.y + b * 0.025 * Math.abs(Math.sin(t * 9 + phase));
       chick.group.scale.y = chick.size * (1 + b * 0.12);
     });
     if (feeding) this.begTarget = 1;
+    this.animateMorsel(delta);
     this.nestChatter(viewer, delta);
   }
 

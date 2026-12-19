@@ -331,6 +331,9 @@ export interface FrogOptions {
   stones?: FrogStone[];
   /** How many frogs begin out on a log or stone instead of in the grass. */
   onPerches?: number;
+  /** Force every frog into one habitat, and give them no logs or stones to bask on (frogs of a mountain brook). */
+  habitat?: 'pond' | 'river';
+  noPerches?: boolean;
 }
 
 const pondFrogs = 11;
@@ -354,7 +357,7 @@ export class FrogLife {
   constructor(parent: THREE.Object3D, field: WaterField, random: () => number, props: PondProps, options: FrogOptions = {}) {
     this.field = field; this.random = random; this.props = props; this.options = options;
     this.stones = options.stones ?? [];
-    this.perches = planFrogPerches(field, props, this.stones);
+    this.perches = options.noPerches ? [] : planFrogPerches(field, props, this.stones);
     const count = options.count ?? frogPopulation;
     for (let index = 0; index < count; index++) this.spawn(parent, index);
   }
@@ -381,7 +384,7 @@ export class FrogLife {
   private spawn(parent: THREE.Object3D, index: number): void {
     const mesh = createFrog(); mesh.rotation.order = 'YXZ'; parent.add(mesh); mesh.userData.animalKind = 'frog';
     const animal: AnimalInstance = { kind: 'frog', mesh, mood: 'idle', direction: new THREE.Vector3(0, 0, 1), phase: this.random() * 6, home: new THREE.Vector3() };
-    const habitat = index < pondFrogs ? 'pond' : 'river';
+    const habitat = this.options.habitat ?? (index < pondFrogs ? 'pond' : 'river');
     const frog: Frog = {
       mesh, animal, index, seed: this.random() * 100, state: 'sit', x: 0, y: 0, z: 0, heading: 0, pitch: 0, roll: 0, home: { x: 0, z: 0 }, habitat,
       panic: false, leaving: false, timer: 0, pause: 0, nextCroak: 0, croakAt: -99, alerted: false, kick: 0, ext: 0, arm: 0, look: 0, crouch: 0, breath: 0, swimTime: 0, rippleAt: 0,

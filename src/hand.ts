@@ -170,6 +170,9 @@ interface Digit {
   lengths: number[];
 }
 
+/** Offsets (m) from the wrist-to-knuckle midpoint to the hollow of the palm, along the fingers and away from the thumb. */
+const PALM_ALONG = 0.008, PALM_ACROSS = 0.04;
+
 export class HandRig {
   readonly group = new THREE.Group();
   private readonly skeleton = new THREE.Group();
@@ -603,6 +606,39 @@ export class HandRig {
   }
 
   // The held object hangs from a pivot at the wrist, so it turns with the hand while the forearm turns less.
+  /** The palm's frame in world space from the skeleton: its middle, the direction of the fingers, across, and the normal pointing out of the palm (the side the fingers curl towards). */
+  palmFrame(): { origin: THREE.Vector3; along: THREE.Vector3; across: THREE.Vector3; normal: THREE.Vector3 } {
+    const model = this.model!;
+    this.group.updateMatrixWorld(true);
+    const at = (bone: THREE.Object3D) => bone.getWorldPosition(new THREE.Vector3());
+    const wrist = at(model.handBone), knuckles = new THREE.Vector3(), tips = new THREE.Vector3();
+    for (const finger of model.fingers) { knuckles.add(at(finger.chain[0])); tips.add(at(finger.chain[finger.chain.length - 1])); }
+    knuckles.divideScalar(model.fingers.length); tips.divideScalar(model.fingers.length);
+    const along = new THREE.Vector3().subVectors(knuckles, wrist).normalize();
+    const side = new THREE.Vector3().subVectors(at(model.fingers[0].chain[0]), at(model.fingers[model.fingers.length - 1].chain[0])).normalize();
+    const normal = new THREE.Vector3().crossVectors(along, side).normalize();
+    if (normal.dot(new THREE.Vector3().subVectors(tips, knuckles)) < 0) normal.negate();
+    const across = new THREE.Vector3().crossVectors(normal, along).normalize();
+    // The thumb's side of the palm: nudge the centre away from it so the heap sits in the hollow, not on the thumb's root.
+    const thumb = at(model.thumb[0]).sub(wrist);
+    const origin = new THREE.Vector3().lerpVectors(wrist, knuckles, 0.68).addScaledVector(along, PALM_ALONG).addScaledVector(across, thumb.dot(across) > 0 ? -PALM_ACROSS : PALM_ACROSS);
+    return { origin, along, across, normal };
+  }
+
+  /** Skin vertices of the posed hand in world space (flat xyz list), for resting objects on its surface. */
+  skinPoints(): Float32Array {
+    const model = this.model;
+    if (!model) return new Float32Array(0);
+    this.group.updateMatrixWorld(true);
+    model.mesh.skeleton.update();
+    const count = model.mesh.geometry.attributes.position.count, points = new Float32Array(count * 3), vertex = new THREE.Vector3();
+    for (let index = 0; index < count; index++) {
+      model.mesh.getVertexPosition(index, vertex).applyMatrix4(model.mesh.matrixWorld);
+      points[index * 3] = vertex.x; points[index * 3 + 1] = vertex.y; points[index * 3 + 2] = vertex.z;
+    }
+    return points;
+  }
+
   mount(display: THREE.Object3D, anchor: THREE.Vector3): void {
     this.mounted = display;
     this.anchor.copy(anchor);

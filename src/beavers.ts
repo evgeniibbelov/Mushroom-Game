@@ -55,8 +55,8 @@ export function planDam(field: BeaverField, seed = 31): DamPiece[] {
         const ground = Math.max(field.ground(cx + centre - length / 2, zd), field.ground(cx + centre, zd), field.ground(cx + centre + length / 2, zd));
         const y = ground + 0.03 + radius + layer * layerStep;
         if (y + radius > crest) continue;
-        // Sloping, bowed footprint: the upstream face is gentle, the crest sits on the downstream side of the base.
-        const z = zd - 0.9 * (1 - u * u) + (0.45 * rise) - thickness / 2 + (row + 0.5) * thickness / rows + (random() - 0.5) * 0.14;
+        // Sloping, bowed footprint: the upstream face (higher z) is gentle, the crest sits on the downstream side of the base.
+        const z = zd + 0.9 * (1 - u * u) - (0.45 * rise) + thickness / 2 - (row + 0.5) * thickness / rows + (random() - 0.5) * 0.14;
         pieces.push({
           x: cx + centre, y, z, yaw: (random() - 0.5) * 0.5 - Math.atan(1.8 * u / half),
           roll: Math.atan2(field.ground(cx + centre + length / 2, zd) - field.ground(cx + centre - length / 2, zd), length) * 0.5 * (1 - rise) + (random() - 0.5) * 0.08,
@@ -338,7 +338,7 @@ export class BeaverLife {
     this.group.add(this.dam.group);
     const material = saplingMaterial(), placer = generator(907);
     for (let attempt = 0; attempt < 200 && this.saplings.length < 11; attempt++) {
-      const z = field.damZ - 11.5 + placer() * 12, x = field.center(z) - field.edge(z, -1) - 1.4 - placer() * 5.2;
+      const z = field.damZ + 11.5 - placer() * 12, x = field.center(z) - field.edge(z, -1) - 1.4 - placer() * 5.2;
       if (this.saplings.some(other => Math.hypot(other.x - x, other.z - z) < 1.5)) continue;
       const sapling = new Sapling(x, field.ground(x, z), z, 1000 + this.saplings.length * 17, material);
       this.saplings.push(sapling); this.group.add(sapling.pivot, sapling.stump);
@@ -368,7 +368,7 @@ export class BeaverLife {
     this.reported = this.progress; this.field.setProgress(this.progress);
     this.beavers.forEach((beaver, index) => {
       this.dropCarry(beaver);
-      const z = this.field.damZ - 5 - index * 3.5, x = this.field.center(z) + (index ? 1.1 : -1.0);
+      const z = this.field.damZ + 5 + index * 3.5, x = this.field.center(z) + (index ? 1.1 : -1.0);
       Object.assign(beaver, { x, z, heading: this.random() * 6, speed: 0, mode: 'swim', steps: [], time: 0, rear: 0, sink: 0, chew: 0, arms: 0, headDown: 0, slap: -9, piece: -1, hidden: false, fleeing: false, swimming: true, food: false });
       beaver.y = (this.field.surface(x, z) ?? this.field.ground(x, z));
       Object.assign(beaver.animal, { mood: 'idle', warning: undefined }); delete beaver.mesh.userData.callAt;
@@ -391,20 +391,20 @@ export class BeaverLife {
   private depthAt(x: number, z: number): number { const level = this.field.surface(x, z); return level === undefined ? 0 : level - this.field.ground(x, z); }
   private deep(x: number, z: number): boolean { return this.depthAt(x, z) > 0.16; }
   private standPoint(piece: DamPiece): Pt {
-    const z = Math.min(piece.z - 1.1, this.field.damZ - 1.5), cx = this.field.center(z);
+    const z = Math.max(piece.z + 1.1, this.field.damZ + 1.5), cx = this.field.center(z);
     return { x: THREE.MathUtils.clamp(piece.x, cx - this.field.edge(z, -1) + 0.6, cx + this.field.edge(z, 1) - 0.6), z };
   }
   /** Route from wherever the beaver stands into water deep enough to swim. */
   private toWater(from: Pt): Pt[] { return this.depthAt(from.x, from.z) > 0.02 ? [this.inWater(from.z)] : [this.shore(from.z), this.inWater(from.z)]; }
   private poolPoint(): Pt {
-    const zd = this.field.damZ, z = zd - 3 - this.random() * 9, cx = this.field.center(z);
+    const zd = this.field.damZ, z = zd + 3 + this.random() * 9, cx = this.field.center(z);
     return { x: cx + (this.random() * 2 - 1) * Math.max(0.5, Math.min(this.field.edge(z, -1), this.field.edge(z, 1)) - 1), z };
   }
   /** Where a scared beaver swims to vanish: somewhere in the pool away from the walker (either bank, varying distance), or into its lodge in the dam. */
   private hidePoint(viewer: THREE.Vector3, from: Pt): Pt {
     const zd = this.field.damZ, here = Math.hypot(from.x - viewer.x, from.z - viewer.z);
     const options: Pt[] = [];
-    for (const offset of [-16, -12, -8, -5]) {
+    for (const offset of [16, 12, 8, 5]) {
       const z = zd + offset, cx = this.field.center(z), room = Math.max(0.6, Math.min(this.field.edge(z, -1), this.field.edge(z, 1)) - 1);
       for (const side of [-1, 1]) options.push({ x: cx + side * Math.min(1.4, room), z });
     }
@@ -412,7 +412,7 @@ export class BeaverLife {
     options.sort((a, b) => Math.hypot(b.x - viewer.x, b.z - viewer.z) - Math.hypot(a.x - viewer.x, a.z - viewer.z));
     const away = options.filter(point => Math.hypot(point.x - viewer.x, point.z - viewer.z) >= here);
     const pool = away.length ? away : options.slice(0, 3);
-    const lodgeZ = zd - 0.9, lodgeX = this.field.center(lodgeZ) + (this.random() * 2 - 1) * Math.max(0.3, Math.min(this.field.edge(lodgeZ, -1), this.field.edge(lodgeZ, 1)) - 1.2);
+    const lodgeZ = zd + 0.9, lodgeX = this.field.center(lodgeZ) + (this.random() * 2 - 1) * Math.max(0.3, Math.min(this.field.edge(lodgeZ, -1), this.field.edge(lodgeZ, 1)) - 1.2);
     const lodge = { x: lodgeX, z: lodgeZ };
     const lodgeOk = Math.hypot(lodge.x - viewer.x, lodge.z - viewer.z) >= here * 0.8;
     if (lodgeOk && this.random() < 0.4) return lodge;
@@ -472,7 +472,7 @@ export class BeaverLife {
     if (beaver.food || this.finished || this.nextPiece() < 0) { beaver.food = true; beaver.steps = [{ type: 'eat', time: 16 + this.random() * 12 }]; return; }
     const piece = this.nextPiece(); this.claims.add(piece); beaver.piece = piece;
     const stand = this.standPoint(this.dam.pieces[piece]);
-    beaver.steps = [{ type: 'go', path: [...this.toWater({ x: beaver.x, z: beaver.z }), { x: stand.x, z: stand.z - 0.8 }, stand], speed: 0.95 }, { type: 'place', piece, time: 3.2 }];
+    beaver.steps = [{ type: 'go', path: [...this.toWater({ x: beaver.x, z: beaver.z }), { x: stand.x, z: stand.z + 0.8 }, stand], speed: 0.95 }, { type: 'place', piece, time: 3.2 }];
   }
 
   private carryStick(beaver: Beaver, long: boolean): void {
@@ -602,7 +602,7 @@ export class BeaverLife {
           beaver.carry.position.copy(beaver.rig.held.worldToLocal(at));
           if (k >= 1) {
             this.dam.placed[step.piece] = true; this.dam.refresh(); this.dropCarry(beaver);
-            this.disturb?.(piece.x, piece.z - 0.5, 0.5);
+            this.disturb?.(piece.x, piece.z + 0.5, 0.5);
           }
         }
         if (beaver.time >= step.time) { beaver.time = 0; beaver.steps = [{ type: 'float', time: 1.2 + this.random() * 2 }]; }

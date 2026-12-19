@@ -30,13 +30,18 @@ const russian: Record<string, string> = {
   'C (hold)': 'C (удерживать)',
   'Move quietly': 'Красться тихо',
   'Space': 'Пробел',
+  'Ctrl (hold)': 'Ctrl (удерживать)',
+  'Turn the view left / right, look up / down (without the mouse)': 'Повернуть обзор влево / вправо, смотреть вверх / вниз (без мыши)',
+  'Crouch: lower view, slow and quiet; no jumping': 'Присесть: низкий обзор, медленно и тихо; прыгать нельзя',
+  'Quick collect: put the mushroom under the finder straight into the basket, without inspecting it': 'Быстрый сбор: гриб под прицелом сразу в корзину, без осмотра',
   'Left click': 'Левая кнопка мыши',
-  'Inspect a mushroom, or name an animal': 'Осмотреть гриб или узнать название животного',
-  'Open the basket': 'Открыть корзину',
+  'Inspect a mushroom, pick berries, or name an animal, plant, droppings or tracks': 'Осмотреть гриб, собрать ягоды или узнать название животного, растения, помёта или следов',
+  'Open the mushroom basket': 'Открыть корзину для грибов',
   'Forest sound on / off': 'Звук леса вкл. / выкл.',
   'Pause / resume': 'Пауза / продолжить',
   'This list of controls': 'Этот список управления',
   'on a ladder': 'на лестнице',
+  'Summit': 'Вершина', 'West trail': 'Западная тропа', 'South trail': 'Южная тропа', 'To the lookouts and the summit': 'К площадкам и вершине', 'Top of the mountain': 'Вершина горы', 'Lookout': 'Смотровая площадка', 'Rest and look around': 'Отдохните и осмотритесь',
   'Climb up / down: walk into the foot of the ladder; on the tower, walk to the gap in the rail': 'Вверх / вниз: подойдите к основанию лестницы; на башне подойдите к проёму в перилах',
   // Header and HUD
   'First-person woodland mushroom gathering game': 'Игра от первого лица: сбор грибов в лесу',
@@ -48,6 +53,9 @@ const russian: Record<string, string> = {
   'Animals found / total in forest': 'Найдено животных / всего в лесу',
   'Open basket': 'Открыть корзину',
   'Mushroom points, count and weight - open basket (B)': 'Очки за грибы, количество и вес — открыть корзину (B)',
+  'Points for mushrooms and berries': 'Очки за грибы и ягоды',
+  'Mushrooms kept / edible mushrooms in the forest, and weight - open basket (B)': 'Собрано съедобных грибов / всего съедобных в лесу и вес — открыть корзину (B)',
+  'Berries kept / edible berries in the forest - berry basket (G)': 'Собрано съедобных ягод / всего съедобных в лесу — корзина для ягод (G)',
   'Mushroom score': 'Очки за грибы',
   '0 g': '0 г', 'points': 'очков', 'mushrooms': 'грибов', 'weight': 'вес',
   'Mute forest sound': 'Выключить звуки леса', 'Enable forest sound': 'Включить звуки леса', 'Forest sound': 'Звуки леса',
@@ -55,7 +63,7 @@ const russian: Record<string, string> = {
   'Attempt history': 'История попыток',
   'Forest map': 'Карта леса', 'Animal map': 'Карта животных', 'Animal map (M)': 'Карта животных (M)', 'Mushroom map': 'Карта грибов', 'Forest map (M)': 'Карта леса (M)',
   'Basket exceeds 2 kg': 'В корзине больше 2 кг',
-  'Inspect mushroom': 'Осмотреть гриб',
+  'Inspect mushroom': 'Осмотреть гриб', 'Inspect animal': 'Осмотреть животное', 'Inspect berries': 'Осмотреть ягоды', 'Inspect plant': 'Осмотреть растение', 'Inspect droppings': 'Осмотреть помёт',
   'Fernwood trail': 'Тропа Фернвуд', 'Sunlit clearing': 'Солнечная поляна', '08:42 AM': '08:42',
   'FINES': 'ШТРАФЫ',
   // Inspection
@@ -88,12 +96,18 @@ const russian: Record<string, string> = {
   'No mushrooms collected': 'Грибов не собрано', 'MUSHROOMS': 'ГРИБЫ', 'TOTAL WEIGHT': 'ОБЩИЙ ВЕС',
   'Basket weight relative to 2 kilograms': 'Вес корзины относительно 2 килограммов',
   'Above the 2 kg basket threshold': 'Выше порога корзины в 2 кг', 'Return to the forest': 'Вернуться в лес',
+  'Keep in berry basket': 'Положить в корзину для ягод',
+  'Mushroom basket': 'Корзина для грибов', 'Berry basket': 'Корзина для ягод',
+  'Berry map': 'Карта ягод',
+  'WILD BERRIES': 'ЛЕСНЫЕ ЯГОДЫ', 'Berry basket contents': 'Содержимое корзины для ягод', 'Open berry basket': 'Открыть корзину для ягод', 'Close berry basket': 'Закрыть корзину для ягод',
+  'Berry basket (G)': 'Корзина для ягод (G)', 'berries': 'ягод', 'BERRIES': 'ЯГОДЫ', 'No berries collected': 'Ягод пока нет', 'Berries gathered': 'Собранные ягоды', 'Added to your berry basket': 'Добавлено в корзину для ягод',
+  'Pick berries': 'Собрать ягоды', 'Pick berries, or inspect a mushroom': 'Собрать ягоды или осмотреть гриб', 'Open the berry basket': 'Открыть корзину для ягод',
   'Nothing gathered yet.': 'Пока ничего не собрано.',
   // History
   'PAST WALKS': 'ПРОШЛЫЕ ПРОГУЛКИ', 'Close history': 'Закрыть историю', 'Attempt': 'Попытка', 'Started': 'Начало', 'Score': 'Счёт', 'Result': 'Итог',
   'No attempts yet.': 'Попыток пока нет.', 'Saved in this browser': 'Сохранено в этом браузере',
   'Session only: browser storage is unavailable': 'Только на время сеанса: хранилище браузера недоступно',
-  'In progress': 'Идёт', 'Wolf warning': 'Предупреждение волка', 'Bear warning': 'Предупреждение медведя', 'Adder bite': 'Укус гадюки', 'Left walk': 'Ушли с прогулки',
+  'In progress': 'Идёт', 'Wolf warning': 'Предупреждение волка', 'Bear warning': 'Предупреждение медведя', 'Adder bite': 'Укус гадюки', 'Scorpion sting': 'Укус скорпиона', 'Snow leopard attack': 'Нападение снежного барса', 'Left walk': 'Ушли с прогулки',
   // Touch controls
   'Movement controls': 'Управление движением', 'Walk forward': 'Идти вперёд', 'Walk left': 'Идти влево', 'Walk backward': 'Идти назад', 'Walk right': 'Идти вправо',
   'Jump': 'Прыжок', 'Run': 'Бег', 'Quiet movement': 'Тихий шаг',
@@ -103,6 +117,20 @@ const russian: Record<string, string> = {
   'Forest paths, river and animals': 'Лесные тропы, река и животные', 'Your map position and facing direction': 'Ваше положение на карте и направление взгляда',
   'N': 'С', 'W': 'З', 'E': 'В',
   'WILDLIFE DISCOVERIES': 'ВСТРЕЧИ С ЖИВОТНЫМИ', 'Animal overview': 'Обзор животных', 'Close animal overview': 'Закрыть обзор животных',
+  'Fish map': 'Карта рыб', 'Droppings map': 'Карта помёта', 'Tracks map': 'Карта следов', 'Inspect tracks': 'Осмотреть следы', 'Fish caught (20 points each)': 'Поймано рыб (по 20 очков за каждую)', 'Fish caught': 'Поймано рыб', 'Fish species caught': 'Видов рыб поймано', 'Fish species caught out of all in the lake (20 points for every fish)': 'Видов рыбы поймано из всех в озере (20 очков за каждую рыбу)', 'fish': 'рыб', 'caught': 'поймано',
+  'Fish basket': 'Корзина для рыбы', 'Open the fish basket': 'Открыть корзину для рыбы', 'Close fish basket': 'Закрыть корзину для рыбы', 'Fish basket contents': 'Содержимое корзины для рыбы', 'LAKE CATCH': 'УЛОВ С ОЗЕРА', 'FISH': 'РЫБА', 'No fish caught': 'Рыбы пока нет', 'Nothing caught yet.': 'Пока ничего не поймано.', 'biggest': 'самая крупная',
+  'Added to the fish basket': 'Добавлено в корзину для рыбы', 'Board the boat': 'Сесть в лодку', 'Leave the boat': 'Выйти из лодки',
+  'The fish hangs on the line. Click to drop it into the basket': 'Рыба повисла на леске. Нажмите, чтобы бросить её в корзину',
+  'Float rod': 'Поплавочная удочка', 'Spinning rod': 'Спиннинг', '1 float rod, 2 spinning': '1 — поплавочная, 2 — спиннинг', 'Reel in first': 'Сначала смотайте снасть',
+  'Spinning rod: cast the lure far, reel it in slowly': 'Спиннинг: забросьте блесну далеко и медленно подматывайте', 'Float rod: bait for peaceful fish': 'Поплавочная удочка: наживка для мирной рыбы',
+  'Reel in slowly (hold the mouse button to reel faster)': 'Подматывайте блесну медленно (держите кнопку мыши, чтобы быстрее)', 'A strike! Click now to set the hook': 'Хватка! Подсекайте — нажмите!', 'The lure is back. Click to cast again': 'Блесна вернулась. Нажмите, чтобы забросить снова',
+  'In the boat: take the float rod (bait, peaceful fish) or the spinning rod (lure, pike and perch)': 'В лодке: взять поплавочную удочку (наживка, мирная рыба, окунь) или спиннинг (блесна: щука, судак, окунь)',
+  'Click to cast the line': 'Нажмите, чтобы забросить удочку', 'Cast out over the water': 'Забросьте удочку на воду', 'Wait for a bite': 'Ждите поклёвки',
+  'Nothing seems to live here. Try elsewhere on the lake': 'Здесь рыбы нет. Попробуйте в другом месте озера', 'A bite! Click now': 'Клюёт! Подсекайте — нажмите!',
+  'Hold the mouse button to reel in': 'Держите кнопку мыши, чтобы вытягивать рыбу', 'Landed!': 'Поймана!',
+  'It got away. Click to cast again': 'Сорвалась. Нажмите, чтобы забросить снова', 'The fish slipped the hook. Click to cast again': 'Рыба сошла с крючка. Нажмите, чтобы забросить снова',
+  'Come alongside the pier or the shore to step out': 'Подплывите к пристани или берегу, чтобы выйти', 'Finish with the fish first': 'Сначала закончите с рыбой',
+  'Fish live in two haunts each. Row to a marked patch and cast there. Each fish is worth 20 points.': 'Каждый вид водится в двух местах. Подплывите к отмеченному пятну и забросьте удочку. Каждая рыба — 20 очков.',
   'Animal': 'Животное', 'Found / total': 'Найдено / всего', 'Points': 'Очки', 'Discovered animal markers': 'Отметки найденных животных',
   'Already found': 'Уже найдено', 'Found': 'Найдено',
 };
@@ -140,9 +168,9 @@ export function pointsWord(count: number): string {
   return language === 'en' ? 'points' : plural(Math.abs(count), 'очко', 'очка', 'очков');
 }
 
-export function unit(text: 'g' | 'kg' | 'm'): string {
+export function unit(text: 'g' | 'kg' | 'm' | 'cm'): string {
   if (language === 'en') return text;
-  return { g: 'г', kg: 'кг', m: 'м' }[text];
+  return { g: 'г', kg: 'кг', m: 'м', cm: 'см' }[text];
 }
 
 /** Translates the text and accessible labels already in the page. Applied once after the interface is built. */
@@ -154,6 +182,8 @@ export function translateDom(root: ParentNode = document.body): void {
   for (const node of nodes) {
     const value = node.nodeValue ?? '';
     const key = normalise(value);
+    // A lone letter on a keycap is the key's name, not a compass direction (the dictionary has W -> З and E -> В for the compass).
+    if (key.length === 1 && node.parentElement?.closest('kbd')) continue;
     const translated = key && russian[key];
     if (translated) node.nodeValue = value.replace(value.trim(), translated);
   }

@@ -1,6 +1,6 @@
 # Understory
 
-A first-person mushroom-gathering game for the browser. Explore a 216 x 216 metre rolling forest with a long loop trail, dense groves, sparse woodland and four grass meadows. More than 140 specimens represent 13 game species. Wildlife includes rodents, slugs, European hares, red deer, roe deer and wild boar.
+A first-person mushroom-gathering game for the browser. Explore a 216 x 216 metre rolling forest with a long loop trail, dense groves, sparse woodland and four grass meadows. Beyond its north-east corner stands a 380-metre mountain (130 m base radius, 11 times the height of the original hill): forest to 76 m, shrub to 144 m, alpine meadow to 220 m, bare rock to a snow line of about 250 m on the shaded north face and 330 m on the sunny south face, and snow above. Two foot trails spiral about 1.3 km up its flank to a ring path with two lookouts, and a summit trail climbs on to the top; wild strawberries grow along every footpath. The playable world is the forest square joined to a disc round the mountain, about 430 m across. More than 140 specimens represent 13 game species. Wildlife includes rodents, slugs, European hares, red deer, roe deer and wild boar.
 
 ## Run
 
@@ -40,6 +40,26 @@ npm.cmd install
 During desktop exploration the operating-system cursor is hidden and captured. The circular finder stays fixed in the centre, mouse movement turns the view, left-click targets the finder and the wheel walks forward/backward. Press Tab to pause, release the cursor and hide the finder; the sound and history controls can then be clicked normally. Press Tab again or click Resume to recapture the mouse. Escape also opens the pause menu, but never resumes automatically. Mushroom inspection releases the cursor for its controls and hides the finder. If the browser denies pointer capture, play stays paused and a message offers another Resume attempt.
 
 Sound starts enabled on each new walk. V toggles it without releasing the mouse; muting is preserved across pause/resume. Graphics can be reduced from the pause menu. Losing focus or pointer capture pauses simulation and clears queued movement.
+
+## The Desert
+
+The south-east of the world, east of the forest square and south of the mountain, is a desert (`src/desert.ts`): a sandy rectangle from x 108 to 326 and z -108 to 108 (about 218 x 216 m) of barkhan dunes (crescent dunes with a gentle windward and a steep lee side, wind toward the south-east). `desertAmount(x, z)` is 0 in the forest and 1 on open sand; it eases in over a belt of about 40 m from the forest and from the foot of the mountain, and the forest's trees, bushes, grass, ferns, leaves, acorns and berries thin out and stop along it, so the woods dissolve into sand. Terrain, colours, the sand texture, walls, clamping and both maps know about it (the map shows it in sand yellow).
+
+- **Plants** (`src/desert-flora.ts`, instanced and procedural): camel thorn (Alhagi) with spines and pink flowers, saxaul trees, ephedra, tumbleweed, dry grass tufts, dead wood, bleached bones and sandstone rocks and outcrops. They gather in the hollows between dunes and stay off the crests.
+- **Camels** (`src/desert-models.ts`, `src/desert-life.ts`): two Bactrian (two-humped, shaggy, dark brown) and one Bactrian calf, two dromedary (one-humped, short sandy coat) and one dromedary calf. They are not afraid. They walk in family groups with a pacing gait, graze, lie down to rest, and when a walker comes within about 30 m they come over, stop a few metres away, turn their heads, sniff, sway their necks, chew and talk (groans, bleats, calf cries, snorts; one answers another). They never count as a disturbance for the forester and never hurt the walker.
+- **Scorpions** (4 large yellow, 5 Central Asian, 4 small): they never run. Within 3.4 m (large), 2.9 m (middle) or 2.2 m (small) a scorpion turns to the walker, raises its claws and swings its tail from side to side with a loud rustle, three times. After the third swing, a walker still within 2.0 / 1.8 / 1.5 m is stung and the walk ends ("Scorpion sting" in the history); a walker who backs away calms it down.
+- **Other animals:** 14 ground squirrels (susliks) that sit up on guard beside their 20 burrows (mounds with dark holes), whistle three times and dive into the hole; 3 grey monitors, 8 steppe agamas and 7 tarantulas that threaten and then run or rear up; 6 scarabs rolling dung balls and 8 darkling beetles that stand on their heads.
+- **Snakes** (`src/snake.ts`): harmless Caspian whip snakes (3) and sand boas (3, half-buried when resting); venomous Central Asian cobras (2, hood spread when alarmed), sand vipers (3, sidewinding, a sizzling scale-rubbing rasp) and Halys pit vipers (2). The venomous ones follow the adder's rules (hiss, show fangs, bite and end the walk if you stay close).
+
+Models are procedural and follow proportions from reference photographs; no photographs are bundled, so nothing is added to `ASSET_CREDITS.md`. The terrain vertex budget test now allows up to 500 000 vertices (the desert and the steppe add about 65 000).
+
+## The Lake
+
+North of the forest square and west of the mountain lies a lake basin (`src/lake.ts`): a lake about 90 x 150 m with a wobbling shoreline, ringed by a pale sand beach, a grassy fringe, open woods, and wooded hills that rise toward the west and north edges. The water (`src/lake-water.ts`) is ruffled by a light breeze: crossing swells, gust patches of finer ripple, glitter, and foam lapping the shore. A footpath leaves the forest trail's northern stretch and runs to a wooden pier (`src/pier.ts`); the forester walks the same path to reach anyone at the lake. A large rowing boat (`src/boat.ts`) is moored beside the pier.
+
+- **Boat:** walk up to it and press E (or tap the prompt) to sit down; W/S, the wheel or the arrow keys row it in the direction you look, and E steps out again when the pier or the shore is within reach. On foot you can wade the shallows but not the deep water.
+- **Fishing:** in the boat you hold a rod. Click to cast toward where you look, wait for the bobber to dip, click to strike, then hold the mouse button to reel in (let the line go slack too long and the fish is lost). The fish flies into a separate wicker basket standing in the bow.
+- **Fish:** ten species, from a 9 cm bleak to a 110 cm pike (bleak, ruffe, roach, perch, rudd, crucian carp, bream, tench, carp, pike), each living in two haunts on the lake. The fish map (top bar) shows where each lives; the bite follows the haunts, and the visible fish swim there too. Each fish landed scores **20 points** and is counted by the separate fish counter in the top bar.
 
 ## Eagles
 

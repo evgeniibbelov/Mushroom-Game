@@ -111,7 +111,7 @@ export class MushroomCollection {
   heldId: number | null = null;
   score = 0;
   gameOver = false;
-  gameOverReason: 'score' | 'wolf' | 'bear' | 'adder' | null = null;
+  gameOverReason: 'score' | 'wolf' | 'bear' | 'adder' | 'snow-leopard' | 'scorpion' | null = null;
   private readonly rewardedRejections = new Set<number>();
 
   constructor(spawns: { kind: MushroomKind; position: Position; scale?: number; yaw?: number; young?: boolean }[]) {
@@ -180,7 +180,15 @@ export class MushroomCollection {
     return this.specimens.find(specimen => specimen.id === this.heldId);
   }
 
-  endWalk(reason: 'wolf' | 'bear' | 'adder'): boolean {
+  /** Points from outside the mushroom basket, such as berries; a negative total ends the walk. */
+  award(points: number): boolean {
+    if (this.gameOver) return false;
+    this.score += points;
+    if (this.score < 0) { this.gameOver = true; this.gameOverReason = 'score'; }
+    return true;
+  }
+
+  endWalk(reason: 'wolf' | 'bear' | 'adder' | 'snow-leopard' | 'scorpion'): boolean {
     if (this.gameOver) return false;
     this.score -= 20;
     this.gameOver = true;
@@ -197,6 +205,10 @@ export class MushroomCollection {
   get totalWeightGrams(): number {
     return [...this.basket].reduce((total, id) => total + this.specimens[id].weightGrams, 0);
   }
+
+  /** Edible mushrooms lying in the forest or already kept: the HUD's total to gather. */
+  get edibleTotal(): number { return this.specimens.filter(specimen => species[specimen.kind].edible).length; }
+  get edibleKept(): number { return [...this.basket].filter(id => species[this.specimens[id].kind].edible).length; }
 
   get overweight(): boolean { return this.totalWeightGrams > 2000; }
 

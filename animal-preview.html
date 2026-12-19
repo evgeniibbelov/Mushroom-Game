@@ -1,0 +1,14 @@
+<!DOCTYPE html><html><body style="margin:0;background:#9ab"><script type="module">
+import * as THREE from 'three';
+import { createAnimal } from '/src/wildlife.ts';
+const q = new URLSearchParams(location.search);
+const kind = q.get('k') || 'wolf', yaw = +(q.get('yaw')||1.57), zoom = +(q.get('zoom')||1), cy=+(q.get('cy')||0.6);
+const r = new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true}); r.setSize(900,600); document.body.appendChild(r.domElement);
+const s = new THREE.Scene(); s.background = new THREE.Color('#a9c0d0');
+s.add(new THREE.HemisphereLight('#fff','#a98',1.6)); const d = new THREE.DirectionalLight('#fff',2.2); d.position.set(3,5,4); s.add(d);
+s.add(new THREE.Mesh(new THREE.PlaneGeometry(30,30).rotateX(-Math.PI/2), new THREE.MeshStandardMaterial({color:'#7a8a5a'})));
+const a = createAnimal(kind); s.add(a);
+const c = new THREE.PerspectiveCamera(35,900/600,0.1,100);
+const R = 4*zoom; c.position.set(Math.sin(yaw)*R, cy+0.3, Math.cos(yaw)*R); c.lookAt(0,cy,0);
+r.render(s,c); window.done = true;
+</script></body></html>

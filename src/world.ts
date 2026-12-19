@@ -2,17 +2,18 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { createGrassGeometry, createLeafGeometry, createMeadowTexture, hasYoungForm, randomGenerator } from './models';
+import { createAlpineTexture, createSandTexture, createGrassGeometry, createLeafGeometry, createMeadowTexture, hasYoungForm, randomGenerator } from './models';
 import type { MushroomKind, Position } from './mushrooms';
 import { species } from './mushrooms';
-import { createAnimal, animateAnimal, animalRules, advanceAnimalWarning, advanceIdleWander, birdIdleStance, animalMovement, isRemoteAnimal, remoteDens, remoteAnimalLocation, birdSpecies, isBird, birdSongInterval, birdSongDelay, animalCallInterval, animalPopulation, animalWarningCalls, isSlug, isElk, isBrowser, isFox, isHedgehog, foxBoundRate, AnimalDiscoveries } from './wildlife';
+import { createAnimal, animateAnimal, animalRules, advanceAnimalWarning, advanceIdleWander, birdIdleStance, animalMovement, isRemoteAnimal, remoteDens, remoteAnimalLocation, birdSpecies, isBird, birdSongInterval, birdSongDelay, animalCallInterval, animalPopulation, animalWarningCalls, isSlug, isElk, isBrowser, isFox, isHedgehog, foxBoundRate, AnimalDiscoveries, animalNames } from './wildlife';
 import { advanceHedgehog, newHedgehogBehavior, poseHedgehog } from './hedgehog';
 import type { AnimalInstance, AnimalKind, RemoteAnimalKind } from './wildlife';
-import { FishLife, rippleGlsl } from './fish';
+import { FishLife, createFish, rippleGlsl } from './fish';
+import type { FishKind } from './fish';
 import type { WaterField } from './fish';
 import { TurtleLife, createPondProps, poseTortoiseHead } from './turtle';
 import type { TurtleHooks } from './turtle';
-import { SnakeLife, isSnake, snakePopulation } from './snake';
+import { SnakeLife, desertSnakePopulation, isSnake, snakePopulation } from './snake';
 import { EagleLife } from './eagles';
 import { createTower, towerBaseHalf } from './tower';
 import type { Ladder, Tower } from './tower';
@@ -23,6 +24,13 @@ import { BeaverLife } from './beavers';
 import { Forester, FORESTER_MODEL_URL, animateForester, attachForesterModel, createForesterMesh } from './forester';
 import { TreeClimbSurface } from './tree-climbing';
 import { loadTreeModels, pickSpecies } from './trees';
+import { loadHighlandModels } from './highland-photo';
+import { loadSteppeModels } from './steppe-photo';
+import { loadDesertModels } from './desert-photo';
+import { SteppeLife, isSteppeCreature } from './steppe-life';
+import { WaterSpray } from './waterfall';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { WaterLevels } from './water-voice';
 import type { TreeModel } from './trees';
 import { AcornField } from './acorns';
 import { abandonForage, advanceForage } from './squirrel-forage';
@@ -31,23 +39,104 @@ import type { MushroomHost } from './browsing';
 import { abandonRooting, advanceRooting, digPose } from './rooting';
 import { DigDebris } from './dig-debris';
 import type { BarkRoute } from './tree-climbing';
-import { BushLayer, bushAt, bushKinds, bushModel, bushSpecies, planBushes } from './bushes';
+import { BushLayer, bushAt, bushKinds, bushModel, bushSpecies, planBush, planBushes, shrinkBush } from './bushes';
 import type { Bush, BushKind, BushModel } from './bushes';
+import { BerryField, berrySpecies } from './berries';
+import type { BerryKind } from './berries';
+import { bog, bogBlend, bogField, bogOffset, hummockHeight, hummocks, inBog, poolField, pools } from './bog';
+import type { BerryPlant } from './berries';
+import { altitude, ringRadius, brookHalfWidth, createMountain, iceAt, inMountainArea, mountain, mountainBlend, mountainScale, noise, snowLine, zoneAt, zoneLimits } from './mountain';
+import type { MountainZone } from './mountain';
+import { createBridge, createLookout, signTexture } from './lookout';
+import { t } from './i18n';
+import { HighlandLife, isHighland } from './highland';
+import { LakesideLife, isLakeside } from './lakeside';
+import { DesertLife } from './desert-life';
+import type { DesertHooks } from './desert-life';
+import { buildDesertFlora, planDesertSites } from './desert-flora';
+import type { DesertSite } from './desert-flora';
+import { LabelIndex } from './labels';
+import type { LabelHit, LabelText } from './labels';
+import { droppingFor, droppingMaterial, droppingText, eagleDropping } from './droppings';
+import type { DroppingSpec } from './droppings';
+import { plantNames } from './plant-names';
+import { buildTrail, planTrail, trackFor, trackMaterial } from './tracks';
+import type { Substrate } from './tracks';
+import { isDesertCreature } from './desert-models';
+import type { DesertSound } from './desert-voice';
+import { desert, desertAmount, duneHeight, forestAllowed, inDesertRect, sandColors, scatterHash } from './desert';
+import { basinEdgeX, basinForestKeep, inSteppe, lowScrubKeep, mountainForestKeep, plainDepth, plainGrassKeep, plainTreeKeep, smoothstep as smoothBetween, steppe, steppeAmount, steppeGrass, tallScrubKeep } from './steppe';
+import { inLake, basin, beachAmount, clampToBasin, fringeAmount, hillRise, hillRock, inBasin, lake, lakeGround, lakeLevel, shoreDistance, berth } from './lake';
+import { createLakeWater } from './lake-water';
+import { lakePath, lakePathDistance, onPier } from './lake';
+import { LakeActivity } from './lake-activity';
+import { lakeFish } from './fishing';
+import type { HighlandSound } from './highland';
 
+/** Half-size of the original forest square. The playable world is that square plus a disc round the mountain. */
 export const worldLimit = 108;
+/** Radius of the playable disc round the mountain (inside the mountain's own foot). */
+export const highlandReach = mountain.radius * 1.12;
+/**
+ * Where the forest square, the lake basin and the mountain's disc meet at the north-west of the mountain they leave a pocket of open ground
+ * that belongs to none of them (it is walled in on every side by the three). This patch closes it, so the pocket is walkable like the rest.
+ */
+const seam = { x0: 36, x1: 66, z0: -136, z1: -100 };
+function inSeam(x: number, z: number, margin = 0): boolean { return x >= seam.x0 + margin && x <= seam.x1 - margin && z >= seam.z0 + margin && z <= seam.z1 - margin; }
+/** True inside the playable world, `margin` metres from its edge: the forest square or the mountain's disc. */
+export function inWorld(x: number, z: number, margin = 0): boolean {
+  return (Math.abs(x) <= worldLimit - margin && Math.abs(z) <= worldLimit - margin) || Math.hypot(x - mountain.x, z - mountain.z) <= highlandReach - margin || inDesertRect(x, z, margin) || inSteppe(x, z, margin) || inBasin(x, z, margin) || inSeam(x, z, margin);
+}
+/** The nearest playable point to (x, z), `margin` metres from the edge. */
+/** The square that frames both parts of the world on the maps: the forest's west and south edges to the mountain's far east and north. */
+export const mapView = { x0: -worldLimit, z0: mountain.z - highlandReach, size: worldLimit + mountain.x + highlandReach };
+export function clampToWorld(x: number, z: number, margin = 0): { x: number; z: number } {
+  if (inWorld(x, z, margin)) return { x, z };
+  const limit = worldLimit - margin, square = { x: THREE.MathUtils.clamp(x, -limit, limit), z: THREE.MathUtils.clamp(z, -limit, limit) };
+  const dx = x - mountain.x, dz = z - mountain.z, distance = Math.hypot(dx, dz) || 1, reach = highlandReach - margin;
+  const disc = { x: mountain.x + dx / distance * reach, z: mountain.z + dz / distance * reach };
+  const sand = { x: THREE.MathUtils.clamp(x, desert.x0, desert.x1 - margin), z: THREE.MathUtils.clamp(z, desert.z0 + margin, desert.z1 - margin) };
+  const plain = { x: THREE.MathUtils.clamp(x, steppe.x0, steppe.x1 - margin), z: THREE.MathUtils.clamp(z, steppe.z0 + margin, steppe.z1) };
+  const patch = { x: THREE.MathUtils.clamp(x, seam.x0 + margin, seam.x1 - margin), z: THREE.MathUtils.clamp(z, seam.z0 + margin, seam.z1 - margin) };
+  return [square, disc, sand, plain, clampToBasin(x, z, margin), patch].reduce((best, point) => Math.hypot(x - point.x, z - point.z) < Math.hypot(x - best.x, z - best.z) ? point : best);
+}
 export const meadows = [{ x: 14, z: -12, radius: 12 }, { x: 56, z: 42, radius: 20 }, { x: -49, z: -38, radius: 19 }, { x: -25, z: 67, radius: 16 }];
 export type Habitat = 'meadow' | 'sparse' | 'woodland' | 'dense';
+/** Where the forest square gives way to the lake basin's own habitats: a meandering line, never a ruler-straight edge. */
+export function basinSeam(x: number): number {
+  return -104 + Math.sin(x * 0.065 + 0.4) * 6 + Math.sin(x * 0.17 + 1.3) * 3 + Math.sin(x * 0.43 + 2.1) * 1.2;
+}
 export function habitatAt(x: number, z: number): Habitat {
+  if (inMountainArea(x, z)) {
+    const zone = zoneAt(x, z);
+    if (zone) return zone === 'forest' ? 'woodland' : zone === 'shrub' ? 'sparse' : 'meadow';
+  }
+  if (z < basinSeam(x) && inBasin(x, z) && x < basinEdgeX(z) + 3) {
+    // The lake basin: open beach and a grassy fringe by the water, thin woods behind them, and dense forest on the hills.
+    const shore = shoreDistance(x, z);
+    if (shore < 0 || fringeAmount(x, z) > 0.5) return 'meadow';
+    return shore < 30 ? 'sparse' : Math.sin(x * 0.07 + 1) + Math.cos(z * 0.06) > 0.9 ? 'dense' : 'woodland';
+  }
+  // Past the woods and the scrub belt the north is open steppe.
+  if (inSteppe(x, z) && plainDepth(x, z) > 8) return 'meadow';
   if (meadows.some(area => Math.hypot(x - area.x, z - area.z) < area.radius)) return 'meadow';
   if ([[-18, 8], [38, -53], [-65, 27], [70, -5]].some(([centerX, centerZ]) => Math.hypot(x - centerX, z - centerZ) < 24)) return 'dense';
   return Math.sin(x * 0.045) + Math.cos(z * 0.036) > 0.6 ? 'sparse' : 'woodland';
 }
 
 /** Water runs past the playable edge to the terrain edge so the river never visibly ends. */
-export const streamExtent = 120;
-export function streamCenter(z: number): number { return 46 + Math.sin(z * 0.075) * 17 + Math.sin(z * 0.155 + 0.6) * 5; }
+export const streamExtent = 172;
+/** Where the river leaves the forest square and bends north-west across the basin's floor to empty into the lake's south-east shore. */
+const mouthBend = (z: number) => THREE.MathUtils.smoothstep(-z, 96, 168);
+export function streamCenter(z: number): number {
+  const forest = 46 + Math.sin(z * 0.075) * 17 + Math.sin(z * 0.155 + 0.6) * 5;
+  return forest + (MOUTH_X + Math.sin(z * 0.11) * 3 - forest) * mouthBend(z);
+}
+const MOUTH_X = 2;
+/** 1 in the forest, growing to a broad delta where the river spreads out into the lake. */
+const mouthSpread = (z: number) => 1 + 2.6 * THREE.MathUtils.smoothstep(-z, 128, 168);
 export function streamHalfWidth(z: number, side = 1): number {
-  return 1.9 + Math.sin(z * 0.12) * 0.5 + Math.sin(z * 0.32 + side) * 0.2 + Math.sin(z * 0.93 + side * 2) * 0.08;
+  return (1.9 + Math.sin(z * 0.12) * 0.5 + Math.sin(z * 0.32 + side) * 0.2 + Math.sin(z * 0.93 + side * 2) * 0.08) * mouthSpread(z);
 }
 export function pathHalfWidth(fraction: number, side = 1): number {
   const angle = fraction * Math.PI * 2;
@@ -58,14 +147,16 @@ export const streamRocks = Array.from({ length: 34 }, (_, index) => {
   return { x: streamCenter(z) + Math.sin(index * 2.4) * 0.5, z, radius: 0.14 + (Math.sin(index * 1.7) + 1) * 0.09 };
 });
 export function streamFlow(x: number, z: number): THREE.Vector2 {
+  // The current runs toward -z, into the lake. The potential-flow wake is worked in a frame with z mirrored, then flipped back.
   const flow = new THREE.Vector2(0, 1);
   for (const rock of streamRocks) {
-    const dx = x - rock.x, dz = z - rock.z;
+    const dx = x - rock.x, dz = rock.z - z;
     const distanceSquared = Math.max(dx * dx + dz * dz, rock.radius ** 2 * 1.1);
     const strength = rock.radius ** 2 / distanceSquared ** 2;
     flow.x -= 2 * strength * dx * dz;
     flow.y += strength * (dx * dx - dz * dz);
   }
+  flow.y = -flow.y;
   return flow;
 }
 /** Still pond west of the path: an irregular ellipse. */
@@ -77,27 +168,33 @@ export function pondField(x: number, z: number): number {
 }
 const riverEdge = 0.76;
 
-/** Beaver dam: a straight crest across the river. The river runs toward +z, so the pool lies at lower z and the starved reach at higher z. */
+/** Beaver dam: a straight crest across the river. The river runs toward -z (into the lake), so the pool lies upstream at higher z and the starved reach downstream at lower z. */
 export const damSite = { z: 8 };
 export const damState = { progress: 0.9 };
 const poolFade = { from: -24, full: -12 };
 let riverEdges: Float32Array | null = null;
-const edgeStep = 0.25, edgeFrom = -34, edgeTo = 70;
+const edgeStep = 0.25, edgeFrom = -64, edgeTo = 56;
 export function setDamProgress(progress: number): void { damState.progress = THREE.MathUtils.clamp(progress, 0, 1); riverEdges = null; }
 /** How far the pool stands above the natural river at the dam. */
 export function poolRise(progress = damState.progress): number { return 0.08 + 0.22 * progress; }
 /** Water-surface shift caused by the dam at a river position: raised behind it, lowered below it. */
 export function damLift(z: number): number {
-  if (z < damSite.z - 0.5) return poolRise() * THREE.MathUtils.smoothstep(z, poolFade.from, poolFade.full);
-  const toTail = THREE.MathUtils.smoothstep(z, damSite.z - 0.5, damSite.z + 0.7);
-  return poolRise() * (1 - toTail) - (0.22 * toTail) * Math.exp(-Math.max(0, z - damSite.z - 0.7) / 12);
+  // The profile below is written with the pool at lower z; the river runs toward -z, so mirror z about the dam to put the pool upstream.
+  const mirrored = 2 * damSite.z - z;
+  if (mirrored < damSite.z - 0.5) return poolRise() * THREE.MathUtils.smoothstep(mirrored, poolFade.from, poolFade.full);
+  const toTail = THREE.MathUtils.smoothstep(mirrored, damSite.z - 0.5, damSite.z + 0.7);
+  return poolRise() * (1 - toTail) - (0.22 * toTail) * Math.exp(-Math.max(0, mirrored - damSite.z - 0.7) / 12);
 }
-function naturalRiverSurface(z: number): number { return naturalGround(streamCenter(z), z) - 0.32; }
+function naturalRiverSurface(z: number): number {
+  const bank = naturalGround(streamCenter(z), z) - 0.32, toLake = THREE.MathUtils.smoothstep(-z, 112, 164);
+  // Past the forest square the bed no longer follows the ground: the water settles to the lake's own level so the river runs gently down into it.
+  return bank + (lakeLevel + 0.04 - bank) * toLake;
+}
 export function riverSurface(z: number): number { return naturalRiverSurface(z) + damLift(z); }
 /** Height of the finished dam's crest, a little above the highest the pool will stand. */
 export const damCrest = () => naturalRiverSurface(damSite.z) + poolRise(1) + 0.42;
 /** The beavers have cleared the bank around their work: no trees or shrubs grow within this circle. */
-export const beaverClearing = () => ({ x: streamCenter(damSite.z) - 5, z: damSite.z - 4, radius: 14 });
+export const beaverClearing = () => ({ x: streamCenter(damSite.z) - 5, z: damSite.z + 4, radius: 14 });
 export function inBeaverClearing(x: number, z: number, margin = 0): boolean { const area = beaverClearing(); return Math.hypot(x - area.x, z - area.z) < area.radius + margin; }
 /** Edge of the water on one side of the river: the natural bank, or where the raised or lowered surface meets the real ground. */
 export function riverHalfWidth(z: number, side = 1): number {
@@ -125,30 +222,86 @@ export function riverHalfWidth(z: number, side = 1): number {
 export function streamDistance(x: number, z: number): number {
   const river = Math.abs(z) <= streamExtent ? Math.abs(x - streamCenter(z)) - (riverHalfWidth(z, Math.sign(x - streamCenter(z)) || 1) - riverEdge) : Infinity;
   const pondDistance = (pondField(x, z) - 1) * Math.min(pond.rx, pond.rz) + riverEdge;
-  return Math.min(river, pondDistance);
+  return Math.min(river, pondDistance, mountainTerrain.streamDistance(x, z) - brookHalfWidth + riverEdge, shoreDistance(x, z) + riverEdge);
 }
 export const pondSurface = () => naturalGround(pond.x, pond.z) - 0.3;
 /** Height of the water surface at a point, or undefined on dry land. */
 export function waterSurface(x: number, z: number): number | undefined {
   if (pondField(x, z) < 1) return pondSurface();
+  if (shoreDistance(x, z) < 0) return lakeLevel;
   if (Math.abs(z) > streamExtent) return undefined;
   const dx = x - streamCenter(z);
-  return Math.abs(dx) < riverHalfWidth(z, Math.sign(dx) || 1) ? riverSurface(z) : undefined;
+  return Math.abs(dx) < riverHalfWidth(z, Math.sign(dx) || 1) ? riverSurface(z) : mountainTerrain.waterSurface(x, z);
 }
 export function waterDepth(x: number, z: number): number {
   const surface = waterSurface(x, z);
   return surface === undefined ? 0 : Math.max(0, surface - groundHeight(x, z));
 }
+/**
+ * Where a heavy object with a footprint of `radius` should rest on sloping ground: the height of its base plane at (x, z), lowered so no
+ * part of the plane floats above the terrain, and the ground's up direction so the object can lean with the slope instead of hanging over it.
+ */
+export function settleOnGround(x: number, z: number, radius: number, normal = new THREE.Vector3()): number {
+  const centre = groundHeight(x, z), step = Math.max(0.15, radius * 0.8);
+  const gx = (groundHeight(x + step, z) - groundHeight(x - step, z)) / (2 * step), gz = (groundHeight(x, z + step) - groundHeight(x, z - step)) / (2 * step);
+  normal.set(-gx, 1, -gz).normalize();
+  let below = 0;
+  for (let index = 0; index < 8; index++) {
+    const angle = index * Math.PI / 4, dx = Math.cos(angle) * radius, dz = Math.sin(angle) * radius;
+    below = Math.max(below, centre + gx * dx + gz * dz - groundHeight(x + dx, z + dz));
+  }
+  return centre - below;
+}
+/** The lowest ground within `radius` of a point (centre, then two rings): a rock whose base sits below this cannot hang over a gap. */
+function lowestGround(x: number, z: number, radius: number): number {
+  let lowest = groundHeight(x, z);
+  for (const ring of [0.5, 1]) for (let index = 0; index < 8; index++) {
+    const angle = index * Math.PI / 4 + ring, height = groundHeight(x + Math.cos(angle) * radius * ring, z + Math.sin(angle) * radius * ring);
+    if (height < lowest) lowest = height;
+  }
+  return lowest;
+}
+/** A sharp, irregular rock: a coarse polyhedron with ragged corners, cut by a few planes into hard facets, a flat base and unit footprint (flat-shaded). */
+function angularRock(seed: number): THREE.BufferGeometry {
+  const random = randomGenerator(seed), geometry = new THREE.IcosahedronGeometry(1, 1), position = geometry.getAttribute('position'), moved = new Map<string, THREE.Vector3>();
+  const cuts = Array.from({ length: 3 + Math.floor(random() * 3) }, () => ({ normal: new THREE.Vector3(random() - 0.5, random() * 0.9 - 0.1, random() - 0.5).normalize(), distance: 0.42 + random() * 0.38 }));
+  const stretch = new THREE.Vector3(0.8 + random() * 0.7, 0.7 + random() * 0.6, 0.8 + random() * 0.7);
+  for (let index = 0; index < position.count; index++) {
+    const key = `${position.getX(index).toFixed(3)},${position.getY(index).toFixed(3)},${position.getZ(index).toFixed(3)}`;
+    let point = moved.get(key);
+    if (!point) {
+      point = new THREE.Vector3(position.getX(index), position.getY(index), position.getZ(index)).multiplyScalar(0.6 + random() * 0.75);
+      for (const cut of cuts) { const over = point.dot(cut.normal) - cut.distance; if (over > 0) point.addScaledVector(cut.normal, -over); }
+      point.multiply(stretch); point.y = Math.max(point.y, -0.42);
+      moved.set(key, point);
+    }
+    position.setXYZ(index, point.x, point.y, point.z);
+  }
+  geometry.computeBoundingBox(); const box = geometry.boundingBox!;
+  geometry.translate(0, -box.min.y, 0);
+  geometry.scale(1 / Math.max(box.max.x, -box.min.x, box.max.z, -box.min.z), 1 / (box.max.y - box.min.y), 1 / Math.max(box.max.x, -box.min.x, box.max.z, -box.min.z));
+  geometry.computeVertexNormals();
+  return geometry;
+}
 function naturalGround(x: number, z: number): number {
   const outerTerrain = 1 - Math.exp(-((Math.hypot(x, z - 26) / 28) ** 2));
-  return Math.sin(x * 0.095) * 0.45 + Math.cos(z * 0.12) * 0.3 + Math.sin((x + z) * 0.19) * 0.13
-    + outerTerrain * (3.4 * Math.sin(x * 0.027) * Math.cos(z * 0.031) + 1.7 * Math.sin((x - z) * 0.037));
+  // The lake basin in the north-west reshapes the rolling ground: lake bed, beach and wooded hills.
+  return lakeGround(x, z, Math.sin(x * 0.095) * 0.45 + Math.cos(z * 0.12) * 0.3 + Math.sin((x + z) * 0.19) * 0.13
+    + outerTerrain * (3.4 * Math.sin(x * 0.027) * Math.cos(z * 0.031) + 1.7 * Math.sin((x - z) * 0.037)));
 }
 export function groundHeight(x: number, z: number): number {
-  let height = naturalGround(x, z), dip = 0;
+  let height = mountainTerrain.covers(x, z) ? mountainTerrain.ground(x, z) : naturalGround(x, z), dip = 0;
+  const sand = desertAmount(x, z);
+  if (sand > 0) height += sand * THREE.MathUtils.smoothstep(sand, 0.1, 0.8) * duneHeight(x, z);
   if (Math.abs(z) <= streamExtent) {
     const dx = x - streamCenter(z), width = streamHalfWidth(z, Math.sign(dx) || 1);
     dip = 0.95 * Math.exp(-((Math.abs(dx) / (width * 0.96)) ** 2));
+  }
+  if (z < -108 && z >= -streamExtent) {
+    // The river's mouth is dug through the basin's rise so the channel always runs downhill into the lake.
+    const dx = x - streamCenter(z), width = streamHalfWidth(z, Math.sign(dx) || 1), bed = riverSurface(z) - 0.6, away = THREE.MathUtils.smoothstep(Math.abs(dx), width * 1.1, width * 3.4);
+    const carved = bed + (height - bed) * away;
+    if (carved < height) height += (carved - height) * THREE.MathUtils.smoothstep(-z, 108, 122);
   }
   const field = pondField(x, z);
   if (field < 2) {
@@ -156,8 +309,11 @@ export function groundHeight(x: number, z: number): number {
     height += (naturalGround(pond.x, pond.z) - height) * flatten;
     dip = Math.max(dip, 0.9 * Math.exp(-((field / 0.95) ** 2)));
   }
+  if (Math.abs(x - bog.x) < 26 && Math.abs(z - bog.z) < 20) height += bogOffset(x, z, height, naturalGround(bog.x, bog.z));
   return height - dip;
 }
+/** Surface of the bog pools. */
+export const bogWaterLevel = () => naturalGround(bog.x, bog.z) - 0.22;
 
 export const trail = new THREE.CatmullRomCurve3([
   new THREE.Vector3(0, 0, 30), new THREE.Vector3(4, 0, 15),
@@ -171,6 +327,8 @@ export const trail = new THREE.CatmullRomCurve3([
   new THREE.Vector3(35, 0, 52), new THREE.Vector3(0, 0, 30),
 ], true, 'catmullrom', 0.4);
 const pathSamples = trail.getPoints(600);
+/** The mountain in the north-east: its ground, trails, brooks and lookouts. */
+export const mountainTerrain = createMountain(naturalGround, streamCenter, naturalRiverSurface, pathSamples, riverHalfWidth);
 
 export function thickenTreeBase(geometry: THREE.BufferGeometry): void {
   geometry.computeBoundingBox();
@@ -193,7 +351,7 @@ export function thickenTreeBase(geometry: THREE.BufferGeometry): void {
 function pathDistance(x: number, z: number): number {
   let nearest = Infinity;
   for (const point of pathSamples) nearest = Math.min(nearest, (point.x - x) ** 2 + (point.z - z) ** 2);
-  return Math.sqrt(nearest);
+  return Math.min(Math.sqrt(nearest), mountainTerrain.trailDistance(x, z), lakePathDistance(x, z));
 }
 
 export interface ForestAssets {
@@ -203,9 +361,136 @@ export interface ForestAssets {
 }
 
 /** Terrain mesh: fine near the stream, coarse elsewhere, split into forest and meadow groups, with no cracks where detail levels meet. */
+// Colours above 1 are deliberate: they lift the brown leaf-litter floor texture towards moss green.
+const bogPeat = new THREE.Color().setRGB(0.75, 0.7, 0.45), bogMoss = new THREE.Color().setRGB(0.95, 1.75, 0.5), bogMud = new THREE.Color('#3f3a29');
+const shrubTone = new THREE.Color('#b9b88a'), alpineGreen = new THREE.Color('#a9cf86'), rockDark = new THREE.Color('#74726d'), rockLight = new THREE.Color('#a39d90'), rockScree = new THREE.Color('#8e7f69');
+const snowWhite = new THREE.Color('#f5f8fb'), iceBlue = new THREE.Color('#b4d4e8');
+const sandPale = new THREE.Color(sandColors.pale), sandMid = new THREE.Color(sandColors.mid), sandDark = new THREE.Color(sandColors.dark), sandGravel = new THREE.Color(sandColors.gravel);
+/** Colours the desert's sand: pale on the dune crests, ochre in the hollows, with patches of gravel; it takes over from the forest colours across the belt. */
+function paintDesert(color: THREE.Color, x: number, z: number): void {
+  const amount = desertAmount(x, z);
+  if (amount <= 0) return;
+  const rise = THREE.MathUtils.clamp((duneHeight(x, z) - 1.1) / 5, 0, 1), grain = noise(x * 0.9 + 5, z * 0.9);
+  const sand = sandDark.clone().lerp(sandMid, Math.min(1, rise * 2.2)).lerp(sandPale, Math.max(0, rise - 0.35) * 1.5).lerp(sandGravel, THREE.MathUtils.smoothstep(noise(x * 0.07 + 2, z * 0.07 - 3), 0.45, 0.8) * 0.5);
+  sand.offsetHSL(0, 0, grain * 0.015);
+  color.lerp(sand, THREE.MathUtils.smoothstep(amount, 0.04, 0.5));
+}
+const lakeSand = new THREE.Color('#e6d7ab'), lakeWetSand = new THREE.Color('#b9a67a'), lakeBed = new THREE.Color('#6d6a50'), hillStone = new THREE.Color('#8f8b80');
+/** Colours the lake basin: pale beach sand that darkens to wet sand at the waterline and to silt on the deep bed, and grey stone on the hill crowns. */
+/** 1 on the bed and low banks of the river's last stretch, fading out sideways and upstream: the channel turns to sand and silt where it meets the lake. */
+function riverMouthBed(x: number, z: number): number {
+  if (z > -122 || z < -streamExtent) return 0;
+  const across = Math.abs(x - streamCenter(z)), reach = streamHalfWidth(z) * 1.6 + 1.5;
+  return (1 - THREE.MathUtils.smoothstep(across, reach * 0.55, reach * 1.35)) * THREE.MathUtils.smoothstep(-z, 122, 146);
+}
+function paintLake(color: THREE.Color, x: number, z: number): void {
+  if (x > 64 || z > -90) return;
+  const rock = hillRock(x, z);
+  if (rock > 0) color.lerp(hillStone, rock * 0.8);
+  const amount = beachAmount(x, z);
+  if (amount <= 0) return;
+  const distance = shoreDistance(x, z), sand = lakeSand.clone();
+  if (distance < 0) sand.lerp(lakeBed, THREE.MathUtils.smoothstep(-distance, 2, 26) * 0.75);
+  else sand.lerp(lakeWetSand, 1 - THREE.MathUtils.smoothstep(distance, 0, 1.8));
+  sand.offsetHSL(0, 0, noise(x * 0.9 + 3, z * 0.9) * 0.015);
+  color.lerp(sand, THREE.MathUtils.smoothstep(amount, 0.04, 0.5));
+}
+const steppeTone = new THREE.Color(steppeGrass), plainGrassTotal = 36000;
+/** Colours the terrain by mountain band: shrub-brown, alpine green, grey rock, then white snow broken by blue ice; bands blend over a few metres. */
+function paintMountain(color: THREE.Color, x: number, z: number): void {
+  if (!inMountainArea(x, z)) return;
+  const q = altitude(x, z) + noise(x * 0.21 + 3, z * 0.21) * 0.035, step = THREE.MathUtils.smoothstep;
+  color.lerp(shrubTone, step(q, zoneLimits.forest - 0.03, zoneLimits.forest + 0.03) * 0.75);
+  color.lerp(alpineGreen, step(q, zoneLimits.shrub - 0.02, zoneLimits.shrub + 0.02));
+  const grain = noise(x * 0.9, z * 0.9) * 0.5 + 0.5, patch = noise(x * 0.23 + 5, z * 0.23) * 0.5 + 0.5;
+  const rock = rockDark.clone().lerp(rockLight, grain).lerp(rockScree, step(patch, 0.55, 0.8) * 0.65);
+  color.lerp(rock, step(q, zoneLimits.meadow - 0.02, zoneLimits.meadow + 0.02));
+  const snow = snowWhite.clone().lerp(iceBlue, iceAt(x, z) * 0.85);
+  const line = snowLine(x, z);
+  color.lerp(snow, step(q, line - 0.035, line + 0.015));
+}
+/** 0..1 snow cover at a point: a wide ragged band round the snow line, which the terrain shader breaks into drifts and patches. */
+function snowAmount(x: number, z: number): number {
+  if (!inMountainArea(x, z)) return 0;
+  const q = altitude(x, z) + noise(x * 0.21 + 3, z * 0.21) * 0.035, line = snowLine(x, z);
+  return THREE.MathUtils.smoothstep(q, line - 0.08, line + 0.03);
+}
+function alpineZone(zone: MountainZone | null): boolean { return zone === 'rock' || zone === 'snow'; }
+/** Trees keep to the mountain's forest band. */
+function mountainBlocksTrees(x: number, z: number): boolean { if (!inMountainArea(x, z)) return false; const zone = zoneAt(x, z); return zone !== null && zone !== 'forest'; }
+function onAlpine(x: number, z: number): boolean { return inMountainArea(x, z) && alpineZone(zoneAt(x, z)); }
+
+/**
+ * Lets the alpine ground carry real-looking snow: wind-drifted cover that thins to ragged patches over the rock, a soft blue in the hollows,
+ * fine glittering crystals and a smoother, sheenier surface where it lies.
+ */
+function snowyRock(material: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float snow;\nvarying float vSnow;\nvarying vec3 vSnowPos;\nvarying vec3 vSnowN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSnow = snow; vSnowPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vSnowN = normalize(mat3(modelMatrix) * normal);');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying float vSnow;
+varying vec3 vSnowPos;
+varying vec3 vSnowN;
+float snowHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float snowNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(snowHash(i), snowHash(i + vec2(1.0, 0.0)), f.x), mix(snowHash(i + vec2(0.0, 1.0)), snowHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float snowFbm(vec2 p) { return snowNoise(p) * 0.5 + snowNoise(p * 2.1 + 7.0) * 0.28 + snowNoise(p * 4.3 + 3.0) * 0.14 + snowNoise(p * 8.9) * 0.08; }
+float snowCover = 0.0;`)
+      // Triplanar rock: on steep faces the texture is projected from the side, so cliffs are not smeared into vertical streaks.
+      .replace('#include <map_fragment>', `
+#ifdef USE_MAP
+  vec3 triWeight = pow(abs(vSnowN), vec3(4.0)); triWeight /= (triWeight.x + triWeight.y + triWeight.z);
+  vec3 triPos = vSnowPos / 3.43;
+  diffuseColor *= texture2D(map, triPos.xz) * triWeight.y + texture2D(map, triPos.zy) * triWeight.x + texture2D(map, triPos.xy) * triWeight.z;
+#endif`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  {
+    float drift = snowFbm(vSnowPos.xz * 0.22), fine = snowFbm(vSnowPos.xz * 1.7);
+    snowCover = smoothstep(0.42, 0.62, vSnow + (drift - 0.5) * 0.7 + (fine - 0.5) * 0.18);
+    vec3 shade = mix(vec3(0.80, 0.87, 0.97), vec3(0.97, 0.98, 1.0), smoothstep(0.25, 0.75, drift));
+    vec3 snowColour = shade * (0.93 + 0.07 * fine);
+    vec2 cell = floor(vSnowPos.xz * 90.0);
+    float glint = step(0.992, snowHash(cell)) * (0.5 + 0.5 * snowHash(cell + 3.7));
+    diffuseColor.rgb = mix(diffuseColor.rgb, snowColour, snowCover) + glint * snowCover * 0.45;
+  }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.62, snowCover);');
+  };
+  return material;
+}
+
 export function createTerrainGeometry(): THREE.BufferGeometry {
-    const geometry = new THREE.PlaneGeometry(240, 240, 240, 240);
+    // The terrain covers the forest square and the disc round the mountain: one grid over their bounding box, with the cells outside both dropped.
+    const terrainMinX = -120, terrainMaxX = Math.max(120, Math.ceil(mountain.x + highlandReach + 16)), terrainMinZ = Math.min(-120, Math.floor(mountain.z - highlandReach - 16)), terrainMaxZ = 120;
+    const terrainWidth = terrainMaxX - terrainMinX, terrainDepth = terrainMaxZ - terrainMinZ;
+    const geometry = new THREE.PlaneGeometry(terrainWidth, terrainDepth, terrainWidth, terrainDepth);
     geometry.rotateX(-Math.PI / 2);
+    geometry.translate((terrainMinX + terrainMaxX) / 2, 0, (terrainMinZ + terrainMaxZ) / 2);
+    {
+      // Texture coordinates stay world-based (one texture repeat per 240 m) however far the terrain reaches.
+      const base = geometry.attributes.position, uvs = geometry.attributes.uv;
+      for (let vertex = 0; vertex < base.count; vertex++) uvs.setXY(vertex, (base.getX(vertex) + 120) / 240, (120 - base.getZ(vertex)) / 240);
+      const wanted: number[] = [], all = geometry.index!;
+      for (let corner = 0; corner < all.count; corner += 3) {
+        const a = all.getX(corner), b = all.getX(corner + 1), c = all.getX(corner + 2);
+        const cx = (base.getX(a) + base.getX(b) + base.getX(c)) / 3, cz = (base.getZ(a) + base.getZ(b) + base.getZ(c)) / 3;
+        if ((Math.abs(cx) <= 120 && Math.abs(cz) <= 120) || Math.hypot(cx - mountain.x, cz - mountain.z) <= highlandReach + 16 || inDesertRect(cx, cz, -4) || inSteppe(cx, cz, -4) || inBasin(cx, cz, -12)) wanted.push(a, b, c);
+      }
+      // Drop the vertices no kept triangle uses, so the dropped corners of the grid cost nothing.
+      const remap = new Int32Array(base.count).fill(-1), keptPositions: number[] = [], keptUv: number[] = [], compact: number[] = [];
+      for (const vertex of wanted) {
+        if (remap[vertex] < 0) { remap[vertex] = keptPositions.length / 3; keptPositions.push(base.getX(vertex), base.getY(vertex), base.getZ(vertex)); keptUv.push(uvs.getX(vertex), uvs.getY(vertex)); }
+        compact.push(remap[vertex]);
+      }
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(keptPositions, 3));
+      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(keptUv, 2));
+      geometry.deleteAttribute('normal');
+      geometry.setIndex(compact);
+    }
     const terrainPositions = Array.from(geometry.attributes.position.array);
     const terrainUv = Array.from(geometry.attributes.uv.array);
     const refinedIndices: number[] = [];
@@ -230,9 +515,12 @@ export function createTerrainGeometry(): THREE.BufferGeometry {
     const edgeDepths = new Map<string, Set<number>>();
     for (let index = 0; index < coarseIndices.count; index += 3) {
       const corners = [coarseIndices.getX(index), coarseIndices.getX(index + 1), coarseIndices.getX(index + 2)];
-      const nearWater = corners.some(vertex => streamDistance(terrainPositions[vertex * 3], terrainPositions[vertex * 3 + 2]) < 2.4);
+      const nearWater = corners.some(vertex => streamDistance(terrainPositions[vertex * 3], terrainPositions[vertex * 3 + 2]) < 2.4 || inBog(terrainPositions[vertex * 3], terrainPositions[vertex * 3 + 2], 2));
       const deepWater = corners.every(vertex => streamDistance(terrainPositions[vertex * 3], terrainPositions[vertex * 3 + 2]) < -0.8);
-      const depth = nearWater ? (deepWater ? 2 : 3) : 0;
+      const onMountainSide = corners.every(vertex => Math.hypot(terrainPositions[vertex * 3] - mountain.x, terrainPositions[vertex * 3 + 2] - mountain.z) < highlandReach + 18) && corners.some(vertex => Math.abs(terrainPositions[vertex * 3]) > 100 || Math.abs(terrainPositions[vertex * 3 + 2]) > 100 || mountainBlend(terrainPositions[vertex * 3], terrainPositions[vertex * 3 + 2]) > 0.5);
+      const lakeCore = corners.every(vertex => shoreDistance(terrainPositions[vertex * 3], terrainPositions[vertex * 3 + 2]) < -6);
+      const inBasinWater = nearWater && corners.every(vertex => terrainPositions[vertex * 3 + 2] < -112 && terrainPositions[vertex * 3] < 50);
+      const depth = lakeCore ? 0 : inBasinWater ? 1 : nearWater ? (onMountainSide ? 2 : deepWater ? 2 : 3) : 0;
       triangleDepth.push(depth);
       for (let corner = 0; corner < 3; corner++) {
         const key = edgeKey(corners[corner], corners[(corner + 1) % 3]);
@@ -251,16 +539,35 @@ export function createTerrainGeometry(): THREE.BufferGeometry {
     geometry.setIndex(refinedIndices);
     geometry.deleteAttribute('normal');
     const positions = geometry.attributes.position;
-    const colors: number[] = [];
+    const colors: number[] = [], snow: number[] = [], sandMix: number[] = [], meadowMix: number[] = [], meadowBin: number[] = [], alpineBin: number[] = [];
     const forest = new THREE.Color('#a7b88c');
     const clearing = new THREE.Color('#bdd995');
     for (let index = 0; index < positions.count; index++) {
       const x = positions.getX(index), z = positions.getZ(index);
       positions.setY(index, groundHeight(x, z));
       const color = forest.clone().lerp(clearing, habitatAt(x, z) === 'meadow' ? 1 : 0);
-      colors.push(color.r, color.g, color.b);
+      paintMountain(color, x, z);
+      paintDesert(color, x, z);
+      paintLake(color, x, z);
+      const mouth = riverMouthBed(x, z);
+      if (mouth > 0) color.lerp(lakeWetSand, mouth * 0.8);
+      color.lerp(steppeTone, steppeAmount(x, z) * (0.55 + noise(x * 0.05, z * 0.05) * 0.25));
+      const peat = bogBlend(x, z);
+      if (peat > 0) {
+        // Dark wet peat between the mounds, bright sphagnum moss on them.
+        const moss = Math.min(1, hummockHeight(x, z) / 0.22);
+        color.lerp(peat > 0 && poolField(x, z) < 1.2 ? bogMud : bogPeat, peat * 0.8).lerp(bogMoss, moss * peat * 0.85);
+      }
+      colors.push(color.r, color.g, color.b); snow.push(snowAmount(x, z));
+      // The beach and the grassy fringe are drawn as soft layers over the forest floor, so their edges fade instead of following the grid.
+      const beach = x > 64 || z > -90 ? 0 : Math.max(THREE.MathUtils.smoothstep(beachAmount(x, z), 0.05, 0.6), riverMouthBed(x, z));
+      const nearLake = !(x > 64 || z > -90);
+      sandMix.push(beach); meadowMix.push(nearLake ? Math.max(beach, THREE.MathUtils.smoothstep(fringeAmount(x, z), 0.08, 0.6)) : 0);
+      const alpine = onAlpine(x, z);
+      meadowBin.push(!nearLake && !alpine && habitatAt(x, z) === 'meadow' ? 1 : 0); alpineBin.push(alpine ? 1 : 0);
     }
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geometry.setAttribute('snow', new THREE.Float32BufferAttribute(snow, 1));
     const vertexAt = new Map<string, number>();
     for (let index = coarseVertexCount; index < positions.count; index++) vertexAt.set(`${positions.getX(index)},${positions.getZ(index)}`, index);
     const steps = 8;
@@ -272,20 +579,58 @@ export function createTerrainGeometry(): THREE.BufferGeometry {
       }
     }
     geometry.computeVertexNormals();
-    const forestIndices: number[] = [], meadowIndices: number[] = [];
+    const forestIndices: number[] = [], meadowIndices: number[] = [], alpineIndices: number[] = [], sandIndices: number[] = [], sandLayer: number[] = [], meadowLayer: number[] = [], alpineLayer: number[] = [];
     const original = geometry.index!;
+    // Where one ground texture gives way to another the border follows the grid, so each is blurred over the mesh into a soft ramp and drawn as a fading layer.
+    const soften = (field: number[], passes: number): Float32Array => {
+      const count = field.length, degree = new Int32Array(count + 1);
+      for (let corner = 0; corner < original.count; corner++) degree[original.getX(corner) + 1] += 2;
+      for (let vertex = 0; vertex < count; vertex++) degree[vertex + 1] += degree[vertex];
+      const fill = degree.slice(0, count), neighbours = new Int32Array(degree[count]);
+      for (let corner = 0; corner < original.count; corner += 3) for (let k = 0; k < 3; k++) {
+        const a = original.getX(corner + k), b = original.getX(corner + (k + 1) % 3), c = original.getX(corner + (k + 2) % 3);
+        neighbours[fill[a]++] = b; neighbours[fill[a]++] = c;
+      }
+      let current = Float32Array.from(field), next = new Float32Array(count);
+      for (let pass = 0; pass < passes; pass++) {
+        for (let vertex = 0; vertex < count; vertex++) {
+          let sum = current[vertex] * 2, weight = 2;
+          for (let link = degree[vertex]; link < degree[vertex + 1]; link++) { sum += current[neighbours[link]]; weight++; }
+          next[vertex] = sum / weight;
+        }
+        [current, next] = [next, current];
+      }
+      return current;
+    };
+    const ease = (value: number) => { const t = THREE.MathUtils.clamp(value, 0, 1); return t * t * (3 - 2 * t); };
+    const meadowSoft = soften(meadowBin, 14).map((value, vertex) => Math.max(ease(value * 1.15), meadowMix[vertex]));
+    const alpineSoft = soften(alpineBin, 14).map(value => ease(value * 1.15));
     for (let index = 0; index < original.count; index += 3) {
       const first = original.getX(index), second = original.getX(index + 1), third = original.getX(index + 2);
       const centerX = (positions.getX(first) + positions.getX(second) + positions.getX(third)) / 3;
       const centerZ = (positions.getZ(first) + positions.getZ(second) + positions.getZ(third)) / 3;
-      (habitatAt(centerX, centerZ) === 'meadow' ? meadowIndices : forestIndices).push(first, second, third);
+      if (sandMix[first] > 0 || sandMix[second] > 0 || sandMix[third] > 0) sandLayer.push(first, second, third);
+      const lowest = (field: ArrayLike<number>) => Math.min(field[first], field[second], field[third]), highest = (field: ArrayLike<number>) => Math.max(field[first], field[second], field[third]);
+      if (desertAmount(centerX, centerZ) > 0.32) { sandIndices.push(first, second, third); continue; }
+      // A triangle wholly inside one ground is drawn plain; one on a border sits on the forest floor with the neighbouring grounds fading in over it.
+      if (lowest(alpineSoft) > 0.995) { alpineIndices.push(first, second, third); continue; }
+      const wholeMeadow = lowest(meadowSoft) > 0.995;
+      (wholeMeadow ? meadowIndices : forestIndices).push(first, second, third);
+      if (!wholeMeadow && highest(meadowSoft) > 0.005) meadowLayer.push(first, second, third);
+      if (highest(alpineSoft) > 0.005) alpineLayer.push(first, second, third);
     }
-    geometry.setIndex([...forestIndices, ...meadowIndices]);
+    geometry.setIndex([...forestIndices, ...meadowIndices, ...alpineIndices, ...sandIndices]);
     geometry.clearGroups();
     geometry.addGroup(0, forestIndices.length, 0);
     geometry.addGroup(forestIndices.length, meadowIndices.length, 1);
+    geometry.addGroup(forestIndices.length + meadowIndices.length, alpineIndices.length, 2);
+    geometry.addGroup(forestIndices.length + meadowIndices.length + alpineIndices.length, sandIndices.length, 3);
+    geometry.userData.lakeLayers = { sand: { indices: sandLayer, alpha: sandMix }, meadow: { indices: meadowLayer, alpha: Array.from(meadowSoft) }, alpine: { indices: alpineLayer, alpha: Array.from(alpineSoft) } };
   return geometry;
 }
+
+/** A charging wolf or bear gives up beyond this distance (m) or after this many seconds. */
+const remoteChargeRelease = 18, remoteChargeLimit = 5, remoteLeapRange = 3.2, remoteLeapTime = 0.5;
 
 export class ForestWorld {
   readonly scene = new THREE.Scene();
@@ -301,7 +646,9 @@ export class ForestWorld {
   /** Low outer-branch perches, near enough to eye level that a walker can see the bird. */
   readonly birdPerches: { trunk: THREE.Vector3; position: THREE.Vector3 }[] = [];
   readonly perches: { trunk: THREE.Vector3; position: THREE.Vector3; climb?: { surface: TreeClimbSurface; route: BarkRoute; matrix: THREE.Matrix4; inverse: THREE.Matrix4 } }[] = [];
-  encounter: RemoteAnimalKind | 'adder' | null = null;
+  encounter: RemoteAnimalKind | 'adder' | 'snow-leopard' | 'scorpion' | null = null;
+  /** Which animal ended the walk when that is a snake or scorpion (for the message). */
+  encounterKind: AnimalKind | null = null;
   disturbances = 0;
   readonly forester = new Forester();
   readonly foresterMesh = createForesterMesh();
@@ -311,9 +658,20 @@ export class ForestWorld {
   private foresterFocus = new THREE.Vector3();
   private foresterYaw = Number.NaN;
   readonly bushes: Bush[] = [];
+  /** Plants and droppings that can be named by looking at them (not the picked ones: mushrooms and berries). */
+  readonly labels = new LabelIndex();
+  /** Every dropping laid in the world, for the droppings map. */
+  readonly droppings: { kind: AnimalKind | 'eagle'; x: number; z: number; text: LabelText }[] = [];
+  /** Every trail of footprints in the world, for the tracks map. */
+  readonly trackTrails: { kind: AnimalKind; x: number; z: number; substrate: Substrate; text: LabelText }[] = [];
+  private readonly fernSpots: { x: number; z: number; scale: number }[] = [];
+  private desertSites: DesertSite[] = [];
   acorns!: AcornField;
+  berries!: BerryField;
   onAnimalCall?: (kind: AnimalKind, distance: number, repeats?: number, volume?: number) => void;
   private grass: THREE.InstancedMesh | undefined;
+  private plainGrass: THREE.InstancedMesh | undefined;
+  private plainGrassFull = 0;
   private bushLayer: BushLayer | undefined;
   private readonly occupiedBushes = new Set<Bush>();
   private sun: THREE.DirectionalLight;
@@ -331,6 +689,8 @@ export class ForestWorld {
   private readonly lastViewPosition = new THREE.Vector3(0, 0, 26);
   private runSeed = Math.floor(Math.random() * 2147483647);
   private streamTexture: THREE.CanvasTexture | null = null;
+  /** Viewing platforms on the mountain, for the map. */
+  readonly lookouts: { name: string; x: number; z: number; summit: boolean }[] = [];
   private pondTexture: THREE.CanvasTexture | null = null;
   fish: FishLife | null = null;
   turtles: TurtleLife | null = null;
@@ -345,6 +705,45 @@ export class ForestWorld {
   private ratTemplate: { source: THREE.Group; chin: ReturnType<typeof splitRatChin> } | null = null;
   onEagleSound?: (sound: EagleSound, distance: number, volume?: number) => void;
   frogs: FrogLife | null = null;
+  mountainFrogs: FrogLife | null = null;
+  /** Argali herd and lynxes of the mountain's rock and snow. */
+  highland: HighlandLife | null = null;
+  onHighlandSound?: (sound: HighlandSound, distance: number, pitch?: number) => void;
+  private readonly highlandHooks = {
+    advance: (animal: AnimalInstance, distance: number, delta: number) => advanceAnimalWarning(animal, distance, delta),
+    cry: (animal: AnimalInstance, distance: number, first: boolean) => {
+      if (first) this.disturbances++;
+      this.onHighlandSound?.(animal.kind === 'argali' || animal.kind === 'argali-lamb' ? 'argali-bleat' : 'lynx-hiss', distance, animal.kind === 'argali-lamb' ? 1.55 : animal.kind === 'lynx-kitten' ? 1.5 : animal.kind === 'snow-leopard' ? 0.72 : 1);
+    },
+    flee: (animal: AnimalInstance) => { this.discoveries.discover(animal); },
+    caught: () => { this.encounter ??= 'snow-leopard'; },
+  };
+  mountainSnakes: SnakeLife | null = null;
+  /** Herons, swans, ducks, otters, grouse, an osprey and a kingfisher round the lake, with its own frogs and snakes. */
+  lakeside: LakesideLife | null = null;
+  lakeFrogs: FrogLife | null = null;
+  lakeSnakes: SnakeLife | null = null;
+  private readonly lakesideHooks = {
+    advance: (animal: AnimalInstance, distance: number, delta: number) => advanceAnimalWarning(animal, distance, delta),
+    cry: (animal: AnimalInstance, distance: number, first: boolean) => { if (first) this.disturbances++; this.onAnimalCall?.(animal.kind, distance, 1); },
+    flee: (animal: AnimalInstance) => { this.discoveries.discover(animal); },
+    splash: (x: number, y: number, z: number, strength: number) => this.onFishSplash?.(x, y, z, strength),
+  };
+  /** Saiga herd, ground squirrels and bustards of the northern steppe. */
+  steppeLife: SteppeLife | null = null;
+  /** Camels, scorpions, ground squirrels, monitors, tarantulas and beetles of the desert, and its snakes. */
+  desertLife: DesertLife | null = null;
+  desertSnakes: SnakeLife | null = null;
+  onDesertSound?: (sound: DesertSound, distance: number, pitch?: number, volume?: number) => void;
+  private readonly desertHooks: DesertHooks = {
+    advance: (animal, distance, delta) => advanceAnimalWarning(animal, distance, delta),
+    cry: (_animal, _distance, first) => { if (first) this.disturbances++; },
+    sound: (sound, distance, pitch, volume) => this.onDesertSound?.(sound, distance, pitch, volume),
+    discover: animal => { this.discoveries.discover(animal); },
+    stung: kind => { this.encounter ??= 'scorpion'; this.encounterKind = kind; },
+  };
+  bogFrogs: FrogLife | null = null;
+  bogSnakes: SnakeLife | null = null;
   beavers: BeaverLife | null = null;
   private riverGeometry: THREE.BufferGeometry | undefined;
   /** Frogs croak at their own pace and go off loudly when the walker draws near; being startled costs the walker nothing with the forester. */
@@ -357,6 +756,16 @@ export class ForestWorld {
     cry: (animal, distance, first) => { if (first) this.disturbances++; this.onAnimalCall?.(animal.kind, distance, 1); },
     flee: animal => { this.discoveries.discover(animal); },
   };
+  private brookFish: FishLife | undefined;
+  private lakeFish: FishLife | undefined;
+  /** The pier, rowing boat and fishing rod on the lake. */
+  lake!: LakeActivity;
+  private readonly lakeRipple = { value: Array.from({ length: 48 }, () => new THREE.Vector4(0, 0, -1, 1)) };
+  private waterSpray: WaterSpray | undefined;
+  private waterTimer = 0;
+  /** Called about ten times a second with how loud the river, brooks and each waterfall should be. */
+  onWater?: (levels: WaterLevels) => void;
+  private readonly brookRipple = { value: Array.from({ length: 48 }, () => new THREE.Vector4(0, 0, -1, 1)) };
   private readonly rippleUniform = { value: Array.from({ length: 48 }, () => new THREE.Vector4(0, 0, -1, 1)) };
   onFishSplash?: (x: number, y: number, z: number, strength: number) => void;
   private readonly waterTime = { value: 0 };
@@ -364,7 +773,7 @@ export class ForestWorld {
   constructor() {
     this.scene.background = new THREE.Color('#c7d9d6');
     this.scene.add(this.digDebris.group);
-    this.scene.fog = new THREE.FogExp2('#c7d9d6', 0.015);
+    this.scene.fog = new THREE.FogExp2('#c7d9d6', 0.009);
     this.scene.add(new THREE.HemisphereLight('#e4f2fa', '#63744a', 2.4));
     this.sun = new THREE.DirectionalLight('#fff2d2', 3.2);
     this.sun.position.set(-18, 32, 16);
@@ -384,6 +793,9 @@ export class ForestWorld {
     manager.onProgress = (_url, loaded, total) => onProgress(loaded / total);
     const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);
     const textures = new THREE.TextureLoader(manager);
+    await loadHighlandModels(loader);
+    await loadSteppeModels(loader);
+    await loadDesertModels(loader);
     const [treeModels, fern, glove, handModel, basket, rodent, foresterModel, floor, floorNormal, mud, mudNormal, ...shrubs] = await Promise.all([
       loadTreeModels(loader),
       loader.loadAsync('/assets/fern_02/model.glb'),
@@ -409,15 +821,24 @@ export class ForestWorld {
     mudNormal.repeat.set(1.5, 120);
     this.buildTerrain(floor, floorNormal);
     this.buildPath(mud, mudNormal);
+    this.buildPath(mud, mudNormal, lakePath);
+    this.buildWaterCrossings();
+    this.buildMountain(mud, mudNormal);
+    this.buildCrags();
     this.buildStream();
+    this.buildBrooks();
     this.buildVegetation(treeModels, fern.scene);
     this.buildBushes(Object.fromEntries(bushKinds.map((kind, index) => [kind, bushModel(shrubs[index].scene)])) as Record<BushKind, BushModel>);
     attachForesterModel(this.foresterMesh, foresterModel);
     this.buildAcorns();
+    this.buildBog();
+    this.buildBerries();
     this.buildWildlife(rodent.scene);
     this.buildFish();
+    this.buildLake();
     this.buildBeavers();
     this.buildEagles();
+    this.buildLabels();
     return { glove: glove.scene, hand: handModel.scene, basket: basket.scene };
   }
 
@@ -427,22 +848,66 @@ export class ForestWorld {
     const terrain = new THREE.Mesh(geometry, [
       new THREE.MeshStandardMaterial({ map, normalMap, normalScale: new THREE.Vector2(0.7, 0.7), vertexColors: true, roughness: 1 }),
       new THREE.MeshStandardMaterial({ map: createMeadowTexture(), vertexColors: true, roughness: 1 }),
+      snowyRock(new THREE.MeshStandardMaterial({ map: createAlpineTexture(), vertexColors: true, roughness: 0.92 })),
+      new THREE.MeshStandardMaterial({ map: createSandTexture(), vertexColors: true, roughness: 1 }),
     ]);
     terrain.receiveShadow = true;
     this.scene.add(terrain);
+    // Beach sand and the grassy fringe of the lake, laid over the forest floor with per-vertex opacity so their edges blend softly.
+    const layers = geometry.userData.lakeLayers as Record<'sand' | 'meadow' | 'alpine', { indices: number[]; alpha: number[] }>;
+    const baseColor = geometry.attributes.color;
+    const materials = terrain.material as THREE.MeshStandardMaterial[];
+    for (const [name, texture, order] of [['meadow', materials[1].map!, -3], ['alpine', materials[2].map!, -2], ['sand', materials[3].map!, -1]] as const) {
+      const layer = layers[name]; if (!layer.indices.length) continue;
+      const soft = new THREE.BufferGeometry();
+      soft.setAttribute('position', geometry.attributes.position); soft.setAttribute('normal', geometry.attributes.normal); soft.setAttribute('uv', geometry.attributes.uv); soft.setAttribute('snow', geometry.attributes.snow);
+      const tint = new Float32Array(baseColor.count * 4);
+      for (let vertex = 0; vertex < baseColor.count; vertex++) { tint[vertex * 4] = baseColor.getX(vertex); tint[vertex * 4 + 1] = baseColor.getY(vertex); tint[vertex * 4 + 2] = baseColor.getZ(vertex); tint[vertex * 4 + 3] = layer.alpha[vertex]; }
+      soft.setAttribute('color', new THREE.BufferAttribute(tint, 4)); soft.setIndex(layer.indices);
+      const layerMaterial = new THREE.MeshStandardMaterial({ map: texture, vertexColors: true, transparent: true, depthWrite: false, roughness: name === 'alpine' ? 0.92 : 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      const mesh = new THREE.Mesh(soft, name === 'alpine' ? snowyRock(layerMaterial) : layerMaterial);
+      mesh.receiveShadow = true; mesh.renderOrder = order; mesh.name = `Ground ${name} layer`; this.scene.add(mesh);
+    }
     this.physics.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(positions.array), new Uint32Array(geometry.index!.array)).setFriction(0.9));
-    for (const boundary of [{ x: -110, z: 0, width: 1, depth: 110 }, { x: 110, z: 0, width: 1, depth: 110 }, { x: 0, z: -110, width: 110, depth: 1 }, { x: 0, z: 110, width: 110, depth: 1 }]) {
+    // Walls round the forest square, left open on the north-east where the ground runs on to the mountain's disc and on the east where it runs on to the desert; the player is kept inside the world as a whole by clampToWorld.
+    const northGap = mountain.x - Math.sqrt(highlandReach ** 2 - (mountain.z + 108) ** 2) - 4, eastEdge = desert.x1 + 2, rectNorth = mountain.x + Math.sqrt(highlandReach ** 2 - (desert.z0 - mountain.z) ** 2) + 4;
+    // The lake basin opens the forest square's north wall: its own walls run along the basin's west, north and (beyond the mountain's foot) east edges.
+    for (const boundary of [{ x: -110, z: -107, width: 1, depth: 217 }, { x: -30, z: -328, width: 80, depth: 1 }, { x: (eastEdge - 110) / 2, z: 110, width: (eastEdge + 110) / 2, depth: 1 }, { x: eastEdge, z: 0, width: 1, depth: 110 }, { x: (rectNorth + eastEdge) / 2, z: desert.z0 - 2, width: Math.max(1, (eastEdge - rectNorth) / 2), depth: 1 }]) {
       this.physics.createCollider(RAPIER.ColliderDesc.cuboid(boundary.width, 20, boundary.depth).setTranslation(boundary.x, 0, boundary.z));
     }
   }
 
-  private buildPath(map: THREE.Texture, normalMap: THREE.Texture): void {
+  /** Plank bridges wherever the forest loop or the lake path runs through the river, a brook or a pond; found from the geometry, so they follow the water. */
+  private buildWaterCrossings(): void {
+    for (const curve of [trail, lakePath]) {
+      const points = curve.getPoints(1600);
+      let start = -1;
+      const finish = (end: number) => {
+        const from = Math.max(0, start - 3), to = Math.min(points.length - 1, end + 3);
+        const first = points[from], last = points[to];
+        const length = Math.max(3.6, Math.hypot(last.x - first.x, last.z - first.z) + 0.6), yaw = Math.atan2(last.x - first.x, last.z - first.z);
+        const centre = { x: (first.x + last.x) / 2, z: (first.z + last.z) / 2 }, sx = Math.sin(yaw), sz = Math.cos(yaw);
+        const hEnd = groundHeight(centre.x + sx * length / 2, centre.z + sz * length / 2), hStart = groundHeight(centre.x - sx * length / 2, centre.z - sz * length / 2);
+        const level = (hEnd + hStart) / 2 + 0.1, pitch = Math.atan2(hEnd - hStart, length);
+        const bridge = createBridge({ x: centre.x, z: centre.z, yaw, level, length, width: 1.35, pitch });
+        this.scene.add(bridge.group);
+        for (const box of bridge.colliders) this.physics.createCollider(RAPIER.ColliderDesc.cuboid(box.half.x, box.half.y, box.half.z).setTranslation(box.position.x, box.position.y, box.position.z).setRotation({ x: box.quaternion.x, y: box.quaternion.y, z: box.quaternion.z, w: box.quaternion.w }));
+      };
+      points.forEach((point, index) => {
+        const wet = streamDistance(point.x, point.z) < 1.2;
+        if (wet && start < 0) start = index;
+        if (!wet && start >= 0) { finish(index - 1); start = -1; }
+      });
+    }
+  }
+
+  private buildPath(map: THREE.Texture, normalMap: THREE.Texture, curve: THREE.Curve<THREE.Vector3> = trail): void {
     const positions: number[] = [], uv: number[] = [], indices: number[] = [], colors: number[] = [];
     const across = [-1.22, -1, -0.78, 0.78, 1, 1.22];
     for (let index = 0; index <= 800; index++) {
       const fraction = index / 800;
-      const point = trail.getPoint(fraction);
-      const tangent = trail.getTangent(fraction);
+      const point = curve.getPoint(fraction);
+      const tangent = curve.getTangent(fraction);
       const normal = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
       for (const side of across) {
         const width = pathHalfWidth(fraction, Math.sign(side));
@@ -470,6 +935,174 @@ export class ForestWorld {
     this.scene.add(path);
   }
 
+  /** The mountain's trails, brooks, plank bridges, lookouts and boulders. */
+  private buildMountain(map: THREE.Texture, normalMap: THREE.Texture): void {
+    const mainLength = trail.getLength(), across = [-1.22, -1, -0.78, 0.78, 1, 1.22];
+    for (const route of mountainTerrain.trails) {
+      // Half-metre steps, so the ribbon follows the terrain mesh closely and never dips beneath it.
+      const dense: { x: number; z: number }[] = [], base = route.samples, pairs = route.closed ? base.length : base.length - 1;
+      for (let index = 0; index < pairs; index++) { const a = base[index], b = base[(index + 1) % base.length], steps = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.z - a.z) / 0.5)); for (let step = 0; step < steps; step++) dense.push({ x: a.x + (b.x - a.x) * step / steps, z: a.z + (b.z - a.z) * step / steps }); }
+      if (!route.closed) dense.push({ x: base[base.length - 1].x, z: base[base.length - 1].z });
+      const samples = dense, count = samples.length, last = route.closed ? count : count - 1;
+      const positions: number[] = [], uv: number[] = [], colors: number[] = [], indices: number[] = [];
+      let travelled = 0;
+      for (let index = 0; index <= last; index++) {
+        const point = samples[index % count], before = samples[(index - 1 + count) % count], after = samples[(index + 1) % count];
+        const tangent = new THREE.Vector2(after.x - before.x, after.z - before.z).normalize();
+        if (index > 0) travelled += Math.hypot(point.x - samples[(index - 1) % count].x, point.z - samples[(index - 1) % count].z);
+        for (const side of across) {
+          const width = route.halfWidth * (1 + Math.sin(index * 0.7 + side * 3) * 0.07), x = point.x - tangent.y * side * width, z = point.z + tangent.x * side * width;
+          positions.push(x, groundHeight(x, z) + 0.09, z);
+          uv.push((side / 1.22 + 1) / 2, travelled / mainLength);
+          colors.push(1, 1, 1, Math.abs(side) > 1.2 ? 0 : Math.abs(side) > 0.9 ? 0.55 : 1);
+        }
+        if (index < last) {
+          // Where a brook crosses, the bridge stands in for the trail.
+          const over = [point, samples[(index + 1) % count]].some(item => mountainTerrain.streamDistance(item.x, item.z) < 1.7);
+          if (over) continue;
+          for (let lane = 0; lane < across.length - 1; lane++) {
+            const base = index * across.length + lane;
+            indices.push(base, base + across.length, base + 1, base + 1, base + across.length, base + across.length + 1);
+          }
+        }
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
+      geometry.setIndex(indices); geometry.computeVertexNormals();
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ map, normalMap, color: route.snow ? '#e4ebf0' : '#cfc3ad', roughness: 1, side: THREE.DoubleSide, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+      mesh.receiveShadow = true; mesh.name = route.name; this.scene.add(mesh);
+    }
+
+    // Plank bridges where a trail crosses a brook or the big river (the mountain's own water model does not know the river, so it is checked here).
+    const bridgeSpots: { x: number; z: number }[] = [];
+    const overRiver = (x: number, z: number) => Math.abs(z) <= streamExtent && Math.abs(x - streamCenter(z)) < riverHalfWidth(z, Math.sign(x - streamCenter(z)) || 1) + 0.9;
+    for (const route of mountainTerrain.trails) {
+      const samples = route.samples;
+      let run: typeof samples = [];
+      const finish = () => {
+        if (run.length < 2) { run = []; return; }
+        const first = run[0], end = run[run.length - 1], centre = { x: (first.x + end.x) / 2, z: (first.z + end.z) / 2 };
+        if (bridgeSpots.some(spot => Math.hypot(spot.x - centre.x, spot.z - centre.z) < 3)) { run = []; return; }
+        bridgeSpots.push(centre);
+        const yaw = Math.atan2(end.x - first.x, end.z - first.z), length = Math.max(3.6, Math.hypot(end.x - first.x, end.z - first.z) + 2.6);
+        const sx = Math.sin(yaw), sz = Math.cos(yaw);
+        const hEnd = groundHeight(centre.x + sx * length / 2, centre.z + sz * length / 2), hStart = groundHeight(centre.x - sx * length / 2, centre.z - sz * length / 2);
+        const level = (hEnd + hStart) / 2 + 0.08, pitch = Math.atan2(hEnd - hStart, length);
+        const bridge = createBridge({ x: centre.x, z: centre.z, yaw, level, length, width: 1.35, pitch });
+        this.scene.add(bridge.group);
+        for (const box of bridge.colliders) this.physics.createCollider(RAPIER.ColliderDesc.cuboid(box.half.x, box.half.y, box.half.z).setTranslation(box.position.x, box.position.y, box.position.z).setRotation({ x: box.quaternion.x, y: box.quaternion.y, z: box.quaternion.z, w: box.quaternion.w }));
+        run = [];
+      };
+      // A brook grazing the trail at a single sample still gets a bridge, so the trail never has a bare gap.
+      samples.forEach((point, index) => {
+        if (mountainTerrain.streamDistance(point.x, point.z) < 1.7 || overRiver(point.x, point.z)) { if (!run.length && index > 0) run.push(samples[index - 1]); run.push(point); }
+        else { if (run.length && run.length < 3) run.push(point); finish(); }
+      });
+      finish();
+    }
+
+    // Trailhead signposts where the two foot trails leave the main path, so the way up is easy to spot.
+    for (const route of mountainTerrain.trails) {
+      if (route.name !== 'west trail' && route.name !== 'south trail') continue;
+      const start = route.samples[0], next = route.samples[Math.min(4, route.samples.length - 1)];
+      const heading = Math.atan2(next.x - start.x, next.z - start.z), side = new THREE.Vector2(Math.cos(heading), -Math.sin(heading));
+      const px = start.x + side.x * 1.7, pz = start.z + side.y * 1.7, base = groundHeight(px, pz);
+      const map = signTexture([route.name === 'west trail' ? t('West trail') : t('South trail'), t('To the lookouts and the summit')]);
+      const post = new THREE.Group(); post.position.set(px, base, pz); post.rotation.y = heading + Math.PI;
+      const wood = new THREE.MeshStandardMaterial({ color: '#6b5436', roughness: 0.95 });
+      for (const dx of [-0.5, 0.5]) { const beam = new THREE.Mesh(new THREE.BoxGeometry(0.09, 2.1, 0.09), wood); beam.position.set(dx, 0.95, 0); beam.castShadow = true; post.add(beam); }
+      const board = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.65), new THREE.MeshStandardMaterial({ map, color: map ? '#ffffff' : '#7a6444', roughness: 0.9, side: THREE.DoubleSide }));
+      board.position.set(0, 1.6, 0.06); board.castShadow = true; post.add(board);
+      const flag = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.12, 0.05), new THREE.MeshStandardMaterial({ color: '#c9402f', roughness: 0.9 }));
+      flag.position.set(0, 2.02, 0.04); post.add(flag);
+      this.scene.add(post);
+    }
+
+    // Lookouts.
+    for (const spot of mountainTerrain.lookouts) {
+      const deckTop = spot.height + 0.12;
+      const lookout = createLookout({ x: spot.x, z: spot.z, yaw: spot.yaw, deckTop, ground: groundHeight, summit: spot.summit, sign: spot.summit ? [t('Summit'), t('Top of the mountain')] : [t('Lookout'), t('Rest and look around')] });
+      this.scene.add(lookout.group);
+      for (const box of lookout.colliders) this.physics.createCollider(RAPIER.ColliderDesc.cuboid(box.half.x, box.half.y, box.half.z).setTranslation(box.position.x, box.position.y, box.position.z).setRotation({ x: box.quaternion.x, y: box.quaternion.y, z: box.quaternion.z, w: box.quaternion.w }));
+      this.lookouts.push({ name: spot.name, x: spot.x, z: spot.z, summit: spot.summit });
+    }
+
+    // Rocks: sharp, irregular blocks packed thickly over the bare rock between the meadow and the snow, with fewer in the snow and the upper meadow.
+    // Every one is sunk below the lowest ground under its footprint, so it grows out of the hill and never hangs over a gap.
+    const variants = Array.from({ length: 9 }, (_, seed) => angularRock(8803 + seed * 31)), perVariant = 1000;
+    const rockMaterial = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.94, flatShading: true });
+    const rockMeshes = variants.map(shape => new THREE.InstancedMesh(shape, rockMaterial, perVariant)), counts = variants.map(() => 0);
+    const random = randomGenerator(8803), transform = new THREE.Object3D(); let placed = 0;
+    for (let attempt = 0; attempt < 260000 && placed < perVariant * variants.length * 0.9; attempt++) {
+      const angle = random() * Math.PI * 2, reach = (2 + random() * 31) * mountainScale, x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach, zone = zoneAt(x, z);
+      if (!zone || !inWorld(x, z, 2)) continue;
+      const chance = zone === 'rock' ? 0.97 : zone === 'snow' ? 0.4 : zone === 'meadow' ? 0.22 : zone === 'shrub' ? 0.05 : 0.03;
+      if (random() > chance || mountainTerrain.trailDistance(x, z) < 2.4 || streamDistance(x, z) < 1.8) continue;
+      const variant = Math.floor(random() * variants.length); if (counts[variant] >= perVariant) continue;
+      // Mostly small stones and shards, now and then a big block.
+      const size = (zone === 'rock' ? 0.16 + Math.pow(random(), 2.6) * 2.1 : 0.14 + Math.pow(random(), 2.4) * 1.0);
+      const sx = size * (0.65 + random() * 0.9), sy = size * (0.45 + random() * 0.75), sz = size * (0.65 + random() * 0.9);
+      const footprint = Math.max(sx, sz) * 1.05, floor = lowestGround(x, z, footprint);
+      transform.rotation.set((random() - 0.5) * 0.3, random() * Math.PI * 2, (random() - 0.5) * 0.3, 'YXZ');
+      transform.position.set(x, floor - sy * 0.3 - footprint * 0.16, z);
+      transform.scale.set(sx, sy, sz); transform.updateMatrix();
+      rockMeshes[variant].setMatrixAt(counts[variant], transform.matrix);
+      rockMeshes[variant].setColorAt(counts[variant], new THREE.Color().setHSL(0.08 + random() * 0.06, 0.04 + random() * 0.08, zone === 'snow' ? 0.36 + random() * 0.14 : 0.28 + random() * 0.2));
+      counts[variant]++; placed++;
+      if (size > 0.8) this.physics.createCollider(RAPIER.ColliderDesc.ball(size * 0.5).setTranslation(x, floor + size * 0.12, z));
+    }
+    rockMeshes.forEach((mesh, index) => { mesh.count = counts[index]; mesh.castShadow = true; mesh.receiveShadow = true; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; this.scene.add(mesh); });
+  }
+
+  /** Angular outcrops: tall jagged spires, tilted slabs and broken ledges, on the bare rock and thrusting through the snow. */
+  private buildCrags(): void {
+    const jitter = (geometry: THREE.BufferGeometry, amount: number, seed: number): THREE.BufferGeometry => {
+      const position = geometry.getAttribute('position'), cache = new Map<string, THREE.Vector3>();
+      for (let index = 0; index < position.count; index++) {
+        const key = `${position.getX(index).toFixed(3)},${position.getY(index).toFixed(3)},${position.getZ(index).toFixed(3)}`;
+        let offset = cache.get(key);
+        if (!offset) { const h = (n: number) => noise(position.getX(index) * 3.1 + seed * n, position.getZ(index) * 3.7 + position.getY(index) * 2.9 + n); offset = new THREE.Vector3(h(1.3), h(7.1) * 0.5, h(3.9)).multiplyScalar(amount); cache.set(key, offset); }
+        position.setXYZ(index, position.getX(index) + offset.x, position.getY(index) + offset.y, position.getZ(index) + offset.z);
+      }
+      geometry.computeVertexNormals(); return geometry;
+    };
+    // A spire: a six-sided shaft that leans and tapers to a point, its faces broken by ragged jitter.
+    const spire = new THREE.CylinderGeometry(0.05, 0.8, 2.2, 6, 5, false); spire.translate(0, 1.1, 0);
+    const spirePositions = spire.getAttribute('position');
+    for (let index = 0; index < spirePositions.count; index++) { const y = spirePositions.getY(index); spirePositions.setX(index, spirePositions.getX(index) + Math.pow(y / 2.2, 2) * 0.3); }
+    jitter(spire, 0.22, 1);
+    // A slab: a thick angular block with hard facets, used for ledges and fallen plates.
+    const slab = angularRock(7001); slab.scale(1, 0.7, 1);
+    const material = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.96, flatShading: true });
+    const random = randomGenerator(9917), transform = new THREE.Object3D(), up = new THREE.Vector3(0, 1, 0);
+    const spires = new THREE.InstancedMesh(spire, material, 330), slabs = new THREE.InstancedMesh(slab, material.clone(), 1200);
+    let spireCount = 0, slabCount = 0;
+    for (let attempt = 0; attempt < 80000 && (spireCount < spires.count || slabCount < slabs.count); attempt++) {
+      const angle = random() * Math.PI * 2, reach = (5 + random() * 32) * mountainScale, x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach, zone = zoneAt(x, z);
+      if ((zone !== 'rock' && zone !== 'snow') || !inWorld(x, z, 2)) continue;
+      if (mountainTerrain.trailDistance(x, z) < 2.8 || streamDistance(x, z) < 2 || mountainTerrain.lookouts.some(spot => Math.hypot(spot.x - x, spot.z - z) < (spot.summit ? 4.5 : 5))) continue;
+      // Crags cluster along noisy ribs, so they read as outcrops and not scattered pebbles.
+      const rib = noise(x * 0.17 + 2, z * 0.17 - 4); if (rib < (zone === 'rock' ? -0.25 : 0.05)) continue;
+      const isSpire = random() < 0.42 && spireCount < spires.count, mesh = isSpire ? spires : slabs;
+      if (!isSpire && slabCount >= slabs.count) continue;
+      const size = isSpire ? 0.45 + Math.pow(random(), 2) * 1.1 : 0.6 + Math.pow(random(), 2) * 1.5;
+      const lean = new THREE.Vector3(); settleOnGround(x, z, size * 0.7, lean); const base = lowestGround(x, z, size * 0.75);
+      const heading = new THREE.Quaternion().setFromAxisAngle(up, random() * Math.PI * 2), tilt = new THREE.Quaternion().setFromEuler(new THREE.Euler((random() - 0.5) * (isSpire ? 0.3 : 0.5), 0, (random() - 0.5) * (isSpire ? 0.3 : 0.5)));
+      transform.quaternion.setFromUnitVectors(up, new THREE.Vector3(0, 1, 0).lerp(lean, 0.5).normalize()).multiply(heading).multiply(tilt);
+      transform.position.set(x, base - 0.28 * size, z);
+      transform.scale.set(size * (0.8 + random() * 0.5), size * (isSpire ? 0.8 + random() * 0.9 : 0.8 + random() * 0.6), size * (0.8 + random() * 0.5)); transform.updateMatrix();
+      const index = isSpire ? spireCount++ : slabCount++;
+      mesh.setMatrixAt(index, transform.matrix);
+      // Weathered brown-grey rock; dusted pale where it stands in the snow.
+      mesh.setColorAt(index, new THREE.Color().setHSL(0.08 + random() * 0.05, 0.04 + random() * 0.08, zone === 'snow' ? 0.27 + random() * 0.12 : 0.2 + random() * 0.12));
+      if (isSpire && size > 0.9) this.physics.createCollider(RAPIER.ColliderDesc.cylinder(size * 0.9, size * 0.42).setTranslation(x, base + size * 0.9, z));
+      else if (!isSpire && size > 1.1) this.physics.createCollider(RAPIER.ColliderDesc.cuboid(size * 0.45, size * 0.22, size * 0.45).setTranslation(x, base + size * 0.2, z));
+    }
+    for (const mesh of [spires, slabs]) { mesh.count = mesh === spires ? spireCount : slabCount; mesh.castShadow = true; mesh.receiveShadow = true; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; this.scene.add(mesh); }
+  }
+
   private buildVegetation(models: TreeModel[], ferns: THREE.Group): void {
     const random = randomGenerator(1129);
     const transform = new THREE.Object3D();
@@ -477,7 +1110,8 @@ export class ForestWorld {
     const youngModels = (species: string) => models.filter(model => model.species === species && model.young);
     const habitatMix = (habitat: string) => habitat === 'dense' ? 'dense' : habitat === 'sparse' ? 'sparse' : 'normal';
     const place = (model: TreeModel, x: number, z: number, scale: number, stretch: number) => {
-      transform.position.set(x, groundHeight(x, z) - 0.08, z);
+      // On the mountain's slopes the trunk is planted at the lowest ground under its base, so no root hangs in the air on the downhill side.
+      transform.position.set(x, (inMountainArea(x, z) ? settleOnGround(x, z, Math.min(model.baseRadius * scale, 0.9)) : groundHeight(x, z)) - 0.08, z);
       transform.scale.set(scale, scale * stretch, scale);
       transform.rotation.y = random() * Math.PI * 2;
       transform.updateMatrix();
@@ -496,7 +1130,7 @@ export class ForestWorld {
     for (let attempt = 0; attempt < 10000 && this.treePositions.length < 900; attempt++) {
       const x = (random() - 0.5) * 230, z = (random() - 0.5) * 230;
       const habitat = habitatAt(x, z);
-      if (habitat === 'meadow' || streamDistance(x, z) < 2 || pathDistance(x, z) < 2.2 || Math.hypot(x, z - 26) < 4 || inBeaverClearing(x, z)) continue;
+      if (habitat === 'meadow' || mountainBlocksTrees(x, z) || !forestAllowed(x, z, 2.8) || streamDistance(x, z) < 2 || pathDistance(x, z) < 2.2 || Math.hypot(x, z - 26) < 4 || inBeaverClearing(x, z) || inBog(x, z, 2.5)) continue;
       if (random() > (habitat === 'dense' ? 0.98 : habitat === 'sparse' ? 0.10 : 0.54)) continue;
       const spacing = habitat === 'dense' ? 1.8 : habitat === 'sparse' ? 9 : 4.3;
       if (this.treePositions.some(point => Math.hypot(point.x - x, point.z - z) < spacing)) continue;
@@ -504,16 +1138,73 @@ export class ForestWorld {
       const scale = 0.8 + random() * 0.4;
       place(options[Math.floor(random() * options.length)], x, z, scale, 0.92 + random() * 0.2);
     }
+    // The mountain's forest band: conifers and beeches thinning toward the tree line.
+    for (let attempt = 0, placed = 0; attempt < 40000 && placed < 700; attempt++) {
+      const angle = random() * Math.PI * 2, reach = (18 + random() * 17) * mountainScale, x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach;
+      if (zoneAt(x, z) !== 'forest' || !inWorld(x, z, 4) || streamDistance(x, z) < 2 || pathDistance(x, z) < 2.2 || scatterHash(x, z) > mountainForestKeep(x, z)) continue;
+      if (this.treePositions.some(point => Math.hypot(point.x - x, point.z - z) < 4.2)) continue;
+      const options = adultModels(pickSpecies(x, z, 'dense', random()));
+      place(options[Math.floor(random() * options.length)], x, z, (0.78 + random() * 0.35) * (1 - altitude(x, z) * 0.9), 0.92 + random() * 0.2);
+      placed++;
+    }
+    // The lake basin's forest: open woods behind the beach, thickening to dense stands on the hills.
+    for (let attempt = 0, placed = 0; attempt < 40000 && placed < 560; attempt++) {
+      const x = basin.x0 + 2 + random() * (basin.x1 - basin.x0 - 4), z = basin.z0 + 2 + random() * (-106 - basin.z0);
+      if (!inBasin(x, z, 3) || x > basinEdgeX(z) - 1 || scatterHash(x, z) > basinForestKeep(x, z)) continue;
+      const habitat = habitatAt(x, z), shore = shoreDistance(x, z);
+      if (habitat === 'meadow' || shore < 11 || hillRock(x, z) > 0.55 || streamDistance(x, z) < 2) continue;
+      const hill = hillRise(x, z), mix = hill > 5 || habitat === 'dense' ? 'dense' : habitatMix(habitat), spacing = hill > 5 ? 2.6 : habitat === 'sparse' ? 6.5 : 3.8;
+      if (random() > (hill > 5 ? 0.95 : habitat === 'sparse' ? 0.35 : 0.7)) continue;
+      if (this.treePositions.some(point => Math.hypot(point.x - x, point.z - z) < spacing)) continue;
+      const options = adultModels(pickSpecies(x, z, mix, random()));
+      place(options[Math.floor(random() * options.length)], x, z, (0.8 + random() * 0.4) * (1 - hillRock(x, z) * 0.4), 0.92 + random() * 0.2);
+      placed++;
+    }
+    // The woods thin out onto the steppe, from the mountain's forest edge and from the basin's east woods: trees stand ever farther apart, then give way to scrub.
+    const plain = randomGenerator(5531);
+    const onPlain = (x: number, z: number, u: number) => u > -14 && u < 42 && inSteppe(x, z, 4) && !inBasin(x, z, -2) && Math.hypot(x - mountain.x, z - mountain.z) > mountain.radius * 0.97 && streamDistance(x, z) > 2;
+    for (let attempt = 0, placed = 0; attempt < 40000 && placed < 260; attempt++) {
+      const x = steppe.x0 + plain() * (steppe.x1 - steppe.x0), z = steppe.z0 + 2 + plain() * (steppe.z1 - steppe.z0 - 2), u = plainDepth(x, z);
+      if (!onPlain(x, z, u) || plain() > plainTreeKeep(u) * 0.65) continue;
+      if (this.treePositions.some(point => Math.hypot(point.x - x, point.z - z) < 3.8 + 6 * smoothBetween(u, 0, 35))) continue;
+      const options = adultModels(pickSpecies(x, z, u > 14 ? 'sparse' : 'normal', plain()));
+      place(options[Math.floor(plain() * options.length)], x, z, (0.8 + plain() * 0.35) * (1 - 0.18 * smoothBetween(u, 0, 40)), 0.92 + plain() * 0.2);
+      placed++;
+    }
     this.adultTreeCount = this.treePositions.length;
     // Young trees of every species fill the gaps between the adults, in loose thickets.
     for (let attempt = 0, young = 0; attempt < 8000 && young < 420; attempt++) {
       const x = (random() - 0.5) * 230, z = (random() - 0.5) * 230;
       const habitat = habitatAt(x, z);
-      if (habitat === 'meadow' || streamDistance(x, z) < 2 || pathDistance(x, z) < 1.8 || Math.hypot(x, z - 26) < 4 || inBeaverClearing(x, z)) continue;
+      if (habitat === 'meadow' || mountainBlocksTrees(x, z) || !forestAllowed(x, z, 2.8) || streamDistance(x, z) < 2 || pathDistance(x, z) < 1.8 || Math.hypot(x, z - 26) < 4 || inBeaverClearing(x, z) || inBog(x, z, 2.5)) continue;
       if (random() > (habitat === 'dense' ? 0.9 : habitat === 'sparse' ? 0.2 : 0.5)) continue;
       if (this.treePositions.some((point, index) => Math.hypot(point.x - x, point.z - z) < (index < this.adultTreeCount ? 2.2 + this.treeRadii[index] : 1.3))) continue;
       const options = youngModels(pickSpecies(x, z, habitatMix(habitat), random()));
       place(options[Math.floor(random() * options.length)], x, z, 0.6 + random() * 0.8, 0.9 + random() * 0.25);
+      young++;
+    }
+    for (let attempt = 0, young = 0; attempt < 12000 && young < 260; attempt++) {
+      const x = basin.x0 + 2 + random() * (basin.x1 - basin.x0 - 4), z = basin.z0 + 2 + random() * (-106 - basin.z0);
+      if (!inBasin(x, z, 3) || x > basinEdgeX(z) - 1 || scatterHash(x, z) > basinForestKeep(x, z) || habitatAt(x, z) === 'meadow' || shoreDistance(x, z) < 11 || hillRock(x, z) > 0.55 || streamDistance(x, z) < 2) continue;
+      if (this.treePositions.some((point, index) => Math.hypot(point.x - x, point.z - z) < (index < this.adultTreeCount ? 2.2 + this.treeRadii[index] : 1.3))) continue;
+      const options = youngModels(pickSpecies(x, z, hillRise(x, z) > 5 ? 'dense' : 'normal', random()));
+      place(options[Math.floor(random() * options.length)], x, z, 0.6 + random() * 0.8, 0.9 + random() * 0.25);
+      young++;
+    }
+    for (let attempt = 0, placed = 0; attempt < 30000 && placed < 400; attempt++) {
+      const angle = random() * Math.PI * 2, reach = (19 + random() * 16) * mountainScale, x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach;
+      if (zoneAt(x, z) !== 'forest' || !inWorld(x, z, 4) || streamDistance(x, z) < 2 || pathDistance(x, z) < 1.8 || scatterHash(x, z) > mountainForestKeep(x, z)) continue;
+      if (this.treePositions.some((point, index) => Math.hypot(point.x - x, point.z - z) < (index < this.adultTreeCount ? 2.2 + this.treeRadii[index] : 1.3))) continue;
+      const options = youngModels(pickSpecies(x, z, 'dense', random()));
+      place(options[Math.floor(random() * options.length)], x, z, 0.6 + random() * 0.7, 0.9 + random() * 0.25);
+      placed++;
+    }
+    for (let attempt = 0, young = 0; attempt < 20000 && young < 90; attempt++) {
+      const x = steppe.x0 + plain() * (steppe.x1 - steppe.x0), z = steppe.z0 + 2 + plain() * (steppe.z1 - steppe.z0 - 2), u = plainDepth(x, z);
+      if (!onPlain(x, z, u) || plain() > plainTreeKeep(u) * 0.4) continue;
+      if (this.treePositions.some((point, index) => Math.hypot(point.x - x, point.z - z) < (index < this.adultTreeCount ? 2.2 + this.treeRadii[index] : 1.3))) continue;
+      const options = youngModels(pickSpecies(x, z, 'sparse', plain()));
+      place(options[Math.floor(plain() * options.length)], x, z, 0.6 + plain() * 0.7, 0.9 + plain() * 0.25);
       young++;
     }
     // One instanced mesh per part of each shape; each is culled by distance in update().
@@ -535,7 +1226,7 @@ export class ForestWorld {
     this.treeMatrices.forEach((matrix, index) => {
       if (index >= this.adultTreeCount) return;
       const trunk = this.treePositions[index], model = this.treeModels[index];
-      if (Math.abs(trunk.x) >= 103 || Math.abs(trunk.z) >= 103 || remoteDens.some(den => Math.hypot(trunk.x - den.x, trunk.z - den.z) < 32)) return;
+      if (!inWorld(trunk.x, trunk.z, 5) || remoteDens.some(den => Math.hypot(trunk.x - den.x, trunk.z - den.z) < 32)) return;
       if (model.climb) this.perches.push({ trunk: trunk.clone(), position: model.climb.perch.clone().applyMatrix4(matrix), climb: { surface: model.climb.surface, route: model.climb.route, matrix: matrix.clone(), inverse: matrix.clone().invert() } });
       if (model.birdSpot) this.birdPerches.push({ trunk: trunk.clone(), position: model.birdSpot.clone().applyMatrix4(matrix) });
     });
@@ -546,7 +1237,7 @@ export class ForestWorld {
     let grassCount = 0;
     for (let attempt = 0; attempt < 90000 && grassCount < 75000; attempt++) {
       const x = (random() - 0.5) * 225, z = (random() - 0.5) * 225;
-      if (streamDistance(x, z) < 0.85 || pathDistance(x, z) < 1.10 || Math.hypot(x, z - 23.4) < 0.6) continue;
+      if (streamDistance(x, z) < 0.85 || pathDistance(x, z) < 1.10 || Math.hypot(x, z - 23.4) < 0.6 || onAlpine(x, z) || !forestAllowed(x, z, 2.8)) continue;
       transform.position.set(x, groundHeight(x, z), z);
       transform.rotation.set(0, random() * Math.PI * 2, 0);
       transform.scale.setScalar((0.45 + random() * 0.85) * (habitatAt(x, z) === 'meadow' ? 1.8 : 1));
@@ -558,10 +1249,28 @@ export class ForestWorld {
     this.grass.count = grassCount;
     this.grass.receiveShadow = true;
     this.scene.add(this.grass);
+    // Dry steppe grass: tall tufts that start green at the forest edge and bleach to straw out on the plain.
+    this.plainGrass = new THREE.InstancedMesh(createGrassGeometry(), new THREE.MeshStandardMaterial({ color: '#a8a45c', roughness: 0.95, side: THREE.DoubleSide }), plainGrassTotal);
+    const sow = randomGenerator(7211);
+    let plainCount = 0;
+    for (let attempt = 0; attempt < plainGrassTotal * 3 && plainCount < plainGrassTotal; attempt++) {
+      const x = steppe.x0 + sow() * (steppe.x1 - steppe.x0), z = steppe.z0 + sow() * (steppe.z1 - steppe.z0), u = plainDepth(x, z);
+      if (!inSteppe(x, z, 2) || inBasin(x, z, -2) || Math.hypot(x - mountain.x, z - mountain.z) < mountain.radius * 0.95 || sow() > plainGrassKeep(u)) continue;
+      transform.position.set(x, groundHeight(x, z), z);
+      transform.rotation.set(0, sow() * Math.PI * 2, 0);
+      transform.scale.setScalar((0.8 + sow()) * (1.5 + 0.8 * smoothBetween(u, 10, 50)));
+      transform.updateMatrix();
+      this.plainGrass.setMatrixAt(plainCount, transform.matrix);
+      this.plainGrass.setColorAt(plainCount, new THREE.Color().setHSL(0.2 - 0.07 * smoothBetween(u, 0, 60) + sow() * 0.03, 0.32 + sow() * 0.16, 0.3 + sow() * 0.14));
+      plainCount++;
+    }
+    this.plainGrass.count = plainCount; this.plainGrassFull = plainCount;
+    this.plainGrass.receiveShadow = true;
+    this.scene.add(this.plainGrass);
     const leaves = new THREE.InstancedMesh(createLeafGeometry(), new THREE.MeshStandardMaterial({ color: '#a1a478', roughness: 1, side: THREE.DoubleSide }), 9000);
     for (let index = 0; index < leaves.count; index++) {
       const x = (random() - 0.5) * 215, z = (random() - 0.5) * 215;
-      if (streamDistance(x, z) < 0.85 || habitatAt(x, z) === 'meadow') { leaves.setMatrixAt(index, new THREE.Matrix4().makeScale(0, 0, 0)); continue; }
+      if (streamDistance(x, z) < 0.85 || habitatAt(x, z) === 'meadow' || !forestAllowed(x, z)) { leaves.setMatrixAt(index, new THREE.Matrix4().makeScale(0, 0, 0)); continue; }
       transform.position.set(x, groundHeight(x, z) + 0.028, z);
       transform.rotation.set((random() - 0.5) * 0.2, random() * Math.PI * 2, (random() - 0.5) * 0.18);
       transform.scale.setScalar(0.55 + random());
@@ -573,7 +1282,7 @@ export class ForestWorld {
     this.scene.add(leaves);
     for (let index = 0; index < 130; index++) {
       const x = (random() - 0.5) * 210, z = (random() - 0.5) * 210;
-      if (streamDistance(x, z) < 1.2 || habitatAt(x, z) === 'meadow' || pathDistance(x, z) < 1.8 || Math.hypot(x, z - 23.4) < 2) continue;
+      if (streamDistance(x, z) < 1.2 || habitatAt(x, z) === 'meadow' || pathDistance(x, z) < 1.8 || Math.hypot(x, z - 23.4) < 2 || !forestAllowed(x, z)) continue;
       const fern = ferns.children[index % ferns.children.length].clone();
       const bounds = new THREE.Box3().setFromObject(fern);
       fern.position.sub(new THREE.Vector3(bounds.getCenter(new THREE.Vector3()).x, bounds.min.y, bounds.getCenter(new THREE.Vector3()).z));
@@ -583,6 +1292,7 @@ export class ForestWorld {
       group.position.set(x, groundHeight(x, z), z);
       group.rotation.y = random() * Math.PI * 2;
       this.scene.add(group);
+      this.fernSpots.push({ x, z, scale: group.scale.x });
     }
   }
 
@@ -599,7 +1309,7 @@ export class ForestWorld {
         return { x: (random() - 0.5) * 200, z: (random() - 0.5) * 200 };
       },
       accept: (kind, x, z, radius) => {
-        if (Math.abs(x) > 100 || Math.abs(z) > 100 || inBeaverClearing(x, z)) return false;
+        if (!inWorld(x, z, 8) || !forestAllowed(x, z, 1.7) || inBeaverClearing(x, z) || inBog(x, z, 1.5 + radius)) return false;
         const habitat = habitatAt(x, z);
         if (habitat === 'meadow' && !(kind === 'blackthorn' && meadows.some(area => Math.hypot(x - area.x, z - area.z) > area.radius - 1.5))) return false;
         if (kind === 'willow' ? streamDistance(x, z) < 1.8 : streamDistance(x, z) < radius * 0.6 + 1.4) return false;
@@ -608,6 +1318,7 @@ export class ForestWorld {
         return !this.treePositions.some(tree => Math.hypot(tree.x - x, tree.z - z) < 0.55 + radius * 0.25);
       },
     }));
+    this.bushes.push(...this.planMountainBushes(heights), ...this.planSteppeScrub(heights));
     this.bushLayer = new BushLayer(this.scene, this.bushes, models, groundHeight);
     const occluder = new THREE.SphereGeometry(1, 12, 8), hidden = new THREE.MeshBasicMaterial({ visible: false });
     for (const bush of this.bushes) {
@@ -622,14 +1333,238 @@ export class ForestWorld {
     }
   }
 
+  /** Hazel and blackthorn scrub across the mountain's shrub band and its upper forest edge. */
+  private planMountainBushes(heights: Record<BushKind, number[]>): Bush[] {
+    const random = randomGenerator(3911), result: Bush[] = [], kinds: BushKind[] = ['hazel', 'blackthorn'];
+    for (let attempt = 0; attempt < 50000 && result.length < 600; attempt++) {
+      const kind = kinds[Math.floor(random() * kinds.length)], angle = random() * Math.PI * 2, reach = (15 + random() * 17) * mountainScale, x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach;
+      const zone = zoneAt(x, z);
+      if ((zone !== 'shrub' && !(zone === 'forest' && altitude(x, z) > 0.15)) || !inWorld(x, z, 5)) continue;
+      const bush = planBush(kind, x, z, random, heights[kind]);
+      if (streamDistance(x, z) < bush.radius * 0.6 + 1.4 || pathDistance(x, z) < bush.radius * 0.8 + 1.4) continue;
+      if (this.treePositions.some(tree => Math.hypot(tree.x - x, tree.z - z) < 0.55 + bush.radius * 0.25)) continue;
+      if (this.bushes.some(other => Math.hypot(other.x - x, other.z - z) < (other.radius + bush.radius) * 0.85 + 0.4) || result.some(other => Math.hypot(other.x - x, other.z - z) < (other.radius + bush.radius) * 0.85 + 0.9)) continue;
+      result.push(bush);
+    }
+    return result;
+  }
+
+  /** Scrub on the way from the woods to the grass: tall hazel and blackthorn at the forest edge, then ever lower bushes, thinning out onto the plain. */
+  private planSteppeScrub(heights: Record<BushKind, number[]>): Bush[] {
+    const random = randomGenerator(6143), result: Bush[] = [], kinds: BushKind[] = ['hazel', 'blackthorn'];
+    for (let attempt = 0; attempt < 80000 && result.length < 460; attempt++) {
+      const x = steppe.x0 + random() * (steppe.x1 - steppe.x0), z = steppe.z0 + 2 + random() * (steppe.z1 - steppe.z0 - 2), u = plainDepth(x, z), low = random() < 0.6;
+      if (!inSteppe(x, z, 5) || inBasin(x, z, -2) || Math.hypot(x - mountain.x, z - mountain.z) < mountain.radius * 0.97 || random() > (low ? lowScrubKeep(u) : tallScrubKeep(u)) * 0.9) continue;
+      const kind = low ? (random() < 0.7 ? 'blackthorn' : 'hazel') : kinds[Math.floor(random() * kinds.length)];
+      const planned = planBush(kind, x, z, random, heights[kind]);
+      // Low scrub shrinks the farther it stands from the trees.
+      const bush = low ? shrinkBush(planned, (0.55 - 0.25 * smoothBetween(u, 30, 90)) * (0.85 + random() * 0.3)) : planned;
+      if (streamDistance(x, z) < bush.radius * 0.6 + 1.4 || pathDistance(x, z) < bush.radius * 0.8 + 1.4) continue;
+      if (this.treePositions.some(tree => Math.hypot(tree.x - x, tree.z - z) < 0.55 + bush.radius * 0.25)) continue;
+      if (this.bushes.some(other => Math.hypot(other.x - x, other.z - z) < (other.radius + bush.radius) * 0.85 + 0.4) || result.some(other => Math.hypot(other.x - x, other.z - z) < (other.radius + bush.radius) * 0.85 + 0.9)) continue;
+      result.push(bush);
+    }
+    return result;
+  }
+
+  /** Names for everything that is looked at but not picked: every tree, bush, fern and desert plant, and a few droppings of each animal. */
+  private buildLabels(): void {
+    for (let index = 0; index < this.treePositions.length; index++) {
+      const position = this.treePositions[index], model = this.treeModels[index], height = model.height * this.treeMatrices[index].elements[5], radius = this.treeRadii[index];
+      const crown = model.species === 'spruce' ? 0.15 : model.species === 'pine' ? 0.1 : 0.22;
+      this.labels.add({ x: position.x, y: position.y, z: position.z, kind: 'plant', reach: model.young ? 7 : 13, text: plantNames[model.species], parts: [
+        { y0: 0, y1: height * 0.5, r: Math.max(radius * 1.6, 0.2) },
+        { y0: height * 0.3, y1: height, r: Math.max(radius * 2, height * crown) },
+      ] });
+    }
+    for (const bush of this.bushes) this.labels.add({ x: bush.x, y: groundHeight(bush.x, bush.z), z: bush.z, kind: 'plant', reach: 9, text: plantNames[bush.kind], parts: [{ y0: 0, y1: Math.max(bush.height, 0.5), r: Math.max(bush.radius * 0.8, 0.4) }] });
+    for (const fern of this.fernSpots) this.labels.add({ x: fern.x, y: groundHeight(fern.x, fern.z), z: fern.z, kind: 'plant', reach: 6, text: plantNames.fern, parts: [{ y0: 0, y1: 0.8 * fern.scale, r: 0.5 * fern.scale }] });
+    const desertSize = { thorn: [0.7, 0.5], saxaul: [2.2, 1.3], ephedra: [0.9, 0.55], tumbleweed: [0.6, 0.45], grass: [0.5, 0.3] } as const;
+    for (const site of this.desertSites) {
+      if (site.kind !== 'thorn' && site.kind !== 'saxaul' && site.kind !== 'ephedra' && site.kind !== 'tumbleweed' && site.kind !== 'grass') continue;
+      const [height, radius] = desertSize[site.kind];
+      this.labels.add({ x: site.x, y: site.y, z: site.z, kind: 'plant', reach: site.kind === 'saxaul' ? 10 : 6, text: plantNames[site.kind], parts: [{ y0: 0, y1: height * site.scale, r: radius * site.scale }] });
+    }
+    this.buildDroppings();
+    this.buildTracks();
+  }
+
+  /** Up to three droppings of every kind of animal, left near the places where that animal lives, on dry ground. */
+  private buildDroppings(): void {
+    const random = randomGenerator(this.runSeed + 7331), material = droppingMaterial(), group = new THREE.Group();
+    const byKind = new Map<AnimalKind, AnimalInstance[]>();
+    for (const animal of this.wildlife) { const list = byKind.get(animal.kind); if (list) list.push(animal); else byKind.set(animal.kind, [animal]); }
+    const dry = (x: number, z: number) => inWorld(x, z, 2) && waterDepth(x, z) < 0.02 && !inLake(x, z) && streamDistance(x, z) > 0.4 && !this.treePositions.some(tree => Math.hypot(tree.x - x, tree.z - z) < 0.5);
+    const lay = (spec: DroppingSpec, text: LabelText, x: number, z: number, kind: AnimalKind | 'eagle') => {
+      this.droppings.push({ kind, x, z, text });
+      const geometry = spec.build(random), mesh = new THREE.Mesh(geometry, material), y = groundHeight(x, z);
+      mesh.position.set(x, y - 0.004, z); mesh.rotation.y = random() * Math.PI * 2; mesh.receiveShadow = true; mesh.updateMatrix(); mesh.matrixAutoUpdate = false;
+      group.add(mesh);
+      this.labels.add({ x, y, z, kind: 'dropping', reach: 4.5, text, parts: [{ y0: -0.05, y1: 0.12, r: Math.max(0.16, spec.size * 0.8) }] });
+    };
+    for (const [kind, animals] of byKind) {
+      const spec = droppingFor(kind);
+      if (!spec || !animals.length) continue;
+      const text = droppingText({ en: animalNames[kind].english, ru: animalNames[kind].russian }, spec);
+      for (let index = 0; index < 3; index++) {
+        const home = animals[Math.floor(index * animals.length / 3) % animals.length], origin = home.home ?? home.mesh.position;
+        // Close to where the animal was put, drifting further out until the ground is dry.
+        for (let attempt = 0; attempt < 120; attempt++) {
+          const angle = random() * Math.PI * 2, distance = 1.2 + random() * 3 + attempt * 0.4, x = origin.x + Math.cos(angle) * distance, z = origin.z + Math.sin(angle) * distance;
+          if (!dry(x, z)) continue;
+          lay(spec, text, x, z, kind); break;
+        }
+      }
+    }
+    // The eagles' tree: whitewash on the ground below the eyrie.
+    if (this.eagles) {
+      const trunk = this.eagles.nestOrigin, text = droppingText({ en: 'Eagle', ru: 'Орёл' }, eagleDropping);
+      for (let index = 0, placed = 0; index < 40 && placed < 3; index++) {
+        const angle = random() * Math.PI * 2, distance = 1.4 + random() * 2.2 + index * 0.05, x = trunk.x + Math.cos(angle) * distance, z = trunk.z + Math.sin(angle) * distance;
+        if (!dry(x, z)) continue;
+        lay(eagleDropping, text, x, z, 'eagle'); placed++;
+      }
+    }
+    this.scene.add(group);
+  }
+
+  /** Footprints of every kind of animal: three trails each beside the places it lives, pressed into grass, mud, sand or snow, and one on the snow for the mountain animals. */
+  private buildTracks(): void {
+    const random = randomGenerator(this.runSeed + 9419), material = trackMaterial(), group = new THREE.Group();
+    const byKind = new Map<AnimalKind, AnimalInstance[]>();
+    for (const animal of this.wildlife) { const list = byKind.get(animal.kind); if (list) list.push(animal); else byKind.set(animal.kind, [animal]); }
+    const dry = (x: number, z: number) => inWorld(x, z, 3) && waterDepth(x, z) < 0.02 && !inLake(x, z) && !this.treePositions.some(tree => Math.hypot(tree.x - x, tree.z - z) < 0.6);
+    const substrateAt = (x: number, z: number): Substrate => zoneAt(x, z) === 'snow' ? 'snow' : desertAmount(x, z) > 0.4 || beachAmount(x, z) > 0.5 ? 'sand' : streamDistance(x, z) < 3 || shoreDistance(x, z) < 6 ? 'mud' : 'grass';
+    const mountainKinds: AnimalKind[] = ['argali', 'snow-leopard', 'lynx', 'hare', 'red-fox', 'wolf'];
+    const snowSpot = (): { x: number; z: number } | null => {
+      for (let attempt = 0; attempt < 600; attempt++) {
+        const angle = random() * Math.PI * 2, reach = Math.sqrt(random()) * mountain.radius * 0.9, x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach;
+        if (zoneAt(x, z) === 'snow' && inWorld(x, z, 3)) return { x, z };
+      }
+      return null;
+    };
+    for (const [kind, animals] of byKind) {
+      const spec = trackFor(kind);
+      if (!spec || !animals.length) continue;
+      const own = { en: animalNames[kind].english, ru: animalNames[kind].russian };
+      for (let index = 0; index < 3; index++) {
+        let spot: { x: number; z: number } | null = null;
+        if (index === 2 && mountainKinds.includes(kind)) spot = snowSpot();
+        if (!spot) {
+          const home = animals[Math.floor(index * animals.length / 3) % animals.length], origin = home.home ?? home.mesh.position;
+          for (let attempt = 0; attempt < 120 && !spot; attempt++) {
+            const angle = random() * Math.PI * 2, distance = 1.5 + random() * 3 + attempt * 0.4, x = origin.x + Math.cos(angle) * distance, z = origin.z + Math.sin(angle) * distance;
+            if (dry(x, z) && dry(x + Math.cos(angle) * 1.5, z + Math.sin(angle) * 1.5)) spot = { x, z };
+          }
+        }
+        if (!spot) continue;
+        const substrate = substrateAt(spot.x, spot.z), heading = random() * Math.PI * 2, sites = planTrail(spec, spot.x, spot.z, heading, random);
+        group.add(buildTrail(sites, substrate, groundHeight, material));
+        const onWhat = { grass: { en: 'pressed into grass', ru: 'на траве' }, mud: { en: 'in wet mud', ru: 'во влажной грязи' }, sand: { en: 'in sand', ru: 'на песке' }, snow: { en: 'in snow', ru: 'на снегу' } }[substrate];
+        const text: LabelText = { en: `Tracks: ${own.en}`, ru: `Следы: ${own.ru.charAt(0).toLowerCase()}${own.ru.slice(1)}`, detailEn: `${spec.detail.en} (${onWhat.en})`, detailRu: `${spec.detail.ru} (${onWhat.ru})` };
+        this.trackTrails.push({ kind, x: spot.x, z: spot.z, substrate, text });
+        const every = spec.gait === 'slither' || (spec.count ?? 0) > 10 ? 4 : 1;
+        sites.forEach((site, number) => {
+          if (number % every) return;
+          this.labels.add({ x: site.x, y: groundHeight(site.x, site.z), z: site.z, kind: 'track', reach: 5, text, parts: [{ y0: -0.08, y1: 0.1, r: Math.max(0.2, spec.size * 0.7) }] });
+        });
+      }
+    }
+    this.scene.add(group);
+  }
+
+  /** The plant or dropping under the finder, when one is near enough to read. */
+  labelTarget(camera: THREE.Camera): LabelHit | null {
+    const origin = camera.getWorldPosition(new THREE.Vector3()), direction = camera.getWorldDirection(new THREE.Vector3());
+    const hit = this.labels.aim(origin, direction);
+    if (!hit) return null;
+    for (let distance = 0.5; distance < hit.distance; distance += 0.5) {
+      const point = origin.clone().addScaledVector(direction, distance);
+      if (point.y < groundHeight(point.x, point.z)) return null;
+    }
+    return hit;
+  }
+
   /** One hundred acorns scattered beneath the trees, free of water, bushes, the path and the start clearing. */
   private buildAcorns(): void {
     this.acorns = new AcornField(this.treePositions, groundHeight, (x, z) =>
-      Math.abs(x) < 100 && Math.abs(z) < 100 && habitatAt(x, z) !== 'meadow' && streamDistance(x, z) > 1.6 && pathDistance(x, z) > 1.2 && Math.hypot(x, z - 26) > 3
+      inWorld(x, z, 8) && forestAllowed(x, z) && habitatAt(x, z) !== 'meadow' && !inBog(x, z, 1) && streamDistance(x, z) > 1.6 && pathDistance(x, z) > 1.2 && Math.hypot(x, z - 26) > 3
       && !this.bushes.some(bush => Math.hypot(bush.x - x, bush.z - z) < bush.radius + 0.2));
     this.acorns.scatter(randomGenerator(this.runSeed + 211));
     this.acorns.update(0, this.idleRandom);
     this.scene.add(this.acorns.mesh, this.acorns.heaps);
+  }
+
+  /** Dark shallow pools in the bog basin; the moss and peat colouring is painted onto the terrain itself. */
+  private buildBog(): void {
+    const material = new THREE.MeshStandardMaterial({ color: '#2d2a1a', roughness: 0.08, metalness: 0.15, transparent: true, opacity: 0.82 });
+    for (const pool of pools) {
+      const shape = new THREE.CircleGeometry(1, 28);
+      shape.rotateX(-Math.PI / 2);
+      const positions = shape.getAttribute('position');
+      const cos = Math.cos(pool.angle), sin = Math.sin(pool.angle);
+      for (let index = 0; index < positions.count; index++) {
+        const lx = positions.getX(index) * pool.rx * 1.35, lz = positions.getZ(index) * pool.rz * 1.35;
+        positions.setXYZ(index, pool.x + lx * cos - lz * sin, bogWaterLevel(), pool.z + lx * sin + lz * cos);
+      }
+      const mesh = new THREE.Mesh(shape, material);
+      mesh.renderOrder = 1; mesh.name = 'bog-pool';
+      this.scene.add(mesh);
+    }
+  }
+
+  /** Berry patches, each kind in its own habitat; the poisonous kinds grow in the same woods as the edible ones. */
+  private buildBerries(): void {
+    const shrubBerries: BerryKind[] = ['blueberry', 'lingonberry', 'raspberry', 'stonebramble', 'strawberry', 'daphne'];
+    this.berries = new BerryField(groundHeight, (x, z, kind, anywhere = false) =>
+      inWorld(x, z, 10) && forestAllowed(x, z) && (inMountainArea(x, z) && zoneAt(x, z) === 'shrub' ? shrubBerries.includes(kind) : inMountainArea(x, z) && zoneAt(x, z) !== null && zoneAt(x, z) !== 'forest' ? false : (anywhere || berrySpecies[kind].habitats.includes(habitatAt(x, z)))) && streamDistance(x, z) > 2.2 && pathDistance(x, z) > 1.3 && Math.hypot(x, z - 26) > 4
+      && !inBeaverClearing(x, z) && (kind === 'cloudberry' || kind === 'bogbilberry' ? bogField(x, z) < 1.1 && poolField(x, z) > 1.3 : !inBog(x, z, 1.5)) && !this.bushes.some(bush => Math.hypot(bush.x - x, bush.z - z) < bush.radius + 0.3)
+      && !this.treePositions.some(tree => Math.hypot(tree.x - x, tree.z - z) < 0.8),
+    // Cloudberries grow only on the tops of the bog's moss hummocks.
+    kind => {
+      if (kind === 'cloudberry') return hummocks.filter(hummock => hummock.height > 0.3).map(hummock => ({ x: hummock.x, z: hummock.z }));
+      if (kind === 'cranberry') return hummocks.flatMap(hummock => [{ x: hummock.x + hummock.radius * 0.25, z: hummock.z }, { x: hummock.x - hummock.radius * 0.3, z: hummock.z + hummock.radius * 0.2 }]);
+      if (kind !== 'bogbilberry') return undefined;
+      // Bog bilberry shrubs stand on the drier ground between the pools.
+      const spots: { x: number; z: number }[] = [];
+      for (let x = bog.x - bog.rx; x <= bog.x + bog.rx; x += 1.2) for (let z = bog.z - bog.rz; z <= bog.z + bog.rz; z += 1.2) {
+        if (bogField(x, z) < 1.0 && poolField(x, z) > 1.5 && !hummocks.some(hummock => Math.hypot(hummock.x - x, hummock.z - z) < hummock.radius * 0.8)) spots.push({ x, z });
+      }
+      return spots;
+    }, {
+      patches: { blueberry: 14, lingonberry: 14, raspberry: 12, stonebramble: 12, strawberry: 9, daphne: 6 },
+      spot: random => { const angle = random() * Math.PI * 2, reach = (17 + random() * 14) * mountainScale; return { x: mountain.x + Math.cos(angle) * reach, z: mountain.z + Math.sin(angle) * reach }; },
+      // Round the lake, wherever there is scrub, clearing or grass between the water and the woods: wild strawberries and bilberries.
+      lake: { patches: { strawberry: 26, blueberry: 22 }, spot: random => {
+        for (let attempt = 0; attempt < 60; attempt++) {
+          const angle = random() * Math.PI * 2, reach = 1.02 + random() * 0.55, x = lake.x + Math.cos(angle) * lake.rx * reach, z = lake.z + Math.sin(angle) * lake.rz * reach;
+          const shore = shoreDistance(x, z);
+          if (shore > 2.5 && shore < 26 && habitatAt(x, z) !== 'dense' && streamDistance(x, z) > 2) return { x, z };
+        }
+        return { x: lake.x, z: lake.z + lake.rz + 6 };
+      } },
+      // Wild strawberry bushes line every footpath: the forest loop and the mountain trails.
+      trail: { kind: 'strawberry', patches: 90, spot: random => {
+        const lines: { x: number; z: number }[][] = [pathSamples, ...mountainTerrain.trails.map(route => route.samples)];
+        const total = lines.reduce((sum, line) => sum + line.length, 0);
+        let pick = Math.floor(random() * total), line = lines[0];
+        for (const candidate of lines) { if (pick < candidate.length) { line = candidate; break; } pick -= candidate.length; }
+        const at = Math.min(line.length - 1, pick), before = line[Math.max(0, at - 1)], after = line[Math.min(line.length - 1, at + 1)];
+        const along = Math.hypot(after.x - before.x, after.z - before.z) || 1, side = random() < 0.5 ? -1 : 1, offset = 1.7 + random() * 1.4;
+        return { x: line[at].x - (after.z - before.z) / along * side * offset, z: line[at].z + (after.x - before.x) / along * side * offset };
+      } },
+    });
+    this.berries.scatter(randomGenerator(this.runSeed + 307));
+    this.scene.add(this.berries.group);
+  }
+
+  /** The berry plant the finder points at, unless a trunk or bush blocks the view. */
+  berryTarget(camera: THREE.PerspectiveCamera): { plant: BerryPlant; distance: number } | null {
+    const origin = camera.getWorldPosition(new THREE.Vector3()), direction = camera.getWorldDirection(new THREE.Vector3());
+    const hit = this.berries?.aim(origin, direction);
+    if (!hit) return null;
+    const ray = new THREE.Raycaster(origin, direction, 0, hit.distance);
+    return ray.intersectObjects(this.obstacles, false).length ? null : hit;
   }
 
   private buildWildlife(source: THREE.Group): void {
@@ -718,7 +1653,151 @@ export class ForestWorld {
       this.scene.add(mesh); this.animals.push(mesh);
       this.wildlife.push({ kind, mesh, mood: 'idle', direction: new THREE.Vector3(0, 0, 1), phase: spawnRandom() * 6, home: spot.clone(), nextSongAt: this.elapsed + 2 + spawnRandom() * 6 });
     });
+    this.buildMountainWildlife();
+    this.buildHighland();
+    this.buildLakeside();
+    this.buildSteppe();
+    this.buildDesert();
     this.update(0, new THREE.Vector3(0, 0, 26));
+  }
+
+  /** Squirrels and birds of the mountain forest: they stay on its trees and flee only to its trees. */
+  private mountainPerches(): { trunk: THREE.Vector3; position: THREE.Vector3 }[] {
+    return (this.birdPerches.length ? this.birdPerches : this.perches).filter(perch => inMountainArea(perch.trunk.x, perch.trunk.z) && zoneAt(perch.trunk.x, perch.trunk.z) === 'forest');
+  }
+
+  private mountainSpot(random: () => number): { x: number; z: number } {
+    for (let attempt = 0; attempt < 300; attempt++) {
+      const angle = random() * Math.PI * 2, reach = (20 + random() * 14) * mountainScale, x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach;
+      if (zoneAt(x, z) !== 'forest' || !inWorld(x, z, 6) || streamDistance(x, z) < 2 || pathDistance(x, z) < 1.5 || this.blocksWander(new THREE.Vector3(x, 0, z))) continue;
+      return { x, z };
+    }
+    return { x: mountain.x - 26 * mountainScale, z: mountain.z + 12 * mountainScale };
+  }
+
+  /** The desert's plants and animals: camels, scorpions, ground squirrels with burrows, monitors, agamas, tarantulas and beetles. */
+  private buildDesert(): void {
+    const open = (x: number, z: number) => inDesertRect(x, z, 8) && desertAmount(x, z) > 0.85;
+    const flora = planDesertSites(groundHeight, randomGenerator(this.runSeed + 5501));
+    buildDesertFlora(this.scene, flora, this.runSeed + 91);
+    this.desertSites = flora;
+    this.desertLife = new DesertLife(this.scene, {
+      ground: groundHeight, walkable: open,
+      spot: random => {
+        for (let attempt = 0; attempt < 200; attempt++) { const x = desert.x0 + 20 + random() * (desert.x1 - desert.x0 - 40), z = desert.z0 + 12 + random() * (desert.z1 - desert.z0 - 24); if (open(x, z)) return { x, z }; }
+        return { x: 200, z: 20 };
+      },
+    }, randomGenerator(this.runSeed + 5503));
+    for (const animal of this.desertLife.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
+  }
+
+  /** Saigas, ground squirrels and great bustards on the open steppe in the north. */
+  private buildSteppe(): void {
+    // Everything on the plain that an animal must walk round: bushes and trees, kept in a short list so the per-step test is cheap.
+    const blockers = [...this.bushes.map(bush => ({ x: bush.x, z: bush.z, r: bush.radius + 0.4 })), ...this.treePositions.map((tree, index) => ({ x: tree.x, z: tree.z, r: (this.treeRadii[index] ?? 0.4) + 0.5 }))].filter(item => inSteppe(item.x, item.z, -6));
+    const open = (x: number, z: number, depth: number): boolean => {
+      if (!inSteppe(x, z, 6) || inBasin(x, z, -3) || plainDepth(x, z) < depth || Math.hypot(x - mountain.x, z - mountain.z) < mountain.radius * 0.99 || waterSurface(x, z) !== undefined) return false;
+      for (const item of blockers) { const dx = item.x - x, dz = item.z - z; if (dx * dx + dz * dz < item.r * item.r) return false; }
+      return true;
+    };
+    this.steppeLife = new SteppeLife(this.scene, {
+      ground: groundHeight, walkable: (x, z) => open(x, z, 14), grazing: (x, z) => open(x, z, 38),
+      bounds: { x0: steppe.x0 + 10, x1: steppe.x1 - 10, z0: steppe.z0 + 10, z1: steppe.z1 - 10 },
+    }, randomGenerator(this.runSeed + 5113));
+    for (const animal of this.steppeLife.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
+  }
+
+  /** The lake's animals: the new lakeside life, frogs in the shallows, snakes in the grass, and hares, roe deer, an elk, a boar and a fox in the meadow and wood behind. */
+  private buildLakeside(): void {
+    const random = randomGenerator(this.runSeed + 7331);
+    const clear = (x: number, z: number) => inBasin(x, z, 4) && shoreDistance(x, z) > 0.8 && !this.blocksWander(new THREE.Vector3(x, 0, z)) && !this.bushes.some(bush => Math.hypot(bush.x - x, bush.z - z) < bush.radius * 0.8 + 0.3);
+    const around = (accept: (x: number, z: number, shore: number) => boolean, fallback: { x: number; z: number }) => (r: () => number) => {
+      for (let attempt = 0; attempt < 400; attempt++) {
+        const angle = r() * Math.PI * 2, reach = 0.4 + r() * 1.5, x = lake.x + Math.cos(angle) * lake.rx * reach, z = lake.z + Math.sin(angle) * lake.rz * reach, shore = shoreDistance(x, z);
+        if (accept(x, z, shore)) return { x, z };
+      }
+      return fallback;
+    };
+    const south = { x: lake.x + 12, z: lake.z + lake.rz + 8 };
+    const bankSpot = around((x, z, shore) => shore > 2.5 && shore < 12 && clear(x, z), south);
+    const meadowSpot = around((x, z, shore) => shore > 10 && shore < 38 && clear(x, z) && habitatAt(x, z) !== 'dense', south);
+    this.lakeside = new LakesideLife(this.scene, {
+      ground: groundHeight, waterLevel: lakeLevel, shore: shoreDistance, walkable: clear,
+      waterSpot: around((x, z, shore) => shore < -5, { x: lake.x, z: lake.z }),
+      shallowSpot: around((x, z, shore) => shore < -0.4 && shore > -1.6, { x: lake.x + lake.rx * 0.9, z: lake.z }),
+      bankSpot, meadowSpot, centre: { x: lake.x, z: lake.z },
+    }, randomGenerator(this.runSeed + 7333));
+    for (const animal of this.lakeside.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
+    // Existing forest animals that also live here.
+    const spawn: AnimalKind[] = ['hare', 'hare', 'roe-deer', 'roe-deer', 'elk', 'wild-boar', 'red-fox'];
+    spawn.forEach((kind, index) => {
+      const spot = kind === 'elk' || kind === 'wild-boar' || kind === 'red-fox' ? around((x, z, shore) => shore > 16 && shore < 60 && clear(x, z), south)(random) : meadowSpot(random);
+      const mesh = createAnimal(kind as Exclude<AnimalKind, 'rodent'>);
+      mesh.position.set(spot.x, groundHeight(spot.x, spot.z), spot.z); mesh.rotation.y = index * 1.9; mesh.userData.animalKind = kind;
+      this.scene.add(mesh); this.animals.push(mesh);
+      this.wildlife.push({ kind, mesh, mood: 'idle', direction: new THREE.Vector3(0, 0, 1), phase: index * 1.7, home: mesh.position.clone() });
+    });
+  }
+
+  /** Frogs on the lake's shallows and grass, and snakes (harmless ones and an adder) on its banks. Built once the pond's props exist. */
+  private buildLakeWater(field: WaterField): void {
+    const props = this.turtles!.props, random = randomGenerator(this.runSeed + 7341);
+    const clear = (x: number, z: number) => inBasin(x, z, 4) && shoreDistance(x, z) > 0.8 && !this.blocksWander(new THREE.Vector3(x, 0, z)) && !this.bushes.some(bush => Math.hypot(bush.x - x, bush.z - z) < bush.radius * 0.8 + 0.3);
+    const find = (low: number, high: number, extra?: (x: number, z: number) => boolean) => (r: () => number) => {
+      for (let attempt = 0; attempt < 500; attempt++) {
+        const angle = r() * Math.PI * 2, reach = 0.7 + r() * 0.9, x = lake.x + Math.cos(angle) * lake.rx * reach, z = lake.z + Math.sin(angle) * lake.rz * reach, shore = shoreDistance(x, z);
+        if (shore > low && shore < high && clear(x, z) && (!extra || extra(x, z))) return { x, z };
+      }
+      return { x: lake.x + 14, z: lake.z + lake.rz + 6 };
+    };
+    this.lakeFrogs = new FrogLife(this.scene, field, randomGenerator(this.runSeed + 7343), props, {
+      count: 8, habitat: 'river', noPerches: true, onPerches: 0, walkable: clear,
+      spot: (_habitat, r) => find(0.8, 6)(r),
+    });
+    this.lakeFrogs.disturb = (x, z, size) => this.fish?.ripple(x, z, size);
+    this.lakeFrogs.splash = (x, y, z, strength) => this.onFishSplash?.(x, y, z, strength);
+    for (const animal of this.lakeFrogs.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
+    this.lakeSnakes = new SnakeLife(this.scene, field, randomGenerator(this.runSeed + 7349), props, {
+      counts: { 'grass-snake': 2, 'smooth-snake': 1, adder: 2 },
+      walkable: (x, z) => clear(x, z) && shoreDistance(x, z) > 1.2,
+      spot: r => find(3, 24)(r),
+    });
+    this.lakeSnakes.disturb = (x, z, size) => this.fish?.ripple(x, z, size);
+    this.lakeSnakes.onBite = kind => { this.encounter ??= kind as 'adder'; };
+    for (const animal of this.lakeSnakes.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
+    void random;
+  }
+
+  /** Argali and lynxes on the mountain's rock and snow. */
+  private buildHighland(): void {
+    const lookouts = mountainTerrain.lookouts;
+    this.highland = new HighlandLife(this.scene, {
+      ground: groundHeight, centre: { x: mountain.x, z: mountain.z }, altitude, ringRadius: ringRadius,
+      walkable: (x, z) => {
+        if (!inWorld(x, z, 4) || !inMountainArea(x, z)) return false;
+        const q = altitude(x, z);
+        if (q < 0.36 || zoneAt(x, z) === null) return false;
+        return !lookouts.some(spot => Math.hypot(spot.x - x, spot.z - z) < (spot.summit ? 2.6 : 3.2)) && streamDistance(x, z) > 1.2;
+      },
+    }, randomGenerator(this.runSeed + 4217));
+    for (const animal of this.highland.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
+  }
+
+  private buildMountainWildlife(): void {
+    const random = randomGenerator(this.runSeed + 6151), perches = this.mountainPerches(), used = new Set<THREE.Vector3>();
+    for (let index = 0; index < 16; index++) {
+      const mesh = createAnimal('squirrel'), spot = this.mountainSpot(random);
+      mesh.position.set(spot.x, groundHeight(spot.x, spot.z), spot.z); mesh.rotation.y = random() * 6; mesh.userData.animalKind = 'squirrel'; mesh.userData.mountain = true;
+      this.scene.add(mesh); this.animals.push(mesh);
+      this.wildlife.push({ kind: 'squirrel', mesh, mood: 'idle', direction: new THREE.Vector3(0, 0, 1), phase: random() * 6, home: mesh.position.clone() });
+    }
+    (['jay', 'woodpecker', 'robin', 'great-tit', 'blackbird', 'jay', 'jay', 'woodpecker', 'robin', 'great-tit', 'blackbird', 'robin', 'great-tit', 'jay', 'blackbird', 'woodpecker'] as const).forEach(kind => {
+      const free = perches.filter(perch => !used.has(perch.position)); if (!free.length) return;
+      const perch = free[Math.floor(random() * free.length)]; used.add(perch.position);
+      const mesh = createAnimal(kind); mesh.position.copy(perch.position); mesh.rotation.y = random() * Math.PI * 2; mesh.userData.animalKind = kind; mesh.userData.mountain = true;
+      this.scene.add(mesh); this.animals.push(mesh);
+      this.wildlife.push({ kind, mesh, mood: 'idle', direction: new THREE.Vector3(0, 0, 1), phase: random() * 6, home: perch.position.clone(), nextSongAt: this.elapsed + 1 + random() * birdSongInterval * 3 });
+    });
   }
 
   /** Open ground in front of the starting point (player at z=26 looks toward -z), so a few birds are in view from the first seconds. */
@@ -744,25 +1823,36 @@ export class ForestWorld {
     if (state.pause > 0) { state.pause -= delta; return false; }
     if (this.idleRandom() < delta * 0.18) { state.pause = 1.2 + this.idleRandom() * 1.8; return false; }
     const toHome = new THREE.Vector3().subVectors(animal.home, mesh.position).setY(0), leash = stalking ? 8 : 5;
-    const sweep = Math.sin(this.elapsed * 0.55 + animal.phase) * 0.9;
-    let target = stalking ? Math.atan2(-away.x, -away.z) + sweep : animal.phase + this.elapsed * 0.12 + sweep;
-    if (toHome.length() > leash) target = Math.atan2(toHome.x, toHome.z);
-    let diff = target - mesh.rotation.y;
-    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-    mesh.rotation.y += Math.sign(diff) * Math.min(Math.abs(diff), delta * 0.9);
-    const speed = stalking ? 1.2 : 0.8;
-    const next = mesh.position.clone().add(new THREE.Vector3(Math.sin(mesh.rotation.y), 0, Math.cos(mesh.rotation.y)).multiplyScalar(speed * delta * 3));
-    if (Math.abs(next.x) > worldLimit - 1.5 || Math.abs(next.z) > worldLimit - 1.5 || streamDistance(next.x, next.z) < 1.5 || this.treePositions.some(tree => Math.hypot(next.x - tree.x, next.z - tree.z) < 1.4)) {
-      mesh.rotation.y += 0.6; state.pause = 0.3; return false;
+    // Hysteresis: once the leash is exceeded, head home until well inside it, so the heading does not flip back and forth.
+    if (toHome.length() > leash) state.homing = true; else if (toHome.length() < leash * 0.5) state.homing = false;
+    const sweep = Math.sin(this.elapsed * 0.55 + animal.phase) * 0.6;
+    const desired = state.homing ? Math.atan2(toHome.x, toHome.z) : stalking ? Math.atan2(-away.x, -away.z) + sweep : animal.phase + this.elapsed * 0.05 + sweep;
+    const blocked = (heading: number): boolean => {
+      for (const reach of [1.2, 2.4]) {
+        const x = mesh.position.x + Math.sin(heading) * reach, z = mesh.position.z + Math.cos(heading) * reach;
+        if (!inWorld(x, z, 1.5) || streamDistance(x, z) < 1.5 || this.treePositions.some(tree => Math.hypot(x - tree.x, z - tree.z) < 1.4)) return true;
+      }
+      return false;
+    };
+    // Steer around obstacles: take the nearest free heading, keeping to the side already chosen so it never dithers.
+    let goal: number | undefined;
+    for (const offset of [0, 0.5, 1, 1.6, 2.3]) {
+      const sides = offset === 0 ? [0] : state.side === -1 ? [-1, 1] : [1, -1];
+      for (const side of sides) if (goal === undefined && !blocked(desired + offset * side)) { goal = desired + offset * side; if (offset > 0) state.side = side as 1 | -1; }
     }
+    if (goal === undefined) { state.pause = 0.6 + this.idleRandom(); return false; }
+    const diff = Math.atan2(Math.sin(goal - mesh.rotation.y), Math.cos(goal - mesh.rotation.y));
+    mesh.rotation.y += Math.sign(diff) * Math.min(Math.abs(diff), delta * 0.9);
+    // Walk in an arc while turning rather than pivoting on the spot; a sharp turn slows the animal.
+    const speed = (stalking ? 1.2 : 0.8) * Math.max(0.35, Math.cos(Math.min(Math.abs(diff), 1.2)));
     mesh.position.x += Math.sin(mesh.rotation.y) * speed * delta; mesh.position.z += Math.cos(mesh.rotation.y) * speed * delta;
     return true;
   }
 
   private blocksWander(point: THREE.Vector3, from?: THREE.Vector3): boolean {
-    return Math.abs(point.x) > worldLimit - 3 || Math.abs(point.z) > worldLimit - 3
+    return !inWorld(point.x, point.z, 3)
       || streamDistance(point.x, point.z) < 1.5
-      || remoteDens.some(den => Math.hypot(point.x - den.x, point.z - den.z) < 40)
+      || (remoteDens.some(den => Math.hypot(point.x - den.x, point.z - den.z) < 40) && !inMountainArea(point.x, point.z))
       || this.treePositions.some(tree => Math.hypot(point.x - tree.x, point.z - tree.z) < 1.1)
       || this.bushes.some(bush => {
         const reach = Math.hypot(point.x - bush.x, point.z - bush.z);
@@ -824,7 +1914,7 @@ export class ForestWorld {
         moving = this.crawl(animal, state.target, 0.1, delta, false);
       }
     }
-    position.x = THREE.MathUtils.clamp(position.x, -worldLimit + 1, worldLimit - 1); position.z = THREE.MathUtils.clamp(position.z, -worldLimit + 1, worldLimit - 1);
+    { const inside = clampToWorld(position.x, position.z, 1); position.x = inside.x; position.z = inside.z; }
     position.y = groundHeight(position.x, position.z);
     animateAnimal(animal, this.elapsed, moving, gait);
     poseTortoiseHead(mesh, this.elapsed, animal.phase, { moving, fleeing, hidden: state.hidden });
@@ -840,7 +1930,7 @@ export class ForestWorld {
     const step = advanceHedgehog(animal, { elapsed: this.elapsed, delta, camera, random: this.idleRandom, blocked: point => this.blocksHedgehog(point) });
     if (step.startedHuff || step.startedBall) this.discoveries.discover(animal);
     if (step.cry) this.cry(animal, Math.hypot(position.x - camera.x, position.z - camera.z));
-    position.x = THREE.MathUtils.clamp(position.x, -worldLimit + 1, worldLimit - 1); position.z = THREE.MathUtils.clamp(position.z, -worldLimit + 1, worldLimit - 1);
+    { const inside = clampToWorld(position.x, position.z, 1); position.x = inside.x; position.z = inside.z; }
     position.y = groundHeight(position.x, position.z);
     const behavior = animal.hedgehog!;
     animal.mood = behavior.mode === 'huff' || behavior.mode === 'ball' ? 'alert' : 'idle';
@@ -849,7 +1939,7 @@ export class ForestWorld {
   }
 
   private blocksHedgehog(point: THREE.Vector3): boolean {
-    return Math.abs(point.x) > worldLimit - 2 || Math.abs(point.z) > worldLimit - 2 || streamDistance(point.x, point.z) < 2.5 || pondField(point.x, point.z) < 1.15
+    return !inWorld(point.x, point.z, 2) || streamDistance(point.x, point.z) < 2.5 || pondField(point.x, point.z) < 1.15
       || this.treePositions.some(tree => Math.hypot(point.x - tree.x, point.z - tree.z) < 0.7)
       || this.bushes.some(bush => Math.hypot(point.x - bush.x, point.z - bush.z) < bush.radius + 0.15);
   }
@@ -872,7 +1962,7 @@ export class ForestWorld {
   }
 
   private blocksTortoise(point: THREE.Vector3, fleeing: boolean): boolean {
-    return Math.abs(point.x) > worldLimit - 2 || Math.abs(point.z) > worldLimit - 2 || streamDistance(point.x, point.z) < (fleeing ? 1.2 : 6)
+    return !inWorld(point.x, point.z, 2) || streamDistance(point.x, point.z) < (fleeing ? 1.2 : 6)
       || this.treePositions.some(tree => Math.hypot(point.x - tree.x, point.z - tree.z) < 0.8)
       || (!fleeing && this.bushes.some(bush => Math.hypot(point.x - bush.x, point.z - bush.z) < bush.radius + 0.2));
   }
@@ -914,7 +2004,7 @@ export class ForestWorld {
         this.cry(animal, distance);
       }
       if (animal.mood === 'fleeing' && !animal.warning) {
-        const target = this.birdPerchPool().filter(perch => Math.hypot(perch.position.x - camera.x, perch.position.z - camera.z) > animalRules[animal.kind].safe && perch.position.distanceTo(position) > 12).sort((first, second) => first.position.distanceToSquared(position) - second.position.distanceToSquared(position))[0];
+        const target = (animal.mesh.userData.mountain ? this.mountainPerches() : this.birdPerchPool()).filter(perch => Math.hypot(perch.position.x - camera.x, perch.position.z - camera.z) > animalRules[animal.kind].safe && perch.position.distanceTo(position) > 12).sort((first, second) => first.position.distanceToSquared(position) - second.position.distanceToSquared(position))[0];
         if (target) {
           const away = position.clone().sub(camera).setY(0).normalize();
           const curve = new THREE.CatmullRomCurve3([position.clone(), position.clone().addScaledVector(away, 5).add(new THREE.Vector3(0, 3, 0)), target.position.clone().add(new THREE.Vector3(0, 2.5, 0)), target.position.clone()]);
@@ -1024,7 +2114,7 @@ export class ForestWorld {
     } else if (state.state === 'ground') {
       const forageContext = {
         field: this.acorns, elapsed: this.elapsed, delta, random: this.idleRandom, calm: distance > animalRules.squirrel.flee + 2 && animal.mood === 'idle',
-        blocked: (point: THREE.Vector3) => Math.abs(point.x) > worldLimit - 3 || Math.abs(point.z) > worldLimit - 3 || streamDistance(point.x, point.z) < 1.3
+        blocked: (point: THREE.Vector3) => !inWorld(point.x, point.z, 3) || streamDistance(point.x, point.z) < 1.3
           || this.treePositions.some(tree => Math.hypot(point.x - tree.x, point.z - tree.z) < 0.85) || this.bushes.some(bush => Math.hypot(point.x - bush.x, point.z - bush.z) < bush.radius * 0.5),
       };
       const foraging = delta > 0 && this.acorns ? advanceForage(animal, forageContext) : undefined;
@@ -1041,22 +2131,41 @@ export class ForestWorld {
 
   update(delta: number, cameraPosition: THREE.Vector3): void {
     this.lastViewPosition.copy(cameraPosition);
+    // The higher the eye, the thinner the haze: from a lookout or the summit the lake, forest, desert and steppe each show in their own colour.
+    const loft = Math.min(1, Math.max(0, (cameraPosition.y - 12) / 80)), lift = loft * loft * (3 - 2 * loft);
+    (this.scene.fog as THREE.FogExp2).density = 0.009 - 0.0076 * lift;
     this.elapsed += delta;
     this.waterTime.value = this.elapsed;
     this.fish?.update(delta, cameraPosition);
+    this.brookFish?.update(delta, cameraPosition);
+    this.lakeFish?.update(delta, cameraPosition);
+    this.waterSpray?.update(delta, cameraPosition);
+    this.waterTimer -= delta;
+    if (this.waterTimer <= 0) { this.waterTimer = 0.1; this.onWater?.(this.waterLevels(cameraPosition)); }
     this.acorns?.update(this.elapsed, this.idleRandom);
     this.digDebris.update(delta);
     this.turtles?.update(delta, cameraPosition, this.turtleHooks);
     this.beavers?.update(delta, cameraPosition, this.turtleHooks);
     this.snakes?.update(delta, cameraPosition, this.turtleHooks);
     this.frogs?.update(delta, cameraPosition, this.frogHooks);
+    this.mountainFrogs?.update(delta, cameraPosition, this.frogHooks);
+    this.highland?.update(delta, cameraPosition, this.highlandHooks);
+    this.lakeside?.update(delta, cameraPosition, this.lakesideHooks);
+    this.lakeFrogs?.update(delta, cameraPosition, this.frogHooks);
+    this.lakeSnakes?.update(delta, cameraPosition, this.turtleHooks);
+    this.steppeLife?.update(delta, cameraPosition, this.turtleHooks);
+    this.mountainSnakes?.update(delta, cameraPosition, this.turtleHooks);
+    this.desertLife?.update(delta, cameraPosition, this.desertHooks);
+    this.desertSnakes?.update(delta, cameraPosition, this.turtleHooks);
+    this.bogFrogs?.update(delta, cameraPosition, this.frogHooks);
+    this.bogSnakes?.update(delta, cameraPosition, this.turtleHooks);
     if (this.eagles) { this.eagles.facing.copy(this.viewDirection); this.eagles.update(delta, cameraPosition); }
     if (this.streamTexture) this.streamTexture.offset.y -= delta * 0.035;
     if (this.pondTexture) { this.pondTexture.offset.x += delta * 0.004; this.pondTexture.offset.y += delta * 0.0025; }
     for (const animal of this.wildlife) {
       if (isBird(animal.kind)) { this.updateBird(animal, delta, cameraPosition); continue; }
       if (animal.kind === 'squirrel') { this.updateSquirrel(animal, delta, cameraPosition); continue; }
-      if (animal.kind === 'pond-turtle' || animal.kind === 'frog' || animal.kind === 'beaver' || isSnake(animal.kind)) continue;
+      if (animal.kind === 'pond-turtle' || animal.kind === 'frog' || animal.kind === 'beaver' || isSnake(animal.kind) || isHighland(animal.kind) || isLakeside(animal.kind) || isDesertCreature(animal.kind) || isSteppeCreature(animal.kind)) continue;
       if (animal.mother) {
         // Piglets stay with their mother: she is their home, and they lie down where she lies.
         animal.home.copy(animal.mother.mesh.position);
@@ -1088,9 +2197,38 @@ export class ForestWorld {
           const diff = Math.atan2(Math.sin(Math.atan2(-away.x, -away.z) - animal.mesh.rotation.y), Math.cos(Math.atan2(-away.x, -away.z) - animal.mesh.rotation.y));
           animal.mesh.rotation.y += delta > 0 ? Math.sign(diff) * Math.min(Math.abs(diff), delta * 3) : diff;
         }
-        if (animal.warning?.complete && delta > 0) this.encounter ??= animal.kind;
-        animal.mesh.position.y = groundHeight(animal.mesh.position.x, animal.mesh.position.z);
-        animateAnimal(animal, this.elapsed, walkingNow, 0.45);
+        // After the third roar the animal charges, jaws wide: the walker can still outrun it; only when it reaches them is the walk over.
+        let charging = false;
+        if (animal.warning?.complete && delta > 0 && !this.encounter) {
+          const charge = animal.charge ??= { time: 0 };
+          charge.time += delta;
+          if (!charge.leap && (distance > remoteChargeRelease || charge.time > remoteChargeLimit)) {
+            animal.warning = undefined; animal.charge = undefined; animal.mood = 'hidden';
+          } else {
+            charging = true;
+            const heading = Math.atan2(-away.x, -away.z), diff = Math.atan2(Math.sin(heading - animal.mesh.rotation.y), Math.cos(heading - animal.mesh.rotation.y));
+            animal.mesh.rotation.y += Math.sign(diff) * Math.min(Math.abs(diff), delta * 6);
+            const wolf = animal.kind === 'wolf';
+            if (charge.leap) {
+              // Airborne and committed: the leap carries on to where the walker stood, and landing ends the walk.
+              const leap = charge.leap; leap.t += delta;
+              const f = Math.min(1, leap.t / remoteLeapTime);
+              animal.mesh.position.x = THREE.MathUtils.lerp(leap.fromX, leap.toX, f); animal.mesh.position.z = THREE.MathUtils.lerp(leap.fromZ, leap.toZ, f);
+              animal.mesh.userData.leapHeight = Math.sin(f * Math.PI) * (wolf ? 1.0 : 0.8);
+              if (f >= 1) this.encounter ??= animal.kind;
+            } else {
+              // Speed builds steadily: a head start lets the walker run clear, but a slow walker is caught.
+              const speed = (wolf ? 3 : 2.5) + (wolf ? 5.2 : 4.9) * Math.min(1, charge.time / 2.5);
+              const step = Math.min(Math.max(distance - 0.6, 0), speed * delta);
+              animal.mesh.position.x += Math.sin(animal.mesh.rotation.y) * step; animal.mesh.position.z += Math.cos(animal.mesh.rotation.y) * step;
+              if (distance < remoteLeapRange) charge.leap = { t: 0, fromX: animal.mesh.position.x, fromZ: animal.mesh.position.z, toX: cameraPosition.x, toZ: cameraPosition.z };
+            }
+          }
+        }
+        animal.mesh.userData.charging = charging;
+        if (!charging) animal.mesh.userData.leapHeight = 0;
+        animal.mesh.position.y = groundHeight(animal.mesh.position.x, animal.mesh.position.z) + ((animal.mesh.userData.leapHeight as number | undefined) ?? 0);
+        animateAnimal(animal, this.elapsed, walkingNow || charging, charging ? 1.6 : 0.45);
         animal.mesh.userData.mood = animal.mood;
         continue;
       }
@@ -1115,7 +2253,7 @@ export class ForestWorld {
           const candidate = position.clone().addScaledVector(direction, 2.2);
           // Escape over land: never head into the river or pond, and look far enough ahead to turn along the shore.
           if ([1, 2.2, 4].some(reach => streamDistance(position.x + direction.x * reach, position.z + direction.z * reach) < 1.3)) continue;
-          if (Math.abs(candidate.x) > worldLimit - 2 || Math.abs(candidate.z) > worldLimit - 2) continue;
+          if (!inWorld(candidate.x, candidate.z, 2)) continue;
           if (remoteDens.some(den => Math.hypot(candidate.x - den.x, candidate.z - den.z) < 40)) continue;
           if (this.treePositions.some(tree => Math.hypot(candidate.x - tree.x, candidate.z - tree.z) < 0.95)) continue;
           const habitat = habitatAt(candidate.x, candidate.z);
@@ -1152,8 +2290,7 @@ export class ForestWorld {
           walking = browsing ?? rooting ?? advanceIdleWander(animal, this.elapsed, delta, this.idleRandom, point => this.blocksWander(point, from));
         }
       }
-      position.x = THREE.MathUtils.clamp(position.x, -worldLimit + 1, worldLimit - 1);
-      position.z = THREE.MathUtils.clamp(position.z, -worldLimit + 1, worldLimit - 1);
+      { const inside = clampToWorld(position.x, position.z, 1); position.x = inside.x; position.z = inside.z; }
       position.y = groundHeight(position.x, position.z) + (moving ? (isFox(animal.kind) ? Math.max(0, Math.sin(this.elapsed * foxBoundRate + 0.9)) * 0.24 : Math.abs(Math.sin(this.elapsed * 13 + animal.phase)) * (animal.kind === 'hare' ? 0.12 : 0.035)) : 0);
       if (animal.mood === 'fleeing') animal.resting = undefined;
       else if (alreadyFleeing && animal.mood === 'idle' && !isSlug(animal.kind) && animal.kind !== 'red-deer' && !isElk(animal.kind)) animal.resting = bushAt(this.bushes, position.x, position.z, 0.7);
@@ -1164,7 +2301,8 @@ export class ForestWorld {
     }
     if (this.elapsed - this.lastCull > 0.6) {
       this.lastCull = this.elapsed;
-      const range = this.lowQuality ? 38 : 62;
+      // From high up trees stay drawn much further out, so the forest below reads as a forest and not bare ground.
+      const reach = Math.min(1, Math.max(0, (cameraPosition.y - 12) / 120)), range = (this.lowQuality ? 38 : 62) + reach * (this.lowQuality ? 90 : 190);
       for (const group of this.treeGroups) {
         let visible = 0;
         for (const index of group.indices) {
@@ -1197,14 +2335,16 @@ export class ForestWorld {
     this.sun.castShadow = !low;
     if (this.eagles) this.eagles.nestRange = low ? 34 : 58;
     if (this.grass) this.grass.count = low ? 23000 : 75000;
+    if (this.plainGrass) this.plainGrass.count = low ? Math.floor(this.plainGrassFull * 0.35) : this.plainGrassFull;
     this.update(0, this.lastViewPosition);
   }
 
   resetWildlife(): void {
+    this.lake?.reset();
     this.discoveries.reset();
     this.runSeed = (this.runSeed + 1 + Math.floor(Math.random() * 2147483646)) % 2147483647;
     const random = randomGenerator(this.runSeed + 103);
-    this.encounter = null;
+    this.encounter = null; this.encounterKind = null;
     this.mushroomClaims.clear();
     this.disturbances = 0;
     this.forester.reset();
@@ -1213,17 +2353,18 @@ export class ForestWorld {
     let hareIndex = 0, hedgehogIndex = 0;
     const usedPerches = new Set<THREE.Vector3>();
     this.occupiedBushes.clear();
-    this.turtles?.reset(); this.snakes?.reset(); this.frogs?.reset(); this.beavers?.reset(); this.eagles?.reset(this.lastViewPosition);
+    this.turtles?.reset(); this.snakes?.reset(); this.frogs?.reset(); this.mountainSnakes?.reset(); this.desertLife?.reset(); this.steppeLife?.reset(); this.desertSnakes?.reset(); this.mountainFrogs?.reset(); this.lakeside?.reset(); this.lakeFrogs?.reset(); this.lakeSnakes?.reset(); this.bogFrogs?.reset(); this.bogSnakes?.reset(); this.highland?.reset(); this.beavers?.reset(); this.eagles?.reset(this.lastViewPosition);
     this.acorns?.scatter(random);
+    this.berries?.scatter(randomGenerator(this.runSeed + 307));
     for (const animal of this.wildlife) {
-      if (animal.kind === 'pond-turtle' || animal.kind === 'frog' || animal.kind === 'beaver' || isSnake(animal.kind)) continue;
+      if (animal.kind === 'pond-turtle' || animal.kind === 'frog' || animal.kind === 'beaver' || isSnake(animal.kind) || isHighland(animal.kind) || isLakeside(animal.kind) || isDesertCreature(animal.kind) || isSteppeCreature(animal.kind)) continue;
       if (isBird(animal.kind)) {
         const startIndex = animal.mesh.userData.startBird as number | undefined;
         if (startIndex !== undefined) {
           const spot = this.startBirdSpot(startIndex, random);
           animal.mesh.position.copy(spot); animal.home.copy(spot); animal.flight = undefined; animal.mood = 'idle'; animal.mesh.userData.baseYaw = animal.mesh.userData.perchY = undefined; animal.nextSongAt = this.elapsed + 2 + random() * 6; continue;
         }
-        const available = this.birdPerchPool().filter(perch => perch.position.distanceTo(animal.home) > 1 && !usedPerches.has(perch.position));
+        const available = (animal.mesh.userData.mountain ? this.mountainPerches() : this.birdPerchPool()).filter(perch => perch.position.distanceTo(animal.home) > 1 && !usedPerches.has(perch.position));
         const perch = available[Math.floor(random() * available.length)];
         usedPerches.add(perch.position);
         animal.mesh.position.copy(perch.position); animal.home.copy(perch.position); animal.flight = undefined; animal.mood = 'idle'; animal.mesh.userData.baseYaw = animal.mesh.userData.perchY = undefined; animal.nextSongAt = this.elapsed + 1 + random() * birdSongInterval * 3; continue;
@@ -1233,6 +2374,7 @@ export class ForestWorld {
       const location: { x: number; z: number; bush?: Bush } = mother ? { x: mother.x + Math.sin(animal.phase * 3.1) * 1.1, z: mother.z + Math.cos(animal.phase * 3.1) * 1.1, bush: animal.mother!.resting }
         : den ? remoteAnimalLocation(remoteIndex - 1, random)
         : animal.kind === 'hedgehog' && hedgehogIndex++ === 0 ? this.hedgehogStart(random)
+        : animal.mesh.userData.mountain ? this.mountainSpot(random)
         : animal.kind === 'hare' && hareIndex++ === 0 ? { x: 6 + random() * 14, z: 8 + random() * 8 } : this.animalLocation(animal.kind, random);
       animal.phase = random() * Math.PI * 2;
       animal.home.set(location.x, groundHeight(location.x, location.z), location.z);
@@ -1312,8 +2454,9 @@ export class ForestWorld {
   private foresterSpeed = 0;
   private foresterHeading = Number.NaN;
 
-  private wetAt(x: number, z: number): 'pond' | 'river' | null {
+  private wetAt(x: number, z: number): 'pond' | 'river' | 'lake' | null {
     if (pondField(x, z) < 1.2) return 'pond';
+    if (shoreDistance(x, z) < 0.5 && !onPier(x, z, 0.5)) return 'lake';
     return Math.abs(z) <= streamExtent && streamDistance(x, z) < 0.9 ? 'river' : null;
   }
 
@@ -1361,7 +2504,7 @@ export class ForestWorld {
       }
     }
     // Pond, a river too wide to clear, or a tree: slide round it, keeping to the same side until clear.
-    const centre = wet === 'pond' ? pond : wet === 'river' ? { x: streamCenter(position.z), z: position.z } : tree!;
+    const centre = wet === 'pond' ? pond : wet === 'lake' ? lake : wet === 'river' ? { x: streamCenter(position.z), z: position.z } : tree!;
     const cross = ux * (centre.z - position.z) - uz * (centre.x - position.x);
     const preferred = this.foresterSide || (cross > 0 ? -1 : 1);
     const free = (x: number, z: number) => !this.wetAt(x, z) && !this.treeNear(x, z);
@@ -1425,6 +2568,20 @@ export class ForestWorld {
       if (!animal.mesh.visible) continue;
       const hit = ray.intersectObject(animal.mesh, true)[0];
       if (hit && (!closest || hit.distance < closest.distance)) closest = { kind: animal.kind, distance: hit.distance };
+      // A snake is only a finger thick: anywhere along its body within a hand's width of the crosshair counts.
+      else if (isSnake(animal.kind)) {
+        const body = animal.mesh.userData.snakeBody as THREE.Mesh | undefined, near = body && animal.mesh.position.distanceTo(ray.ray.origin) < 14;
+        if (body && near) {
+          const positions = body.geometry.getAttribute('position'), point = new THREE.Vector3(), reach = 0.1;
+          body.updateWorldMatrix(true, false);
+          for (let index = 0; index < positions.count; index += 3) {
+            point.fromBufferAttribute(positions, index).applyMatrix4(body.matrixWorld);
+            if (ray.ray.distanceSqToPoint(point) > reach * reach) continue;
+            const along = point.clone().sub(ray.ray.origin).dot(ray.ray.direction);
+            if (along > 0 && (!closest || along < closest.distance)) closest = { kind: animal.kind, distance: along };
+          }
+        }
+      }
     }
     if (!closest) return null;
     const trunk = ray.intersectObjects(this.obstacles, false)[0];
@@ -1453,6 +2610,7 @@ export class ForestWorld {
       ...positions.map(([x, z], index) => ({ kind: index < 3 ? first[index] : others[(index - 3) % others.length], position: { x, y: groundHeight(x, z), z } })),
       ...this.chanterelleGroups(),
       ...this.porciniSpawns(),
+      ...this.mountainSpawns(),
     ];
     // Mushrooms rarely grow alone: beside every second full-grown one stands a young, half-size, closed-capped sibling.
     const youngRandom = randomGenerator(this.runSeed + 9127);
@@ -1462,6 +2620,30 @@ export class ForestWorld {
       return { kind: parent.kind, position: { x, y: groundHeight(x, z), z }, scale: (parent.scale ?? 1) * (0.42 + youngRandom() * 0.16), yaw: youngRandom() * Math.PI * 2, young: true };
     });
     return [...adults, ...young, ...this.henSpawns()];
+  }
+
+  /** Mushrooms of the mountain's forest band: under the trees and along the trails that climb through them. */
+  private mountainSpawns(): { kind: MushroomKind; position: Position; scale: number; yaw: number }[] {
+    const random = randomGenerator(this.runSeed + 5309), result: { kind: MushroomKind; position: Position; scale: number; yaw: number }[] = [];
+    const kinds: MushroomKind[] = ['porcini', 'porcini', 'bay-bolete', 'chanterelle', 'chanterelle', 'fly-agaric', 'fly-agaric', 'slippery-jack', 'saffron-milkcap', 'green-russula', 'honey-fungus', 'hedgehog', 'aspen-bolete', 'birch-bolete', 'sickener', 'panther-cap', 'milk-mushroom', 'deadly-webcap', 'death-cap', 'destroying-angel'];
+    const free = (x: number, z: number) => zoneAt(x, z) === 'forest' && inWorld(x, z, 4) && streamDistance(x, z) > 1.4 && pathDistance(x, z) > 0.9 && waterSurface(x, z) === undefined
+      && !this.treePositions.some(tree => Math.hypot(tree.x - x, tree.z - z) < 0.8) && !this.bushes.some(bush => Math.hypot(bush.x - x, bush.z - z) < bush.radius + 0.4);
+    const add = (kind: MushroomKind, x: number, z: number, scale = 0.8 + random() * 0.45) => result.push({ kind, position: { x, y: groundHeight(x, z), z }, scale, yaw: random() * Math.PI * 2 });
+    for (let attempt = 0; attempt < 24000 && result.length < 280; attempt++) {
+      const angle = random() * Math.PI * 2, reach = (19 + random() * 15) * mountainScale, x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach;
+      if (free(x, z)) add(kinds[Math.floor(random() * kinds.length)], x, z);
+    }
+    // Chanterelles fruit in small groups.
+    for (let group = 0, attempt = 0; group < 24 && attempt < 5000; attempt++) {
+      const angle = random() * Math.PI * 2, reach = (19 + random() * 14) * mountainScale, cx = mountain.x + Math.cos(angle) * reach, cz = mountain.z + Math.sin(angle) * reach;
+      if (!free(cx, cz)) continue;
+      group++;
+      for (let member = 0, count = 3 + Math.floor(random() * 5); member < count; member++) {
+        const around = random() * Math.PI * 2, spread = Math.sqrt(random()) * 0.4, x = cx + Math.cos(around) * spread, z = cz + Math.sin(around) * spread;
+        if (free(x, z)) add('chanterelle', x, z, 0.55 + random() * 0.6);
+      }
+    }
+    return result;
   }
 
   /** Chanterelles fruit in groups: fourteen patches beside the trail holding between one and nine mushrooms each, in mixed sizes. */
@@ -1539,10 +2721,16 @@ export class ForestWorld {
     let nearest = pathSamples[0];
     for (const point of pathSamples) if (Math.hypot(point.x - trunk.x, point.z - trunk.z) < Math.hypot(nearest.x - trunk.x, nearest.z - trunk.z)) nearest = point;
     const side = Math.atan2(nearest.z - trunk.z, nearest.x - trunk.x);
+    const eagleFish = ['bream', 'perch', 'roach', 'tench', 'crucian', 'pike', 'rudd'] as const;
+    let eagleFishCount = 0;
     this.eagles = new EagleLife(this.scene, {
-      ground: groundHeight, limit: worldLimit,
+      ground: groundHeight, limit: worldLimit, inside: inWorld,
       clearance: (x, z) => {
-        if (Math.abs(x) > worldLimit - 4 || Math.abs(z) > worldLimit - 4) return -1;
+        if (!inWorld(x, z, 4)) return -1;
+        // Not on scree, cliffs or snow: small animals live on ground they can cross.
+        if (inMountainArea(x, z) && zoneAt(x, z) === 'snow') return -1;
+        const here = groundHeight(x, z), slope = Math.max(Math.abs(groundHeight(x + 1.2, z) - here), Math.abs(groundHeight(x - 1.2, z) - here), Math.abs(groundHeight(x, z + 1.2) - here), Math.abs(groundHeight(x, z - 1.2) - here)) / 1.2;
+        if (slope > 0.55) return -1;
         let gap = Math.min(8, streamDistance(x, z) - 1.6);
         for (let index = 0; index < this.treePositions.length; index++) {
           const tree = this.treePositions[index], dx = Math.abs(tree.x - x), dz = Math.abs(tree.z - z);
@@ -1550,6 +2738,23 @@ export class ForestWorld {
         }
         for (const bush of this.bushes) gap = Math.min(gap, Math.hypot(bush.x - x, bush.z - z) - bush.radius);
         return gap;
+      },
+      // Rodents, snakes and frogs live everywhere the eagles hunt, in the proportions each place suits: frogs by water, none in the desert.
+      preyWeights: (x, z) => {
+        const wet = streamDistance(x, z) < 16;
+        if (inDesertRect(x, z)) return { rat: 1.6, frog: 0, snake: 1.8 };
+        if (inSteppe(x, z) && plainDepth(x, z) > 4) return { rat: 2.2, frog: wet ? 1.2 : 0, snake: 1 };
+        if (inMountainArea(x, z) && zoneAt(x, z) !== 'forest') return { rat: 1.2, frog: wet ? 1.6 : 0, snake: 1 };
+        return { rat: 1, frog: wet ? 2.2 : 0.3, snake: wet ? 0.8 : 1 };
+      },
+      // The big north-west lake: eagles take its fish, skimming the surface and leaving a splash.
+      lake: {
+        level: (x, z) => shoreDistance(x, z) < 0 ? lakeLevel : undefined,
+        depth: (x, z) => shoreDistance(x, z) < 0 && !onPier(x, z, 5) && Math.hypot(x - berth.x, z - berth.z) > 7 ? Math.max(0, lakeLevel - groundHeight(x, z)) : 0,
+        shore: shoreDistance,
+        makeFish: () => { const kind = eagleFish[eagleFishCount++ % eagleFish.length]; return { mesh: createFish(kind), kind }; },
+        ripple: (x, z, size) => this.lakeFish?.ripple(x, z, size),
+        splash: (x, y, z, strength) => this.onFishSplash?.(x, y, z, strength),
       },
       makeRat: () => {
         const rodent = new THREE.Group(), body = template.source.clone();
@@ -1572,7 +2777,7 @@ export class ForestWorld {
       const angle = side + (step % 2 ? 1 : -1) * (Math.PI / 2 + (Math.floor(step / 2) - 22) * 0.09), radius = 6.5 + (step % 5) * 1.4;
       const x = nest.x + Math.cos(angle) * radius, z = nest.z + Math.sin(angle) * radius;
       const height = nest.y - groundHeight(x, z) + 1.1, half = towerBaseHalf(height) + 1.4;
-      if (height < 4 || Math.abs(x) > worldLimit - 8 || Math.abs(z) > worldLimit - 8 || streamDistance(x, z) < half + 3) continue;
+      if (height < 4 || !inWorld(x, z, 8) || streamDistance(x, z) < half + 3) continue;
       let clear = Infinity;
       for (let index = 0; index < this.treePositions.length; index++) {
         const tree = this.treePositions[index], gap = Math.hypot(tree.x - x, tree.z - z) - this.treeRadii[index];
@@ -1596,6 +2801,7 @@ export class ForestWorld {
       this.physics.createCollider(RAPIER.ColliderDesc.cuboid(box.half.x, box.half.y, box.half.z).setTranslation(box.position.x, box.position.y, box.position.z).setRotation({ x: box.quaternion.x, y: box.quaternion.y, z: box.quaternion.z, w: box.quaternion.w }));
     }
     this.tower = tower;
+    field.faceLookout(tower.group.position);
   }
 
   private buildFish(): void {
@@ -1606,13 +2812,24 @@ export class ForestWorld {
     };
     this.fish = new FishLife(this.scene, field, randomGenerator(this.runSeed + 509));
     this.rippleUniform.value = this.fish.rippleUniform.value;
+    // Small fish in the calm pools of the mountain brooks (not the cascades), with their own ripples shown on the brook water.
+    const pools: { x: number; z: number }[] = [];
+    for (const brook of mountainTerrain.streams) {
+      let lastRun = -99;
+      for (const sample of brook.samples.slice(6, brook.samples.length - 8)) {
+        if (sample.steep < 0.1 && sample.depth > 0.5 && sample.run - lastRun > 7 && mountainTerrain.trailDistance(sample.x, sample.z) > 6) { pools.push({ x: sample.x, z: sample.z }); lastRun = sample.run; }
+      }
+    }
+    this.brookFish = new FishLife(this.scene, { ...field, river: () => ({ x: -999, half: 0 }), riverZ: [0, 0] as [number, number] }, randomGenerator(this.runSeed + 611), { pools, kinds: ['brown-trout', 'grayling'], perPool: 2, scale: 0.62 });
+    this.brookRipple.value = this.brookFish.rippleUniform.value;
+    this.brookFish.onSplash = (x, y, z, strength) => this.onFishSplash?.(x, y, z, strength);
     this.turtles = new TurtleLife(this.scene, field, randomGenerator(this.runSeed + 733));
     this.turtles.disturb = (x, z, size) => this.fish?.ripple(x, z, size);
     for (const animal of this.turtles.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
     this.scene.add(createPondProps(this.turtles.props));
     this.snakes = new SnakeLife(this.scene, field, randomGenerator(this.runSeed + 881), this.turtles.props, {
       counts: { 'grass-snake': snakePopulation['grass-snake'], 'smooth-snake': snakePopulation['smooth-snake'], adder: snakePopulation.adder },
-      walkable: (x, z) => Math.abs(x) < worldLimit - 3 && Math.abs(z) < worldLimit - 3 && streamDistance(x, z) > 2.5 && !this.treePositions.some(tree => Math.hypot(x - tree.x, z - tree.z) < 0.7),
+      walkable: (x, z) => inWorld(x, z, 3) && streamDistance(x, z) > 2.5 && !this.treePositions.some(tree => Math.hypot(x - tree.x, z - tree.z) < 0.7),
       spot: random => {
         for (let attempt = 0; attempt < 200; attempt++) {
           const x = (random() - 0.5) * 170, z = (random() - 0.5) * 170;
@@ -1626,7 +2843,87 @@ export class ForestWorld {
     this.snakes.onBite = kind => { this.encounter ??= kind as 'adder'; };
     for (const animal of this.snakes.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
     this.buildFrogs(field);
+    this.buildMountainWater(field);
+    this.buildBogWildlife(field);
+    this.buildLakeWater(field);
     this.fish.onSplash = (x, y, z, strength) => this.onFishSplash?.(x, y, z, strength);
+  }
+
+  /** Frogs around the bog pools and the wet moss, with grass snakes and smooth snakes beside an adder or two on the drier hummocks. */
+  private buildBogWildlife(field: WaterField): void {
+    const props = this.turtles!.props;
+    const open = (x: number, z: number) => inBog(x, z, 1.5) && poolField(x, z) > 1.45 && waterSurface(x, z) === undefined
+      && !this.treePositions.some(tree => Math.hypot(x - tree.x, z - tree.z) < 0.7) && !this.bushes.some(bush => Math.hypot(bush.x - x, bush.z - z) < bush.radius * 0.8 + 0.2);
+    const around = (random: () => number, inner: number, outer: number) => {
+      for (let attempt = 0; attempt < 400; attempt++) {
+        const pool = pools[Math.floor(random() * pools.length)], angle = random() * Math.PI * 2, reach = inner + random() * (outer - inner);
+        const x = pool.x + Math.cos(angle) * pool.rx * reach, z = pool.z + Math.sin(angle) * pool.rz * reach;
+        if (open(x, z)) return { x, z };
+      }
+      return { x: bog.x + 8, z: bog.z };
+    };
+    this.bogFrogs = new FrogLife(this.scene, field, randomGenerator(this.runSeed + 2111), props, {
+      count: 9, habitat: 'pond', noPerches: true, onPerches: 0, walkable: open,
+      spot: (_habitat, random) => around(random, 1.5, 2.6),
+    });
+    this.bogFrogs.disturb = (x, z, size) => this.fish?.ripple(x, z, size);
+    this.bogFrogs.splash = (x, y, z, strength) => this.onFishSplash?.(x, y, z, strength);
+    for (const animal of this.bogFrogs.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
+    this.bogSnakes = new SnakeLife(this.scene, field, randomGenerator(this.runSeed + 3037), props, {
+      counts: { 'grass-snake': 2, 'smooth-snake': 2, adder: 2 },
+      walkable: open,
+      spot: random => around(random, 1.6, 3.4),
+    });
+    this.bogSnakes.disturb = (x, z, size) => this.fish?.ripple(x, z, size);
+    this.bogSnakes.onBite = kind => { this.encounter ??= kind as 'adder'; };
+    for (const animal of this.bogSnakes.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
+  }
+
+  /** Frogs along the mountain's brooks and adders and smooth snakes sunning themselves on its meadows and rocks. */
+  private buildMountainWater(field: WaterField): void {
+    const props = this.turtles!.props;
+    const open = (x: number, z: number) => inWorld(x, z, 3)
+      && !this.treePositions.some(tree => Math.hypot(x - tree.x, z - tree.z) < 0.7) && !this.bushes.some(bush => Math.hypot(bush.x - x, bush.z - z) < bush.radius * 0.8 + 0.2);
+    this.mountainFrogs = new FrogLife(this.scene, field, randomGenerator(this.runSeed + 1409), props, {
+      count: 7, habitat: 'river', noPerches: true, onPerches: 0, walkable: (x, z) => open(x, z) && mountainTerrain.trailDistance(x, z) > 1.4,
+      spot: (_habitat, random) => {
+        for (let attempt = 0; attempt < 300; attempt++) {
+          const brook = mountainTerrain.streams[Math.floor(random() * mountainTerrain.streams.length)], sample = brook.samples[Math.floor(random() * brook.samples.length)];
+          const side = random() < 0.5 ? -1 : 1, x = sample.x + side * (1 + random() * 2.6), z = sample.z + (random() - 0.5) * 2;
+          const d = mountainTerrain.streamDistance(x, z);
+          if (d > 1 && d < 4.2 && open(x, z) && zoneAt(x, z) !== 'rock' && waterSurface(x, z) === undefined && mountainTerrain.trailDistance(x, z) > 1.6) return { x, z };
+        }
+        const sample = mountainTerrain.streams[0].samples[10]; return { x: sample.x + 1.5, z: sample.z };
+      },
+    });
+    this.mountainFrogs.disturb = (x, z, size) => this.fish?.ripple(x, z, size);
+    this.mountainFrogs.splash = (x, y, z, strength) => this.onFishSplash?.(x, y, z, strength);
+    for (const animal of this.mountainFrogs.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
+    this.mountainSnakes = new SnakeLife(this.scene, field, randomGenerator(this.runSeed + 887), props, {
+      counts: { 'grass-snake': 0, 'smooth-snake': 2, adder: 3 },
+      walkable: (x, z) => { const zone = inMountainArea(x, z) ? zoneAt(x, z) : null; return (zone === 'meadow' || zone === 'rock') && inWorld(x, z, 3) && streamDistance(x, z) > 2.5 && !this.treePositions.some(tree => Math.hypot(x - tree.x, z - tree.z) < 0.7); },
+      spot: random => {
+        for (let attempt = 0; attempt < 300; attempt++) {
+          const angle = random() * Math.PI * 2, reach = (6 + random() * 14) * mountainScale, x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach, zone = zoneAt(x, z);
+          if ((zone === 'meadow' || zone === 'rock') && inWorld(x, z, 4) && mountainTerrain.trailDistance(x, z) > 3.2 && streamDistance(x, z) > 3) return { x, z };
+        }
+        return { x: mountain.x - 12 * mountainScale, z: mountain.z + 5 * mountainScale };
+      },
+    });
+    this.mountainSnakes.disturb = (x, z, size) => this.fish?.ripple(x, z, size);
+    this.mountainSnakes.onBite = kind => { this.encounter ??= kind as 'adder'; };
+    for (const animal of this.mountainSnakes.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
+    // Desert snakes: harmless whip snakes and sand boas; venomous cobras, sand vipers and Halys pit vipers.
+    const sandy = (x: number, z: number) => inDesertRect(x, z, 8) && desertAmount(x, z) > 0.85;
+    this.desertSnakes = new SnakeLife(this.scene, field, randomGenerator(this.runSeed + 5507), props, {
+      counts: desertSnakePopulation, walkable: sandy,
+      spot: random => {
+        for (let attempt = 0; attempt < 200; attempt++) { const x = desert.x0 + 20 + random() * (desert.x1 - desert.x0 - 40), z = desert.z0 + 12 + random() * (desert.z1 - desert.z0 - 24); if (sandy(x, z)) return { x, z }; }
+        return { x: 200, z: 20 };
+      },
+    });
+    this.desertSnakes.onBite = kind => { this.encounter ??= 'adder'; this.encounterKind = kind; };
+    for (const animal of this.desertSnakes.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
   }
 
   /** Twenty edible frogs in the grass along the pond and the river, with flat stones in the river for them to bask on. */
@@ -1634,7 +2931,7 @@ export class ForestWorld {
     const stones = planRiverStones(field, Array.from({ length: 16 }, (_, index) => -76 + index * 10.5));
     this.scene.add(createFrogStones(stones));
     // Open ground for a frog to hop over: clear of trees and bushes (the frogs themselves keep out of open water).
-    const open = (x: number, z: number) => Math.abs(x) < worldLimit - 3 && Math.abs(z) < worldLimit - 3
+    const open = (x: number, z: number) => inWorld(x, z, 3)
       && !this.treePositions.some(tree => Math.hypot(x - tree.x, z - tree.z) < 0.7) && !this.bushes.some(bush => Math.hypot(bush.x - x, bush.z - z) < bush.radius * 0.8 + 0.2);
     const dry = (x: number, z: number) => open(x, z) && streamDistance(x, z) > 0.95 && pondField(x, z) > 1.03 && pathDistance(x, z) > 0.9 && Math.hypot(x, z - 26) > 3;
     this.frogs = new FrogLife(this.scene, field, randomGenerator(this.runSeed + 1301), this.turtles!.props, {
@@ -1679,6 +2976,29 @@ export class ForestWorld {
     position.needsUpdate = true; geometry.computeVertexNormals(); geometry.computeBoundingSphere();
   }
 
+  /** The big lake in the north-west basin: wind-ruffled water over a sandy bed, with a shoal of fish that play in it. */
+  private buildLake(): void {
+    this.scene.add(createLakeWater({ time: this.waterTime, ripples: this.lakeRipple }));
+    const field = {
+      surface: waterSurface, ground: groundHeight, pond,
+      river: () => ({ x: -999, half: 0 }), riverZ: [0, 0] as [number, number],
+    };
+    // Fish gather at their species' haunts (the same places the fish map shows): a small school at each.
+    const pools: { x: number; z: number }[] = [], kinds: FishKind[] = [];
+    for (const info of lakeFish) for (const haunt of info.haunts) { pools.push({ x: lake.x + haunt.dx, z: lake.z + haunt.dz }); kinds.push(info.kind); }
+    this.lakeFish = new FishLife(this.scene, field, randomGenerator(this.runSeed + 4423), { pools, kinds, perPool: 3, scale: 1, leash: 9 });
+    this.lakeRipple.value = this.lakeFish.rippleUniform.value;
+    this.lakeFish.onSplash = (x, y, z, strength) => this.onFishSplash?.(x, y, z, strength);
+    // To reach anyone at the lake the forester walks the lake path: first to its gate on the forest's north edge.
+    this.forester.route = (from, to) => to.z < -112 && from.z > -107 ? { x: -29.5, z: -108 } : null;
+    this.lake = new LakeActivity({
+      scene: this.scene, ground: groundHeight,
+      ripple: (x, z, size) => this.lakeFish?.ripple(x, z, size),
+      splash: (x, y, z, strength) => this.onFishSplash?.(x, y, z, strength),
+      collide: box => { this.physics.createCollider(RAPIER.ColliderDesc.cuboid(box.hx, box.hy, box.hz).setTranslation(box.x, box.y, box.z)); },
+    });
+  }
+
   private buildPond(): void {
     const segments = 72, positions = [pond.x, pondSurface(), pond.z], uv = [0.5, 0.5], indices: number[] = [];
     for (let index = 0; index <= segments; index++) {
@@ -1710,6 +3030,123 @@ export class ForestWorld {
     const water = new THREE.Mesh(geometry, material); water.name = 'Pond'; this.scene.add(water);
   }
 
+  /** The mountain brooks: ribbons of water in the river's own colour and material, flowing along their winding course and foaming in the cascade. */
+  private buildBrooks(): void {
+    const material = new THREE.MeshStandardMaterial({ map: this.streamTexture, color: '#b5dad2', roughness: 0.22, metalness: 0.15, transparent: true, opacity: 0.42, side: THREE.DoubleSide, depthWrite: false });
+    material.onBeforeCompile = shader => {
+      shader.uniforms.uFlowTime = this.waterTime;
+      shader.uniforms.uRipples = this.brookRipple; shader.uniforms.uDrift = { value: 0.1 };
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aBrook;\nvarying vec3 vBrook;\nvarying vec3 vWaterWorld;')
+        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvBrook = aBrook;\nvWaterWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vBrook;\nvarying vec3 vWaterWorld;\nuniform float uFlowTime;\n' + rippleGlsl.declarations);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+        vec2 waterPoint = vWaterWorld.xz;
+        float run = vBrook.x, steep = vBrook.y, edgeFade = vBrook.z;
+        float across = vMapUv.x;
+        float speed = 1.0 + steep * 2.2;
+        float ripple = sin(run * 22.0 - uFlowTime * 6.0 * speed + sin(across * 18.0 + uFlowTime * 0.8) * 0.9);
+        float streak = sin(across * 16.0 + run * 0.45);
+        float brightCrests = pow(max(0.0, ripple), 10.0) * (0.25 + 0.75 * streak * streak);
+        vec2 flowUv = vMapUv + vec2(sin(run * 0.7) * 0.02, -uFlowTime * 0.20 * speed);
+        vec4 sampledWater = texture2D(map, flowUv);
+        diffuseColor *= vec4(sampledWater.rgb * (0.82 + ripple * 0.18), sampledWater.a);
+        diffuseColor.a *= smoothstep(0.0, 0.045, across) * (1.0 - smoothstep(0.955, 1.0, across)) * edgeFade;
+        float foam = steep * (0.55 + 0.45 * sin(run * 31.0 - uFlowTime * 15.0 + across * 9.0 + sin(run * 7.0) * 2.0));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.87, 0.95, 0.92), clamp(foam * 0.8 + brightCrests * 0.38, 0.0, 0.88));
+        diffuseColor.a = clamp(diffuseColor.a + foam * 0.45 * edgeFade, 0.0, 0.9);
+        ${rippleGlsl.compute}
+        ${rippleGlsl.colour}
+      `);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + rippleGlsl.normal);
+    };
+    for (const brook of mountainTerrain.streams) {
+      const positions: number[] = [], uv: number[] = [], extra: number[] = [], indices: number[] = [], samples = brook.samples, count = samples.length;
+      samples.forEach((point, index) => {
+        const before = samples[Math.max(0, index - 1)], after = samples[Math.min(count - 1, index + 1)];
+        const tangent = new THREE.Vector2(after.x - before.x, after.z - before.z).normalize();
+        // The water spreads a little where it nears the river so the two surfaces overlap and read as one.
+        const inFall = brook.fall && index >= brook.fall.from - 1 && index <= brook.fall.to + 1 ? brook.fall.power * 0.22 : 0;
+        const reach = point.half + 0.1 + THREE.MathUtils.smoothstep(index, count - 9, count - 1) * 0.3 + inFall;
+        const fade = Math.min(1, index / 4) * (1 - THREE.MathUtils.smoothstep(index, count - 4, count - 1) * 0.9);
+        for (const side of [-1, 1]) {
+          positions.push(point.x - tangent.y * side * reach, point.surface, point.z + tangent.x * side * reach);
+          uv.push((side + 1) / 2, point.run / (streamExtent * 2)); extra.push(point.run, point.steep, fade);
+        }
+        if (index < count - 1) { const base = index * 2; indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2); }
+      });
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      geometry.setAttribute('aBrook', new THREE.Float32BufferAttribute(extra, 3));
+      geometry.setIndex(indices); geometry.computeVertexNormals();
+      const water = new THREE.Mesh(geometry, material);
+      water.name = 'Mountain brook'; water.renderOrder = 1; this.scene.add(water);
+    }
+    this.waterSpray = new WaterSpray(this.scene, mountainTerrain.streams.filter(brook => brook.fall).map(brook => ({ fall: brook.fall!, samples: brook.samples })), randomGenerator(this.runSeed + 1777));
+    this.buildBrookProps();
+  }
+
+  /** Pebbles, boulders and washed-up branches in and beside the brooks. */
+  private buildBrookProps(): void {
+    const random = randomGenerator(this.runSeed + 1881);
+    const stoneMaterial = new THREE.MeshStandardMaterial({ color: '#7d8478', roughness: 0.92 }), woodMaterial = new THREE.MeshStandardMaterial({ color: '#5b4733', roughness: 0.95 });
+    const stones: { x: number; y: number; z: number; size: number; squash: number; spin: number }[] = [];
+    const logs: THREE.BufferGeometry[] = [];
+    for (const brook of mountainTerrain.streams) {
+      const samples = brook.samples, count = samples.length, fall = brook.fall;
+      for (let index = 3; index < count - 4; index++) {
+        const sample = samples[index], inFall = fall && index >= fall.from - 1 && index <= fall.to + 2;
+        const before = samples[index - 1], after = samples[index + 1], tx = after.x - before.x, tz = after.z - before.z, length = Math.hypot(tx, tz) || 1, nx = -tz / length, nz = tx / length;
+        // More stones on the steep runs, a scatter elsewhere, and a few large ones that split the current.
+        const amount = (inFall ? 1.6 : 0.35 + sample.steep * 1.1);
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (random() > amount * 0.5) continue;
+          const offset = (random() * 2 - 1) * (brookHalfWidth + (random() < 0.4 ? 0.25 : -0.1)), big = random() < 0.12, size = big ? 0.22 + random() * 0.16 : 0.05 + random() * 0.1;
+          const x = sample.x + nx * offset + (random() - 0.5) * 0.3, z = sample.z + nz * offset + (random() - 0.5) * 0.3;
+          stones.push({ x, y: settleOnGround(x, z, size) + size * 0.2, z, size, squash: 0.5 + random() * 0.4, spin: random() * 6 });
+        }
+        // A washed-up branch now and then, lying across or along the channel on the calm stretches.
+        if (!inFall && sample.steep < 0.3 && index % 9 === 4 && random() < 0.7) {
+          const long = 0.9 + random() * 1.1, radius = 0.035 + random() * 0.035, yaw = Math.atan2(tx, tz) + (random() < 0.5 ? Math.PI / 2 + (random() - 0.5) * 0.8 : (random() - 0.5) * 0.7);
+          const make = (length: number, r: number, y: number, rotation: number, ox: number, oz: number, lean: number): void => {
+            const geometry = new THREE.CylinderGeometry(r * 0.7, r, length, 6); geometry.rotateZ(Math.PI / 2 + lean); geometry.rotateY(rotation); geometry.translate(sample.x + ox, y, sample.z + oz); logs.push(geometry);
+          };
+          const y = sample.surface + radius * 0.4;
+          make(long, radius, y, yaw, 0, 0, (random() - 0.5) * 0.15);
+          // Two stubby side branches and a root end.
+          const dx = Math.sin(yaw), dz = Math.cos(yaw);
+          make(0.35 + random() * 0.25, radius * 0.5, y + 0.05, yaw + 0.7, dx * long * 0.2, dz * long * 0.2, 0.3);
+          make(0.3 + random() * 0.2, radius * 0.45, y + 0.05, yaw - 0.8, -dx * long * 0.15, -dz * long * 0.15, -0.3);
+        }
+      }
+    }
+    if (stones.length) {
+      const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), stoneMaterial, stones.length), transform = new THREE.Object3D();
+      stones.forEach((stone, index) => { transform.position.set(stone.x, stone.y, stone.z); transform.scale.set(stone.size, stone.size * stone.squash, stone.size * 1.15); transform.rotation.set(stone.spin, stone.spin * 1.7, 0); transform.updateMatrix(); mesh.setMatrixAt(index, transform.matrix); });
+      mesh.castShadow = true; mesh.receiveShadow = true; mesh.name = 'Brook stones'; this.scene.add(mesh);
+    }
+    if (logs.length) {
+      const mesh = new THREE.Mesh(mergeGeometries(logs)!, woodMaterial); mesh.castShadow = true; mesh.receiveShadow = true; mesh.name = 'Brook driftwood'; this.scene.add(mesh);
+    }
+  }
+
+  /** How loud each kind of running water is for a listener at `at`, and from which side the falls come. */
+  waterLevels(at: THREE.Vector3): WaterLevels {
+    const z = THREE.MathUtils.clamp(at.z, -streamExtent, streamExtent), across = at.x - streamCenter(z);
+    const toRiver = Math.hypot(Math.max(0, Math.abs(across) - riverHalfWidth(z, Math.sign(across) || 1)), Math.max(0, Math.abs(at.z) - streamExtent));
+    let toBrook = Infinity;
+    for (const brook of mountainTerrain.streams) for (let index = 0; index < brook.samples.length; index += 2) {
+      const sample = brook.samples[index], gap = Math.hypot(sample.x - at.x, sample.z - at.z, (sample.surface - at.y) * 0.5) - brookHalfWidth;
+      if (gap < toBrook) toBrook = gap;
+    }
+    const right = new THREE.Vector3(-this.viewDirection.z, 0, this.viewDirection.x).normalize();
+    const falls = mountainTerrain.streams.filter(brook => brook.fall).map(brook => {
+      const fall = brook.fall!, dx = fall.x - at.x, dz = fall.z - at.z, dy = (fall.top + fall.bottom) / 2 - at.y, gap = Math.hypot(dx, dy, dz);
+      return { gain: 1 / (1 + (gap / (7 + fall.power * 6)) ** 1.6), pan: gap > 0.5 ? (dx * right.x + dz * right.z) / Math.hypot(dx, dz) * 0.85 : 0, tone: fall.tone, power: fall.power };
+    });
+    return { river: 1 / (1 + (Math.max(0, toRiver) / 7) ** 1.7), brook: 1 / (1 + (Math.max(0, toBrook) / 3.5) ** 1.8), falls };
+  }
+
+
   private buildStream(): void {
     const canvas = document.createElement('canvas'); canvas.width = canvas.height = 256;
     const context = canvas.getContext('2d')!;
@@ -1733,19 +3170,20 @@ export class ForestWorld {
     const waterMaterial = new THREE.MeshStandardMaterial({ map: this.streamTexture, color: '#b5dad2', roughness: 0.22, metalness: 0.15, transparent: true, opacity: 0.42, side: THREE.DoubleSide });
     waterMaterial.onBeforeCompile = shader => {
       shader.uniforms.uFlowTime = this.waterTime;
-      shader.uniforms.uRipples = this.rippleUniform; shader.uniforms.uDrift = { value: 0.22 };
+      shader.uniforms.uRipples = this.rippleUniform; shader.uniforms.uDrift = { value: -0.22 };
       shader.uniforms.uFlowRocks = { value: streamRocks.map(rock => new THREE.Vector3(rock.x, rock.z, rock.radius)) };
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWaterWorld;');
       shader.vertexShader = shader.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWaterWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWaterWorld;\nuniform float uFlowTime;\nuniform vec3 uFlowRocks[34];\n' + rippleGlsl.declarations);
       shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
         vec2 waterPoint = vWaterWorld.xz;
+        // The current runs toward -z (into the lake). The wake maths below is written for +z, so work in a frame with z mirrored and flip back afterwards.
         vec2 current = vec2(0.0, 1.0);
         float exposedStone = 0.0;
         float foam = 0.0;
         for (int rockIndex = 0; rockIndex < 34; rockIndex++) {
           vec3 rock = uFlowRocks[rockIndex];
-          vec2 offset = waterPoint - rock.xy;
+          vec2 offset = waterPoint - rock.xy; offset.y = -offset.y;
           float radiusSquared = rock.z * rock.z;
           float distanceSquared = max(dot(offset, offset), radiusSquared * 1.1);
           current += radiusSquared / (distanceSquared * distanceSquared) * vec2(-2.0 * offset.x * offset.y, offset.x * offset.x - offset.y * offset.y);
@@ -1755,18 +3193,24 @@ export class ForestWorld {
           float wakeOffset = abs(offset.x) - wakeWidth;
           foam += downstream * exp(-wakeOffset * wakeOffset * 180.0) * (0.5 + 0.5 * sin(offset.y * 35.0 - uFlowTime * 8.0));
         }
+        current.y = -current.y;
         if (exposedStone > 0.8) discard;
         float riverCenter = 46.0 + sin(waterPoint.y * 0.075) * 17.0 + sin(waterPoint.y * 0.155 + 0.6) * 5.0;
         float acrossStream = waterPoint.x - riverCenter;
-        float flowingPhase = waterPoint.y * 22.0 - uFlowTime * 6.0 + current.x * 3.0;
+        float flowingPhase = waterPoint.y * 22.0 + uFlowTime * 6.0 + current.x * 3.0;
         float ripple = sin(flowingPhase + sin(acrossStream * 18.0 + uFlowTime * 0.8) * 0.9);
         float streak = sin(acrossStream * 16.0 + waterPoint.y * 0.45);
         float brightCrests = pow(max(0.0, ripple), 10.0) * (0.25 + 0.75 * streak * streak);
-        vec2 flowUv = vMapUv + vec2(current.x * 0.06, -uFlowTime * 0.20 * clamp(current.y, 0.2, 1.8));
+        vec2 flowUv = vMapUv + vec2(current.x * 0.06, uFlowTime * 0.20 * clamp(-current.y, 0.2, 1.8));
         vec4 sampledWater = texture2D(map, flowUv);
         diffuseColor *= vec4(sampledWater.rgb * (0.82 + ripple * 0.18), sampledWater.a);
         diffuseColor.a *= smoothstep(0.0, 0.045, vMapUv.x) * (1.0 - smoothstep(0.955, 1.0, vMapUv.x));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.87, 0.95, 0.92), clamp(foam * 0.52 + brightCrests * 0.38, 0.0, 0.66));
+        // Where the river reaches the lake its water takes on the lake's own colour and body, then thins out to nothing inside the lake, so there is no seam.
+        float toLake = 1.0 - smoothstep(-166.0, -122.0, waterPoint.y);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.28, 0.58, 0.58) + (sampledWater.rgb - vec3(0.44, 0.61, 0.59)) * 0.35, toLake);
+        diffuseColor.a = mix(diffuseColor.a, 0.62 * smoothstep(0.0, 0.07, vMapUv.x) * (1.0 - smoothstep(0.93, 1.0, vMapUv.x)), toLake);
+        diffuseColor.a *= smoothstep(-174.0, -158.0, waterPoint.y);
         ${rippleGlsl.compute}
         ${rippleGlsl.colour}
       `);

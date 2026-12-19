@@ -12,8 +12,8 @@ const field: WaterField = {
 };
 
 describe('fish', () => {
-  it('builds five species with a hinged body, tail and fins', () => {
-    expect(fishKinds).toHaveLength(5);
+  it('builds thirteen species (five river and pond fish, eight more for the lake) with a hinged body, tail and fins', () => {
+    expect(fishKinds).toHaveLength(13);
     for (const kind of fishKinds) {
       const fish = createFish(kind);
       for (const name of ['front', 'rear', 'tail']) expect(fish.getObjectByName(name)).toBeDefined();

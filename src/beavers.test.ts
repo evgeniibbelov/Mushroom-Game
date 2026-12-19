@@ -20,23 +20,23 @@ describe('water level around the dam', () => {
   it('stands higher behind the dam than the natural river and lower below it', () => {
     setDamProgress(0.9);
     const natural = (z: number) => riverSurface(z) - damLift(z);
-    for (const z of [damSite.z - 12, damSite.z - 6, damSite.z - 2]) expect(riverSurface(z)).toBeGreaterThan(natural(z) + 0.05);
-    for (const z of [damSite.z + 2, damSite.z + 6]) expect(riverSurface(z)).toBeLessThan(natural(z) - 0.05);
+    for (const z of [damSite.z + 12, damSite.z + 6, damSite.z + 2]) expect(riverSurface(z)).toBeGreaterThan(natural(z) + 0.05);
+    for (const z of [damSite.z - 2, damSite.z - 6]) expect(riverSurface(z)).toBeLessThan(natural(z) - 0.05);
   });
   it('rises as the dam grows and leaves the far reaches alone', () => {
     setDamProgress(0.9);
-    const half = poolRise(), halfLevel = riverSurface(damSite.z - 4);
+    const half = poolRise(), halfLevel = riverSurface(damSite.z + 4);
     setDamProgress(1);
     expect(poolRise()).toBeGreaterThan(half);
-    expect(riverSurface(damSite.z - 4)).toBeGreaterThan(halfLevel);
-    for (const z of [-60, -30, 90]) expect(damLift(z)).toBeCloseTo(0, 2);
-    expect(Math.abs(damLift(damSite.z + 30))).toBeLessThan(0.03);
+    expect(riverSurface(damSite.z + 4)).toBeGreaterThan(halfLevel);
+    for (const z of [-60, 60, 90]) expect(damLift(z)).toBeCloseTo(0, 2);
+    expect(Math.abs(damLift(damSite.z - 30))).toBeLessThan(0.03);
   });
   it('floods a wider pool behind the dam and narrows the river below it', () => {
     setDamProgress(0.9);
-    const z = damSite.z - 3;
+    const z = damSite.z + 3;
     expect(riverHalfWidth(z, -1) + riverHalfWidth(z, 1)).toBeGreaterThan(streamHalfWidth(z, -1) + streamHalfWidth(z, 1) + 1);
-    const below = damSite.z + 5;
+    const below = damSite.z - 5;
     expect(riverHalfWidth(below, -1) + riverHalfWidth(below, 1)).toBeLessThan(streamHalfWidth(below, -1) + streamHalfWidth(below, 1));
   });
   it('keeps water consistent with the ground: wet points are below the surface and the pool shore is where ground meets water', () => {
@@ -54,7 +54,7 @@ describe('water level around the dam', () => {
     }
   });
   it('clears the trees around the beavers\' work', () => {
-    expect(inBeaverClearing(streamCenter(damSite.z) - 5, damSite.z - 4)).toBe(true);
+    expect(inBeaverClearing(streamCenter(damSite.z) - 5, damSite.z + 4)).toBe(true);
     expect(inBeaverClearing(0, 26)).toBe(false);
   });
 });
@@ -101,12 +101,12 @@ describe('beaver pair', () => {
     }
     for (const beaver of life.beavers) {
       expect(waterSurface(beaver.x, beaver.z)).toBeDefined();
-      expect(beaver.z).toBeLessThan(damSite.z);
+      expect(beaver.z).toBeGreaterThan(damSite.z);
       expect(beaver.animal.kind).toBe('beaver');
     }
   });
   it('fells saplings, tows sticks to the dam and finishes it, raising the pool as it goes', () => {
-    const life = make(), start = life.progress, level = riverSurface(damSite.z - 4);
+    const life = make(), start = life.progress, level = riverSurface(damSite.z + 4);
     let felled = false, carried = false;
     for (let elapsed = 0; elapsed < 1500 && !life.finished; elapsed += 0.05) {
       life.update(0.05, far, hooks);
@@ -118,7 +118,7 @@ describe('beaver pair', () => {
     expect(life.finished).toBe(true);
     expect(life.progress).toBe(1);
     expect(life.progress).toBeGreaterThan(start);
-    expect(riverSurface(damSite.z - 4)).toBeGreaterThan(level);
+    expect(riverSurface(damSite.z + 4)).toBeGreaterThan(level);
   });
   it('never wanders onto the downstream side or loses its footing in the pool', () => {
     const life = make();
@@ -126,7 +126,7 @@ describe('beaver pair', () => {
       life.update(0.05, far, hooks);
       for (const beaver of life.beavers) {
         expect(Number.isFinite(beaver.x) && Number.isFinite(beaver.z) && Number.isFinite(beaver.y)).toBe(true);
-        expect(beaver.z).toBeLessThan(damSite.z + 1.2);
+        expect(beaver.z).toBeGreaterThan(damSite.z - 1.2);
       }
     }
   });

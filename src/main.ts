@@ -8,8 +8,15 @@ import { speakDialogue, stopSpeaking, unlockVoice, voiceLevel, warmUpVoices } fr
 import voiceLines from './forester-lines.json';
 import type { DialogueLine } from './forester';
 import { t, language, bearings, unit, pointsWord } from './i18n';
-import { element, mountUI, wireLanguageChoice, setSoundIcon, setPauseIcon, showFeedback, updateBasket, updateHistory, updateForestMap, updateMinimap, updateAnimalDiscoveries, showAnimalName, hideAnimalName } from './ui';
+import { element, mountUI, wireLanguageChoice, setSoundIcon, setPauseIcon, showFeedback, updateBasket, updateBerryBasket, updateFishBasket, updateHudCounts, showBerryFeedback, updateHistory, updateForestMap, updateMinimap, updateAnimalDiscoveries, showAnimalName, showLabelName, hideAnimalName , updateFishHud, showFishFeedback, updateFishingHud } from './ui';
 import { AttemptHistory } from './history';
+import { BerryBasket, berrySpecies } from './berries';
+import { FishBasket } from './fishing';
+import type { FishCatch } from './fishing';
+import type { BerryPick } from './berries';
+import type { AnimalKind } from './wildlife';
+import { labelDetail, labelTitle } from './labels';
+import type { LabelSpot } from './labels';
 import { scientificNames, mushroomName } from './mushrooms';
 import './style.css';
 
@@ -27,6 +34,12 @@ let active = false;
 let started = false;
 let ready = false;
 let basketOpen = false;
+let berryOpen = false;
+let fishOpen = false;
+const berryBasket = new BerryBasket();
+const fishBasket = new FishBasket();
+let lastAimType = '';
+let berryAim: ReturnType<ForestWorld['berryTarget']> = null;
 let foresterOpen = false;
 let qualityLow = touchDevice;
 let lastMode = '';
@@ -40,7 +53,7 @@ let captureDesired = false;
 let capturePending = false;
 
 function releaseMouse(): void {
-	captureDesired = false;
+	captureDesired = false; hadMouseLock = false;
 	pointer = null;
 	if (document.pointerLockElement === canvas) document.exitPointerLock();
 }
@@ -69,9 +82,9 @@ function resume(): void {
 	active = true;
 	started = true;
 	element('language').hidden = true;
-	basketOpen = false;
+	basketOpen = false; berryOpen = false; fishOpen = false;
 	element('menu').hidden = true;
-	element('basket-panel').hidden = true;
+	element('basket-panel').hidden = true; element('berry-panel').hidden = true; element('fish-panel').hidden = true;
 	element('feedback').hidden = true;
 	element('capture-error').hidden = true;
 	player.clearInput();
@@ -82,47 +95,105 @@ function resume(): void {
 	updateUI();
 }
 
-function pause(showBasket = false): void {
+function pause(showBasket = false, berries = false, fish = false): void {
 	if (!ready || !started || inspection.collection.gameOver || foresterOpen || historyOpen || controlsOpen || mapOpen || animalOverviewOpen) return;
 	active = false;
 	needsRender = true;
-	basketOpen = showBasket;
+	basketOpen = showBasket && !berries && !fish; berryOpen = showBasket && berries; fishOpen = showBasket && fish;
 	player.clearInput();
+	world.lake.rod.reelHeld = false;
 	audio.pause();
 	setPauseIcon(true);
 	releaseMouse();
 	element('menu').hidden = showBasket;
-	element('basket-panel').hidden = !showBasket;
+	element('basket-panel').hidden = !showBasket || berries || fish; element('berry-panel').hidden = !showBasket || !berries; element('fish-panel').hidden = !showBasket || !fish;
 	element('menu-title').textContent = t('A quiet moment');
 	element('start').innerHTML = `<span>${t('Resume walk')}</span><span aria-hidden="true">&rarr;</span>`;
 	element('settings').hidden = false;
-	updateBasket(inspection);
+	updateBasket(inspection); updateBerryBasket(berryBasket); updateFishBasket(fishBasket);
 	updateUI();
-	(showBasket ? element('close-basket') : element('start')).focus();
+	(showBasket ? element(fish ? 'close-fish' : berries ? 'close-berries' : 'close-basket') : element('start')).focus();
 }
 
-function beginInspection(): void {
-	if (!active || !inspection.inspect()) return;
+function beginInspection(quick = false): void {
+	if (!active || !inspection.inspect(quick)) return;
+	element('feedback').hidden = true;
+	if (quick) { audio.rustle(); updateUI(); return; }
+	player.clearInput();
+	releaseMouse();
+	updateUI();
+}
+
+function pickBerries(): void {
+	if (!active || inspection.inspecting || !berryAim) return;
+	if (!inspection.pickBerries(berryAim.plant)) return;
+	berryAim = null;
 	player.clearInput();
 	element('feedback').hidden = true;
 	releaseMouse();
 	updateUI();
 }
 
+/** Berries on the palm were kept (into the berry basket and the score) or thrown away. */
+function berriesDecided(decision: 'keep' | 'discard', pick: BerryPick): void {
+	if (decision !== 'keep') return;
+	berryBasket.add(pick);
+	audio.collection(pick.edible);
+	showBerryFeedback(pick);
+	updateBerryBasket(berryBasket);
+	if (inspection.collection.award(pick.points) && inspection.collection.gameOver) finishWalk(t('Your score fell below zero.'));
+}
+
+type Aim = { type: 'animal'; distance: number; kind: AnimalKind } | { type: 'label'; distance: number; spot: LabelSpot } | { type: 'berries' | 'mushroom' | 'boat'; distance: number } | null;
+/** The nearest thing under the finder: an animal, a berry plant or a mushroom. */
+function currentAim(): Aim {
+	if (!active || inspection.inspecting) return null;
+	// In the boat the only thing to do besides fishing is to step out again, when the pier or the shore is within reach.
+	if (world.lake.riding) { berryAim = null; return world.lake.rod.busy || !world.lake.landingSpot() ? null : { type: 'boat', distance: 0 }; }
+	berryAim = world.berryTarget(player.camera);
+	const animal = world.identifyAnimal(player.camera);
+	const options: NonNullable<Aim>[] = [];
+	if (animal) options.push({ type: 'animal', distance: animal.distance, kind: animal.kind });
+	if (berryAim) options.push({ type: 'berries', distance: berryAim.distance });
+	if (world.lake.canBoard(player.camera.position)) options.push({ type: 'boat', distance: world.lake.distanceTo(player.camera.position) });
+	if (inspection.target !== null) options.push({ type: 'mushroom', distance: inspection.targetDistance });
+	// Things that can be picked or are alive always come first, so a bush or tree behind them never takes their click; plants and droppings are named only when nothing else is under the finder.
+	if (!options.length) { const label = world.labelTarget(player.camera); if (label) return { type: 'label', distance: label.distance, spot: label.spot }; }
+	return options.sort((first, second) => first.distance - second.distance)[0] ?? null;
+}
+
+/** E, click or the touch button: name the animal, pick the berries or inspect the mushroom, whichever is nearest under the finder. */
+function interact(): void {
+	const aim = currentAim();
+	if (!aim) return;
+	if (aim.type === 'animal') showAnimalName(aim.kind, aim.distance);
+	else if (aim.type === 'label') showLabelName(labelTitle(aim.spot.text), labelDetail(aim.spot.text), aim.distance);
+	else if (aim.type === 'boat') { hideAnimalName(); if (world.lake.riding) world.lake.leave(player); else world.lake.board(player, player.camera); audio.splash(0, 0.3); }
+	else { hideAnimalName(); if (aim.type === 'berries') pickBerries(); else beginInspection(); }
+}
+
 function finishWalk(message: string): void {
 	attempts.finish(inspection.collection.gameOverReason ?? 'score', inspection.collection.score);
 	active = false;
 	needsRender = true;
-	basketOpen = false;
+	basketOpen = false; berryOpen = false; fishOpen = false;
 	player.clearInput();
 	audio.pause();
 	releaseMouse();
 	element('menu').hidden = true;
-	element('basket-panel').hidden = true;
+	element('basket-panel').hidden = true; element('berry-panel').hidden = true; element('fish-panel').hidden = true;
 	element('game-over').hidden = false;
 	element('final-score').textContent = language === 'ru' ? `Очки за грибы: ${inspection.collection.score}. Встречи с животными: ${world.discoveries.score} ${pointsWord(world.discoveries.score)} (найдено: ${world.discoveries.individuals.size}).` : `Mushroom score: ${inspection.collection.score} points. Animal discoveries: ${world.discoveries.score} points (${world.discoveries.individuals.size} found).`;
 	element('game-over-reason').textContent = message;
 	element('restart-game').focus();
+}
+
+/** A fish was brought into the boat: into the fish basket, 20 points, and a note on screen. */
+function fishCaught(fish: FishCatch): void {
+	fishBasket.add(fish);
+	audio.collection(true);
+	showFishFeedback(fish);
+	if (inspection.collection.award(fish.points) && inspection.collection.gameOver) finishWalk(t('Your score fell below zero.'));
 }
 
 function decide(choice: 'keep' | 'discard'): void {
@@ -132,23 +203,42 @@ function decide(choice: 'keep' | 'discard'): void {
 	updateUI();
 }
 
+// Browser extensions (e.g. a search-as-you-type overlay) react to letters typed on a page that has no focused field, steal focus and release the mouse. A focused hidden field makes them leave the keys alone.
+const keySink = document.createElement('input');
+keySink.id = 'key-sink'; keySink.type = 'text'; keySink.autocomplete = 'off'; keySink.tabIndex = -1; keySink.readOnly = true;
+keySink.setAttribute('aria-hidden', 'true'); keySink.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;border:0;padding:0;pointer-events:none;caret-color:transparent';
+document.body.append(keySink);
+function holdKeyboardFocus(): void {
+	if (touchDevice || !active || document.activeElement === keySink) return;
+	if (document.activeElement === document.body || document.activeElement instanceof HTMLButtonElement || document.activeElement === canvas) keySink.focus({ preventScroll: true });
+}
+
 function updateUI(): void {
 	if (!ready) return;
+	holdKeyboardFocus();
 	attempts.update(inspection.collection.score);
-	const mode = inspection.collection.gameOver ? 'game-over' : foresterOpen ? 'questioning' : !started ? 'start' : !active ? basketOpen ? 'basket' : 'paused' : inspection.mode;
+	const mode = inspection.collection.gameOver ? 'game-over' : foresterOpen ? 'questioning' : !started ? 'start' : !active ? basketOpen || berryOpen || fishOpen ? 'basket' : 'paused' : inspection.mode;
 	document.body.dataset.mode = mode;
 	const playingInput = active && !inspection.inspecting && (touchDevice || document.pointerLockElement === canvas);
 	document.body.dataset.inputMode = playingInput ? 'playing' : 'controls';
 	element('score-value').textContent = String(inspection.collection.score);
+	updateHudCounts(inspection, berryBasket, world.berries.edibleTotal);
+	updateFishHud(fishBasket); updateFishingHud(world.lake.rod, world.lake.riding && active);
 	element('animal-scores').hidden = inspection.inspecting || mapOpen || historyOpen || foresterOpen || inspection.collection.gameOver;
 	updateAnimalDiscoveries(world, player.camera, active && !inspection.inspecting);
 	element('crosshair').hidden = !playingInput;
 	if (!active || inspection.inspecting) hideAnimalName();
 	element('minimap').hidden = !active || inspection.inspecting;
 	if (active && !inspection.inspecting) updateMinimap(world, player.camera.position, player.heading());
-	element('inspect-button').hidden = !active || inspection.inspecting || inspection.target === null;
-	element('crosshair').classList.toggle('target', inspection.target !== null);
-	element('inspection-ui').hidden = !active || !inspection.inspecting;
+	const aim = currentAim();
+	element('inspect-button').hidden = !aim;
+	element('crosshair').classList.toggle('target', !!aim);
+	const aimKey = aim ? `${aim.type}${aim.type === 'label' ? aim.spot.kind : ''}${world.lake.riding}` : '';
+	if (aim && aimKey !== lastAimType) {
+		lastAimType = aimKey;
+		element('inspect-button').querySelector('span')!.textContent = t(aim.type === 'animal' ? 'Inspect animal' : aim.type === 'label' ? (aim.spot.kind === 'dropping' ? 'Inspect droppings' : aim.spot.kind === 'track' ? 'Inspect tracks' : 'Inspect plant') : aim.type === 'berries' ? 'Inspect berries' : aim.type === 'boat' ? (world.lake.riding ? 'Leave the boat' : 'Board the boat') : 'Inspect mushroom');
+	}
+	element('inspection-ui').hidden = !active || !inspection.inspecting || inspection.quick;
 	element('touch-controls').hidden = !touchDevice || !active || inspection.inspecting;
 	element('run-toggle').setAttribute('aria-pressed', String(player.keys.has('ShiftLeft')));
 	element('quiet-toggle').setAttribute('aria-pressed', String(player.keys.has('KeyC')));
@@ -157,10 +247,11 @@ function updateUI(): void {
 	for (const id of ['keep', 'discard', 'cancel-inspect', 'rotate-left', 'rotate-right', 'tilt', 'zoom']) element<HTMLButtonElement>(id).disabled = inspection.busy;
 	if (mode !== lastMode) {
 		lastMode = mode;
-		const specimen = inspection.collection.held;
-		element('specimen-name').textContent = specimen ? mushroomName(specimen.kind) : '';
-		element('specimen-scientific').textContent = specimen ? scientificNames[specimen.kind] : '';
-		if (mode === 'examining') element('keep').focus({ preventScroll: true });
+		const specimen = inspection.collection.held, berries = inspection.heldBerries;
+		element('specimen-name').textContent = berries ? (language === 'ru' ? berrySpecies[berries.kind].russian : berrySpecies[berries.kind].english) : specimen ? mushroomName(specimen.kind) : '';
+		element('specimen-scientific').textContent = berries ? berrySpecies[berries.kind].latin : specimen ? scientificNames[specimen.kind] : '';
+		element('keep').querySelector('span')!.textContent = t(berries ? 'Keep in berry basket' : 'Keep in basket');
+		if (mode === 'examining' || mode === 'berries') element('keep').focus({ preventScroll: true });
 	}
 	element<HTMLInputElement>('zoom').value = String(Math.round(inspection.zoom * 100));
 	const direction = player.heading();
@@ -185,8 +276,15 @@ element('start').addEventListener('click', resume);
 element('pause-button').addEventListener('click', () => active ? pause() : resume());
 element('basket-button').addEventListener('click', () => basketOpen ? resume() : pause(true));
 element('close-basket').addEventListener('click', resume);
+for (const tab of document.querySelectorAll<HTMLButtonElement>('.basket-tabs button')) tab.addEventListener('click', () => pause(true, tab.dataset.basket === 'berries', tab.dataset.basket === 'fish'));
+element('berry-button').addEventListener('click', () => berryOpen ? resume() : pause(true, true));
+element('close-berries').addEventListener('click', resume);
+element('fish-hud').addEventListener('click', () => fishOpen ? resume() : pause(true, false, true));
+element('close-fish').addEventListener('click', resume);
+element('fish-resume').addEventListener('click', resume);
+element('berry-resume').addEventListener('click', resume);
 element('basket-resume').addEventListener('click', resume);
-element('inspect-button').addEventListener('click', beginInspection);
+element('inspect-button').addEventListener('click', interact);
 element('keep').addEventListener('click', () => decide('keep'));
 element('discard').addEventListener('click', () => decide('discard'));
 element('cancel-inspect').addEventListener('click', () => {
@@ -214,6 +312,8 @@ function restartWalk(): void {
 	inspection.reset();
 	player.reset();
 	element('game-over').hidden = true;
+	berryBasket.reset(); berryAim = null; updateBerryBasket(berryBasket);
+	fishBasket.reset(); updateFishHud(fishBasket);
 	updateBasket(inspection);
 	resume();
 }
@@ -254,11 +354,11 @@ function closeControls(resumeAfter = true): void {
 element('controls-button').addEventListener('click', () => (controlsOpen ? closeControls() : openControls()));
 element('close-controls').addEventListener('click', () => closeControls(false));
 element('controls-resume').addEventListener('click', () => closeControls());
-function openMap(mode: 'animals' | 'mushrooms' = 'animals'): void {
+function openMap(mode: 'animals' | 'mushrooms' | 'berries' | 'fish' | 'droppings' | 'tracks' = 'animals'): void {
 	if (!ready || foresterOpen || historyOpen || controlsOpen || animalOverviewOpen) return;
 	if (active) pause();
 	mapOpen = true; element('menu').hidden = true;
-	updateForestMap(world, player.camera.position, player.heading(), mode, inspection.collection.specimens);
+	updateForestMap(world, player.camera.position, player.heading(), mode, inspection.collection.specimens, fishBasket);
 	element('map-panel').hidden = false; element('close-map').focus();
 }
 function closeMap(resumeAfter = true): void {
@@ -271,6 +371,10 @@ function closeMap(resumeAfter = true): void {
 }
 element('map-button').addEventListener('click', () => openMap('animals'));
 element('mushroom-map-button').addEventListener('click', () => openMap('mushrooms'));
+element('berry-map-button').addEventListener('click', () => openMap('berries'));
+element('fish-map-button').addEventListener('click', () => openMap('fish'));
+element('dropping-map-button').addEventListener('click', () => openMap('droppings'));
+element('track-map-button').addEventListener('click', () => openMap('tracks'));
 element('close-map').addEventListener('click', () => closeMap(false));
 element('map-resume').addEventListener('click', () => closeMap());
 function openAnimalOverview(): void {
@@ -323,8 +427,19 @@ element('quality').addEventListener('change', event => {
 addEventListener('resize', resize);
 addEventListener('blur', () => { if (active) pause(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && active) pause(); });
+// Esc is reserved by browsers to release the mouse (and to leave full screen). Some (Safari) do not always send pointerlockchange or the key,
+// so the frame loop also notices a lost lock; whichever fires first pauses the game.
+let hadMouseLock = false;
+function pauseIfMouseLockLost(): void {
+	if (document.pointerLockElement === canvas) { hadMouseLock = true; return; }
+	if (!hadMouseLock || !active || !captureDesired || touchDevice || capturePending) return;
+	hadMouseLock = false;
+	pause();
+}
+document.addEventListener('webkitpointerlockchange', () => { capturePending = false; pauseIfMouseLockLost(); if (ready) updateUI(); });
 document.addEventListener('pointerlockchange', () => {
 	capturePending = false;
+	if (document.pointerLockElement === canvas) hadMouseLock = true;
 	if (document.pointerLockElement === canvas) {
 		if (!active || !captureDesired) document.exitPointerLock();
 	} else if (active && captureDesired && !touchDevice) pause();
@@ -343,7 +458,7 @@ addEventListener('keydown', event => {
 		else resume();
 		return;
 	}
-	if (event.code === 'KeyV' && !(event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)) { event.preventDefault(); toggleSound(); return; }
+	if (event.code === 'KeyV' && !((event.target instanceof HTMLInputElement && event.target.id !== 'key-sink') || event.target instanceof HTMLSelectElement)) { event.preventDefault(); toggleSound(); return; }
 	if (event.target instanceof HTMLSelectElement) return;
 	if (controlsOpen) { if (event.code === 'Escape' || event.code === 'KeyH') closeControls(false); return; }
 	if (animalOverviewOpen) { if (event.code === 'Escape') closeAnimalOverview(); return; }
@@ -351,12 +466,20 @@ addEventListener('keydown', event => {
 	if (historyOpen) { if (event.code === 'Escape') closeHistory(false); return; }
 	if (event.code === 'KeyM') { openMap('animals'); return; }
 	if (event.code === 'KeyH') { openControls(); return; }
-	if (event.code === 'Escape') {
+	if (event.code === 'Escape' || event.code === 'KeyP') {
 		if (active) pause();
 		return;
 	}
 	if (event.code === 'KeyB' && started) active ? pause(true) : resume();
-	if (event.code === 'KeyE' && active) beginInspection();
+	if (event.code === 'KeyG' && started) active ? pause(true, true) : resume();
+	if (event.code === 'KeyN' && started) active ? pause(true, false, true) : resume();
+	if (active && world.lake.riding && !event.repeat && !event.ctrlKey && !event.metaKey) {
+		if (event.code === 'Digit1') world.lake.rod.select('float');
+		else if (event.code === 'Digit2') world.lake.rod.select('spinning');
+		else if (event.code === 'KeyR') world.lake.rod.select(world.lake.rod.tackle === 'float' ? 'spinning' : 'float');
+	}
+	if (event.code === 'KeyE' && active) interact();
+	if (event.code === 'KeyF' && active && !inspection.inspecting) { inspection.updateTarget(new THREE.Vector2()); beginInspection(true); }
 });
 document.addEventListener('mousemove', event => {
 	if (!active || document.pointerLockElement !== canvas) return;
@@ -367,13 +490,15 @@ document.addEventListener('mousemove', event => {
 canvas.addEventListener('pointerdown', event => {
 	if (!active) return;
 	if (event.pointerType === 'mouse' && event.button !== 0) return;
+	if (world.lake.riding && !inspection.inspecting) {
+		if (event.pointerType === 'mouse' && document.pointerLockElement !== canvas) { captureMouse(); return; }
+		world.lake.pointer(true, player.camera); return;
+	}
 	if (event.pointerType === 'mouse' && !inspection.inspecting) {
 		if (document.pointerLockElement !== canvas) { captureMouse(); return; }
 		inspection.updateTarget(new THREE.Vector2());
-		const animal = world.identifyAnimal(player.camera);
-		if (animal && animal.distance < inspection.targetDistance) { showAnimalName(animal.kind, animal.distance); return; }
+		if (currentAim()) { interact(); return; }
 		hideAnimalName();
-		if (inspection.target !== null) { beginInspection(); return; }
 	}
 	pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, inspection: inspection.inspecting };
 	canvas.setPointerCapture(event.pointerId);
@@ -387,12 +512,14 @@ canvas.addEventListener('pointermove', event => {
 	pointer.x = event.clientX;
 	pointer.y = event.clientY;
 });
-canvas.addEventListener('pointerup', () => { pointer = null; });
-canvas.addEventListener('pointercancel', () => { pointer = null; });
+canvas.addEventListener('pointerup', () => { pointer = null; if (ready && world.lake.riding) world.lake.pointer(false, player.camera); });
+canvas.addEventListener('pointercancel', () => { pointer = null; if (ready && world.lake.riding) world.lake.pointer(false, player.camera); });
 canvas.addEventListener('wheel', event => {
 	if (!active) return;
 	event.preventDefault();
 	if (inspection.inspecting) inspection.changeZoom(-Math.sign(event.deltaY) * 0.06);
+	// Browsers turn Shift + wheel into a horizontal scroll (deltaY 0): treat it as forward/back so Shift + wheel runs instead of strafing.
+	else if (event.shiftKey && event.deltaY === 0 && event.deltaX !== 0) player.walkWithWheel(event.deltaX, event.deltaMode, 0);
 	else player.walkWithWheel(event.deltaY, event.deltaMode, event.deltaX);
 }, { passive: false });
 const directions = { forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD' };
@@ -407,6 +534,17 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-move]')
 	for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(name, () => player?.keys.delete(direction));
 }
 
+// Some browsers (Yandex, Opera, Firefox quick find) open a search box when a printable key goes unhandled; this game has no text fields to type into.
+addEventListener('keydown', event => {
+	if (event.ctrlKey || event.metaKey || event.altKey) return;
+	if ((event.target instanceof HTMLInputElement && event.target.id !== 'key-sink') || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) return;
+	if (event.key.length === 1 && event.key !== ' ') event.preventDefault();
+});
+addEventListener('keypress', event => {
+	if (event.ctrlKey || event.metaKey || event.altKey) return;
+	if ((event.target instanceof HTMLInputElement && event.target.id !== 'key-sink') || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) return;
+	if (event.key.length === 1 && event.key !== ' ') event.preventDefault();
+});
 warmUpVoices(Object.keys(voiceLines));
 for (const type of ['pointerdown', 'keydown'] as const) addEventListener(type, () => unlockVoice(), { passive: true });
 async function boot(): Promise<void> {
@@ -429,6 +567,9 @@ async function boot(): Promise<void> {
 		world = new ForestWorld();
 		world.onAnimalCall = (kind, distance, repeats, volume) => audio.animalCry(kind, distance, repeats, volume);
 		world.onEagleSound = (sound, distance, volume) => audio.eagleSound(sound, distance, volume);
+		world.onHighlandSound = (sound, distance, pitch) => audio.highlandSound(sound, distance, pitch);
+		world.onDesertSound = (sound, distance, pitch, volume) => audio.desertSound(sound, distance, pitch, volume);
+		world.onWater = levels => audio.setWater(levels);
 		world.onFishSplash = (x, y, z, strength) => audio.splash(Math.hypot(x - player.camera.position.x, y - player.camera.position.y, z - player.camera.position.z), strength);
 		const [assets] = await Promise.all([
 			world.initialize(fraction => { element('loading-progress').style.width = `${Math.round(fraction * 100)}%`; }),
@@ -445,7 +586,11 @@ async function boot(): Promise<void> {
 				finishWalk(t('Your score fell below zero.'));
 			}
 		});
+		inspection.onBerryDecision = berriesDecided;
+		world.lake.attach(inspection.foreground);
+		world.lake.onCatch = fishCaught;
 		if (import.meta.env.DEV) (window as unknown as { __dbg: Record<string, unknown> }).__dbg.inspection = inspection;
+		if (import.meta.env.DEV) (window as unknown as { __dbg: Record<string, unknown> }).__dbg.THREE = THREE;
 		world.setQuality(qualityLow);
 		ready = true;
 		resize();
@@ -458,6 +603,7 @@ async function boot(): Promise<void> {
 		let footstep = 0;
 		renderer.setAnimationLoop(() => {
 			const delta = Math.min(clock.getDelta(), 0.1);
+			pauseIfMouseLockLost();
 			if (foresterOpen) { world.foresterMouth = voiceLevel(); world.animateForesterBody(delta); player.aimAt(world.foresterMesh.position.clone().setY(world.foresterMesh.position.y + 0.95), delta); needsRender = true; }
 			if (!active && !needsRender) return;
 			needsRender = false;
@@ -470,13 +616,15 @@ async function boot(): Promise<void> {
 					accumulator -= 1 / 60;
 				}
 				player.syncCamera(delta);
+				world.lake.update(delta, player.camera);
 				inspection.update(delta, player.moving);
 				inspection.updateTarget();
+				berryAim = inspection.inspecting ? null : world.berryTarget(player.camera);
 				player.camera.getWorldDirection(world.viewDirection).setY(0).normalize();
 				world.update(delta, player.camera.position);
 				world.updateForester(delta, player.camera.position, player.moving, player.quiet, player.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize());
 				if (world.encounter && inspection.collection.endWalk(world.encounter)) {
-					finishWalk(world.encounter === 'adder' ? (language === 'ru' ? 'Вы остались слишком близко к гадюке, и она укусила вас. Яд закончил эту прогулку.' : 'You stayed too close to an adder and it bit you. Its venom ended this walk.') : language === 'ru' ? `Вы слишком близко подошли к ${world.encounter === 'bear' ? 'бурому медведю' : 'волку'}. Его предупреждение закончило эту прогулку.` : `You approached a ${world.encounter === 'bear' ? 'brown bear' : 'wolf'} too closely. Its warning ended this walk.`);
+					finishWalk(world.encounter === 'scorpion' ? (language === 'ru' ? 'Вы не ушли от скорпиона после трёх предупреждений хвостом, и он ужалил вас. Яд закончил эту прогулку.' : 'You stayed near the scorpion after its third tail-swing warning and it stung you. Its venom ended this walk.') : world.encounter === 'adder' && world.encounterKind && world.encounterKind !== 'adder' ? (language === 'ru' ? 'Вы остались слишком близко к ядовитой змее, и она укусила вас. Яд закончил эту прогулку.' : 'You stayed too close to a venomous snake and it bit you. Its venom ended this walk.') : world.encounter === 'snow-leopard' ? (language === 'ru' ? 'Вы не успели уйти от снежного барса. Он прыгнул, и прогулка закончилась.' : 'You did not get away from the snow leopard. It sprang and the walk was over.') : world.encounter === 'adder' ? (language === 'ru' ? 'Вы остались слишком близко к гадюке, и она укусила вас. Яд закончил эту прогулку.' : 'You stayed too close to an adder and it bit you. Its venom ended this walk.') : language === 'ru' ? `Вы слишком близко подошли к ${world.encounter === 'bear' ? 'бурому медведю' : 'волку'}. Его предупреждение закончило эту прогулку.` : `You approached a ${world.encounter === 'bear' ? 'brown bear' : 'wolf'} too closely. Its warning ended this walk.`);
 				}
 				if (!inspection.collection.gameOver && world.forester.mode === 'questioning' && !foresterOpen) {
 					const report = world.forester.inspect(inspection.collection.totalWeightGrams, world.disturbances);

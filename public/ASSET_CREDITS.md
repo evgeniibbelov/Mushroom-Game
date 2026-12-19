@@ -76,3 +76,35 @@ Mushroom profiles, textures and underside detail, the posed organic hand, sleeve
 The chanterelle model's cap and ridge textures (`public/assets/chanterelle/`) are polar unwraps of a real photograph, "Cantharellus cibarius 149403743.jpg", Wikimedia Commons, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/): https://commons.wikimedia.org/wiki/File:Cantharellus_cibarius_149403743.jpg. Built by `scripts/build-chanterelle-textures.py`.
 
 | Forester voice | Piper TTS (https://github.com/OHF-Voice/piper1-gpl) with the en_US "joe" medium voice, https://huggingface.co/rhasspy/piper-voices (dataset https://github.com/OHF-Voice/voice-datasets) | CC0; recordings in `public/assets/forester/voice/*.wav`, rendered by `scripts/build-forester-voice.py` |
+
+## Berry plant leaf textures (public/assets/berries)
+
+Leaf textures are cropped, colour-corrected details of Wikimedia Commons photographs; the plant and fruit meshes are procedural and follow these photographs for shape and colour. Photographers and licences as listed on each file page at commons.wikimedia.org.
+
+| Plant | Source file | Licence |
+| --- | --- | --- |
+| Bilberry (blueberry-leaf) | Atlas roslin pl Borówka czarna 357 8144.jpg | CC BY-SA 4.0 |
+| Lingonberry (lingonberry-leaf) | Aaa01.jpg | CC BY 2.5 |
+| Raspberry (raspberry-leaf) | 2018-06-18 (102) Rubus idaeus (raspberry) at Bichlhäusl in Frankenfels, Austria.jpg | CC BY-SA 4.0 |
+| Wild strawberry (strawberry-leaf) | Fragaria vesca Atlas roslin pl Poziomka pospolita 7 7005.jpg | CC BY-SA 4.0 |
+| Stone bramble (stonebramble-leaf) | Rubus saxatilis fruits 1.jpg | CC BY-SA 3.0 |
+| Cloudberry (cloudberry-leaf) | Cloudberry (Molte) (Rubus chamaemorus) - Sortland, Norway 2023-07-14.jpg | CC BY-SA 4.0 |
+| Bog bilberry (bogbilberry-leaf) | Bog Bilberry (Vaccinium uliginosum) - Eidfjord, Norway 2021-07-25 (01).jpg | CC BY-SA 4.0 |
+
+Additional colour and shape references: Cloudberry Tromsø 2023-07-07 and Rosaceae- Rubus chamaemorus (Cloudberry) 2.jpg; Rubus saxatilis (Krasnoyarsk Stolby); Bog Bilberry Sandnes 2021-08-02; Blueberries in the forest (28392020202).jpg.
+
+Small cranberry leaf (cranberry-leaf): detail of "Bog Cranberry (Stortranebær) (Vaccinium oxycoccos) - Sortland, Norway 2023-07-14.jpg", CC BY-SA 4.0. Shape and berry colour references: "Jõhvikamarjad.JPG" (CC BY-SA 3.0), "Vaccinium oxycoccos (s. str.) sl22.jpg" (CC BY-SA 4.0).
+
+## Mint 3D models
+
+The argali and lynx on the mountain use two scanned-style meshes from https://mint.gg/free-3d-models (**CC0 1.0**): Argali Sheep (https://mint.gg/free-3d-models/argali-sheep) and Canada Lynx (https://mint.gg/free-3d-models/canada-lynx). The maker is not named on the site. The meshes are static, so `src/highland-photo.ts` skins them at load time (bones for spine, neck, head, tail and legs); the lynx fur is tinted warmer. Lambs and the kitten are the same meshes at a smaller size, with the lamb's horns collapsed. The snow leopard is the Snow Leopard mesh from the same site (https://mint.gg/free-3d-models/snow-leopard, **CC0 1.0**), turned square to its axes and skinned the same way.
+
+## Steppe animals
+
+The saiga, ground squirrel and great bustard of the northern steppe use three scanned-style meshes from https://mint.gg/free-3d-models (**CC0 1.0**; the maker is not named on the site): Saiga Antelope (https://mint.gg/free-3d-models/saiga-antelope), Prairie Dog (https://mint.gg/free-3d-models/prairie-dog) and Ring-necked Pheasant (https://mint.gg/free-3d-models/ring-necked-pheasant). All are static, so `src/highland-photo.ts` (saiga) and `src/steppe-photo.ts` (squirrel, bustard) skin them at load time. Changes: the saiga's nose is swollen; the prairie dog's tail is halved; the pheasant is the bustard's body, with its diffuse texture recoloured offline (grey head and neck, sandy back, pale belly), its tail shortened and lowered and its crest removed (`public/assets/steppe/bustard.glb`). Voices (`public/assets/audio/saiga.mp3`, `saiga-calf.mp3`, `steppe-suslik.mp3`, `bustard.mp3`) are CC0 Freesound recordings by Kinoton, TheKingOfGeeks360, jsbarrett, burgersmoke and rockeso3; sources are listed in `public/assets/audio/sources.json`. The saiga's bleat and snort are goat and blackbuck proxies.
+
+## Lakeside animals
+
+The lake's herons, egrets, ducks, swans, otters, badgers, partridges, black grouse, osprey and kingfisher are procedural models built in code (`src/lakeside-models-*.ts`); no pixels are copied. Proportions and colours were checked against Wikimedia Commons photos: "Ardea cinerea (Grey heron) eating fish.jpg" (Basile Morin, CC BY-SA 4.0), "Drake mallard Anas platyrhynchos performing the grunt-whistle.jpg" (Darekk2, CC BY-SA 4.0), "European badger (Meles meles taxus) Drenthe.jpg" and its head view (CC BY-SA 4.0), "Eurasian otter.3.JPG" (Erik Christensen, CC BY-SA 4.0), "Fischotter in Schönbrunn.jpg" (DaKoPP, CC BY 4.0), "Grey Partridge Perdix perdix, Netherlands 1.jpg" (Bernard Stam, CC BY-SA 2.0), "Tetrao tetrix 1876.jpg" (Keulemans, public domain), "Osprey. (Pandion haliaetus).jpg" and "Pandion haliaetus (Osprey).jpg" (MinoZig, CC BY-SA 4.0), "Common kingfisher (Alcedo atthis ispida) female.jpg" (Charles J. Sharp, CC BY-SA 4.0). Their calls are synthesised in `src/lakeside-voice.ts`.
+
+The camels of the desert use three scanned-style meshes from https://mint.gg/free-3d-models (**CC0 1.0**; the maker is not named on the site): Bactrian Camel (https://mint.gg/free-3d-models/bactrian-camel), Dromedary Camel (https://mint.gg/free-3d-models/dromedary-camel) and Baby Camel (https://mint.gg/free-3d-models/baby-camel), stored unmodified in `public/assets/desert/`. They are static, so `src/desert-photo.ts` skins them at load time (spine, three-bone neck, head, jaw, tail and two joints per leg). The Bactrian calf is the baby mesh tinted darker. The procedural camels in `src/desert-models.ts` remain as a fallback until the meshes have loaded.

@@ -278,7 +278,7 @@ export function buildDeer(rig: Rig, roe: boolean): void {
   };
   animal.userData.bodyHeight = 1.5;
   rig.add(animal, loft([
-    st(0, 1.04, 0.56, 0.15, 0.26), st(0, 1.06, 0.34, 0.21, 0.34), st(0, 1.03, 0.0, 0.22, 0.35), st(0, 1.06, -0.3, 0.22, 0.32), st(0, 1.1, -0.58, 0.2, 0.28),
+    st(0, 1.04, 0.56, 0.15, 0.26), st(0, 1.06, 0.34, 0.21, 0.34), st(0, 1.03, 0.0, 0.22, 0.35), st(0, 1.06, -0.28, 0.19, 0.31), st(0, 1.09, -0.56, 0.14, 0.23), st(0, 1.1, -0.68, 0.07, 0.11),
   ], { radial: 18, steps: 6, capStart: 1.1, capEnd: 0.9, color: back, belly: pale, tint: torsoTint }), coat);
 
   head.position.set(0, 1.2, 0.5);
@@ -324,7 +324,7 @@ export function buildDeer(rig: Rig, roe: boolean): void {
   for (const side of [-1, 1]) {
     const front = limb(rig, side * 0.15, 0.98, 0.36, [[0, 0, 0, 0.1], [0, -0.2, -0.015, 0.075], [0, -0.42, 0.0, 0.05], [0, -0.5, 0.012, 0.048], [0, -0.74, 0.005, 0.033], [0, -0.86, 0.025, 0.038], [0, -0.92, 0.05, 0.032]], side < 0 ? 0 : Math.PI, coat, { color: roe ? '#8f6a47' : '#7a5a40', belly: roe ? '#6b5440' : '#5c4533', tint: legTint });
     hoof(rig, front, 0, -0.915, 0.05, 0.036, hoofMaterial);
-    const hind = limb(rig, side * 0.15, 0.98, -0.46, [[0, 0, 0, 0.125], [0, -0.21, 0.09, 0.095], [0, -0.42, 0.03, 0.062], [0, -0.56, -0.1, 0.048], [0, -0.78, -0.04, 0.033], [0, -0.87, -0.015, 0.038], [0, -0.92, 0.015, 0.032]], side < 0 ? Math.PI : 0, coat, { color: roe ? '#8f6a47' : '#7a5a40', belly: roe ? '#6b5440' : '#5c4533', tint: legTint });
+    const hind = limb(rig, side * 0.15, 0.98, -0.46, [[0, 0, 0, 0.1], [0, -0.21, 0.09, 0.08], [0, -0.42, 0.03, 0.062], [0, -0.56, -0.1, 0.048], [0, -0.78, -0.04, 0.033], [0, -0.87, -0.015, 0.038], [0, -0.92, 0.015, 0.032]], side < 0 ? Math.PI : 0, coat, { color: roe ? '#8f6a47' : '#7a5a40', belly: roe ? '#6b5440' : '#5c4533', tint: legTint });
     hoof(rig, hind, 0, -0.915, 0.015, 0.036, hoofMaterial);
   }
   rig.ellipsoid(animal, [0, 1.17, -0.8], roe ? [0.03, 0.03, 0.03] : [0.05, 0.075, 0.04], solid(roe ? '#d8c7a6' : '#6e5237', 0.9));

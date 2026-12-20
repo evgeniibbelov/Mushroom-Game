@@ -12,7 +12,7 @@ export interface LabelSpot {
   parts: LabelPart[];
   /** Furthest distance in metres at which the label can be read. */
   reach: number;
-  kind: 'plant' | 'dropping' | 'track';
+  kind: 'plant' | 'dropping' | 'track' | 'remains';
   text: LabelText;
 }
 export interface LabelHit { spot: LabelSpot; distance: number }
@@ -44,9 +44,32 @@ export function hitCylinder(o: THREE.Vector3, d: THREE.Vector3, cx: number, cz: 
 
 export class LabelIndex {
   private readonly cells = new Map<number, LabelSpot[]>();
+  /** Things that move (rolling tumbleweed): their x, y and z are updated by their owner and they are tested on every aim. */
+  private readonly moving: LabelSpot[] = [];
   count = 0;
 
+  /** While set, every spot added is also recorded here, so a biome that is built later can take its labels away again. */
+  private recording: LabelSpot[] | null = null;
+  record(into: LabelSpot[] | null): void { this.recording = into; }
+
+  /** Takes the given spots out of the index. */
+  remove(spots: Iterable<LabelSpot>): void {
+    const gone = new Set(spots);
+    if (!gone.size) return;
+    for (const [id, list] of this.cells) {
+      const kept = list.filter(spot => !gone.has(spot));
+      this.count -= list.length - kept.length;
+      if (kept.length) this.cells.set(id, kept); else this.cells.delete(id);
+    }
+    const keptMoving = this.moving.filter(spot => !gone.has(spot));
+    this.count -= this.moving.length - keptMoving.length;
+    this.moving.length = 0; this.moving.push(...keptMoving);
+  }
+
+  addMoving(spot: LabelSpot): void { this.moving.push(spot); this.count++; this.recording?.push(spot); }
+
   add(spot: LabelSpot): void {
+    this.recording?.push(spot);
     const id = key(Math.floor(spot.x / cell), Math.floor(spot.z / cell));
     const list = this.cells.get(id);
     if (list) list.push(spot); else this.cells.set(id, [spot]);
@@ -59,6 +82,16 @@ export class LabelIndex {
     const x0 = Math.floor((Math.min(origin.x, ex) - 3) / cell), x1 = Math.floor((Math.max(origin.x, ex) + 3) / cell);
     const z0 = Math.floor((Math.min(origin.z, ez) - 3) / cell), z1 = Math.floor((Math.max(origin.z, ez) + 3) / cell);
     let best: LabelHit | null = null;
+    const consider = (spot: LabelSpot): void => {
+      const limit = Math.min(spot.reach, best ? best.distance : Infinity, maxDistance);
+      if (Math.hypot(spot.x - origin.x, spot.z - origin.z) > limit + 6) return;
+      for (const part of spot.parts) {
+        const t = hitCylinder(origin, direction, spot.x, spot.z, spot.y + part.y0, spot.y + part.y1, part.r, limit);
+        if (t === null || t < 0.05 || (best && t >= best.distance)) continue;
+        best = { spot, distance: t };
+      }
+    };
+    for (const spot of this.moving) consider(spot);
     for (let ix = x0; ix <= x1; ix++) for (let iz = z0; iz <= z1; iz++) {
       const list = this.cells.get(key(ix, iz));
       if (!list) continue;

@@ -4,6 +4,7 @@ import { animalRules, nextAnimalMood, isRemoteAnimal, remoteDens, advanceAnimalW
 import type { AnimalKind, AnimalInstance } from './wildlife';
 import { lakesideKinds } from './lakeside-types';
 import * as THREE from 'three';
+import { isSavannaDanger, savannaVoiceProxy } from './savanna-kinds';
 import { animalRecordings } from './sound';
 
 function seeded(seed: number): () => number {
@@ -58,7 +59,7 @@ describe('idle wandering', () => {
 
 describe('voices', () => {
   // Piglets squeal with the boar recording, played higher.
-  const synthesised = ['tortoise', 'pond-turtle', 'beaver', 'frog', 'grass-snake', 'smooth-snake', 'adder', 'boar-piglet', 'hedgehog', 'hedgehog-juvenile', 'argali', 'argali-lamb', 'lynx', 'lynx-kitten', 'snow-leopard', 'whip-snake', 'sand-boa', 'cobra', 'sand-viper', 'halys', 'monitor', 'agama', 'tarantula', 'suslik', ...lakesideKinds];
+  const synthesised = [...Object.keys(savannaVoiceProxy), 'tortoise', 'pond-turtle', 'beaver', 'frog', 'grass-snake', 'smooth-snake', 'adder', 'boar-piglet', 'hedgehog', 'hedgehog-juvenile', 'argali', 'argali-lamb', 'lynx', 'lynx-kitten', 'snow-leopard', 'whip-snake', 'sand-boa', 'cobra', 'sand-viper', 'halys', 'monitor', 'agama', 'tarantula', 'suslik', ...lakesideKinds];
   for (const kind of Object.keys(animalRules) as AnimalKind[]) {
     if (isSlug(kind) || isFearless(kind) || kind === 'osprey') continue;
     it(`${kind} has a voice and gives exactly three warning calls`, () => {
@@ -153,7 +154,7 @@ describe('woodland animal behavior', () => {
     }
   });
   for (const kind of Object.keys(animalRules) as AnimalKind[]) {
-    if (isSlug(kind) || isFearless(kind) || isRemoteAnimal(kind) || isFox(kind) || kind === 'snow-leopard' || kind === 'osprey') continue;
+    if (isSlug(kind) || isFearless(kind) || isRemoteAnimal(kind) || isFox(kind) || kind === 'snow-leopard' || kind === 'osprey' || isSavannaDanger(kind)) continue;
     it(`${kind} stands alert first, flees up close, and settles only at a safe distance`, () => {
       const rule = animalRules[kind];
       expect(nextAnimalMood(kind, 'idle', rule.alert + 2)).toBe('idle');

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { shared } from './shared-geometry';
+import { disposeSource } from './dispose';
 import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { LegRig } from './highland-models';
 
@@ -41,6 +43,11 @@ export async function loadSteppeModels(loader: GLTFLoader): Promise<void> {
   if (suslik) { shortenTail(suslik.geometry); sources.suslik = suslik; }
   if (bustard) sources.bustard = bustard;
 }
+/** Drops both scans; `loadSteppeModels` brings them back. */
+export function unloadSteppeModels(): void {
+  disposeSource(sources.suslik); disposeSource(sources.bustard);
+  delete sources.suslik; delete sources.bustard;
+}
 export const steppeModelsReady = (): boolean => !!sources.suslik && !!sources.bustard;
 
 function segmentDistance(p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3, scratch: THREE.Vector3): number {
@@ -52,29 +59,33 @@ function segmentDistance(p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3, s
 interface Capsule { bone: THREE.Bone; a: THREE.Vector3; b: THREE.Vector3; sigma: number }
 /** Binds `source` (feet on y = 0 after the shift, scaled by `k`) to `bones`; `wholly` pins a vertex to one bone outright. */
 function skin(source: Source, k: number, bones: THREE.Bone[], capsules: Capsule[], fallback: THREE.Bone, wholly: (x: number, y: number, z: number) => THREE.Bone | undefined, edit?: (position: THREE.BufferAttribute) => void): THREE.SkinnedMesh {
-  const geometry = source.geometry.clone(), position = geometry.getAttribute('position') as THREE.BufferAttribute;
-  let minY = Infinity; for (let i = 0; i < position.count; i++) minY = Math.min(minY, position.getY(i));
-  for (let i = 0; i < position.count; i++) position.setXYZ(i, position.getX(i) * k, (position.getY(i) - minY) * k, position.getZ(i) * k);
-  edit?.(position);
-  geometry.computeBoundingSphere(); geometry.computeBoundingBox();
-  const indices = new Uint16Array(position.count * 4), weights = new Float32Array(position.count * 4);
-  const point = new THREE.Vector3(), scratch = new THREE.Vector3(), scored: { index: number; weight: number }[] = [];
-  for (let i = 0; i < position.count; i++) {
-    point.fromBufferAttribute(position, i);
-    const pinned = wholly(point.x / k, point.y / k, point.z / k);
-    if (pinned) { indices[i * 4] = bones.indexOf(pinned); weights[i * 4] = 1; continue; }
-    scored.length = 0;
-    for (const capsule of capsules) {
-      const distance = segmentDistance(point, capsule.a, capsule.b, scratch) / capsule.sigma;
-      scored.push({ index: bones.indexOf(capsule.bone), weight: Math.exp(-distance * distance) });
+  // Every animal made from one scan at one size wears the same skinned geometry (each call site binds its own scan with one `wholly` rule).
+  const geometry = shared(source.geometry, `skin@${k}`, () => {
+    const geometry = source.geometry.clone(), position = geometry.getAttribute('position') as THREE.BufferAttribute;
+    let minY = Infinity; for (let i = 0; i < position.count; i++) minY = Math.min(minY, position.getY(i));
+    for (let i = 0; i < position.count; i++) position.setXYZ(i, position.getX(i) * k, (position.getY(i) - minY) * k, position.getZ(i) * k);
+    edit?.(position);
+    geometry.computeBoundingSphere(); geometry.computeBoundingBox();
+    const indices = new Uint16Array(position.count * 4), weights = new Float32Array(position.count * 4);
+    const point = new THREE.Vector3(), scratch = new THREE.Vector3(), scored: { index: number; weight: number }[] = [];
+    for (let i = 0; i < position.count; i++) {
+      point.fromBufferAttribute(position, i);
+      const pinned = wholly(point.x / k, point.y / k, point.z / k);
+      if (pinned) { indices[i * 4] = bones.indexOf(pinned); weights[i * 4] = 1; continue; }
+      scored.length = 0;
+      for (const capsule of capsules) {
+        const distance = segmentDistance(point, capsule.a, capsule.b, scratch) / capsule.sigma;
+        scored.push({ index: bones.indexOf(capsule.bone), weight: Math.exp(-distance * distance) });
+      }
+      scored.sort((p, q) => q.weight - p.weight);
+      const top = scored.slice(0, 4); let total = 0; for (const entry of top) total += entry.weight;
+      if (total < 1e-6) { indices[i * 4] = bones.indexOf(fallback); weights[i * 4] = 1; continue; }
+      top.forEach((entry, slot) => { indices[i * 4 + slot] = entry.index; weights[i * 4 + slot] = entry.weight / total; });
     }
-    scored.sort((p, q) => q.weight - p.weight);
-    const top = scored.slice(0, 4); let total = 0; for (const entry of top) total += entry.weight;
-    if (total < 1e-6) { indices[i * 4] = bones.indexOf(fallback); weights[i * 4] = 1; continue; }
-    top.forEach((entry, slot) => { indices[i * 4 + slot] = entry.index; weights[i * 4 + slot] = entry.weight / total; });
-  }
-  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(indices, 4));
-  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
+    geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(indices, 4));
+    geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
+    return geometry;
+  });
   const mesh = new THREE.SkinnedMesh(geometry, source.material);
   mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
   return mesh;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { lakeLevel } from './lake';
 import { createFish, fishSpecies } from './fish';
+import { hangingFishLength } from './fishing';
 import type { Rod, Tackle } from './fishing';
 
 interface RodModel { group: THREE.Group; segments: THREE.Group[]; tip: THREE.Object3D; crank: THREE.Group | null; flex: number }
@@ -77,6 +78,10 @@ export class FishingGear {
   private readonly lure = new THREE.Group();
   private readonly bobber = new THREE.Group();
   private readonly line: THREE.Line;
+  /** A bright flash on the water where a cast lure lands. */
+  private readonly glint: THREE.Sprite;
+  private glintAge = 99;
+  private lastState = '';
   private readonly linePoints = Array.from({ length: 16 }, () => new THREE.Vector3());
   private fishMesh: THREE.Object3D | null = null;
   private fishKind = '';
@@ -113,8 +118,17 @@ export class FishingGear {
     for (let index = 0; index < 3; index++) { const barb = new THREE.Mesh(new THREE.CylinderGeometry(0.0016, 0.0016, 0.03, 4), silver); const angle = index * Math.PI * 2 / 3; barb.position.set(Math.sin(angle) * 0.011, -Math.cos(angle) * 0.011 - 0.004, -0.058); barb.rotation.set(0.5 * Math.cos(angle), 0, -0.5 * Math.sin(angle)); this.lure.add(barb); }
     this.lure.visible = false; world.add(this.lure);
     const geometry = new THREE.BufferGeometry().setFromPoints(this.linePoints);
-    this.line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: '#e9ecea', transparent: true, opacity: 0.8 }));
+    this.line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 1, toneMapped: false }));
     this.line.frustumCulled = false; this.line.visible = false; world.add(this.line);
+    // The landing flash: a four-pointed sparkle with a soft halo, drawn additively over the water.
+    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128;
+    const context = canvas.getContext('2d')!, halo = context.createRadialGradient(64, 64, 0, 64, 64, 64);
+    halo.addColorStop(0, 'rgba(255,255,255,1)'); halo.addColorStop(0.18, 'rgba(255,250,230,0.8)'); halo.addColorStop(0.5, 'rgba(255,240,200,0.18)'); halo.addColorStop(1, 'rgba(255,240,200,0)');
+    context.fillStyle = halo; context.fillRect(0, 0, 128, 128);
+    context.fillStyle = 'rgba(255,255,255,0.95)';
+    for (const [w, h] of [[120, 5], [5, 120]]) { context.beginPath(); context.ellipse(64, 64, w / 2, h / 2, 0, 0, Math.PI * 2); context.fill(); }
+    this.glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false }));
+    this.glint.visible = false; world.add(this.glint);
   }
 
   /** World position of the rod tip, given the view camera that the rod is drawn for. */
@@ -130,8 +144,13 @@ export class FishingGear {
     this.clock += delta;
     const active = rod.state !== 'stowed';
     this.view.visible = active;
-    if (!active) { this.bobber.visible = this.lure.visible = this.line.visible = false; this.removeFish(); return; }
+    if (!active) { this.bobber.visible = this.lure.visible = this.line.visible = this.glint.visible = false; this.removeFish(); return; }
     const spinning = rod.tackle === 'spinning';
+    // A spinner that has just landed flashes on the water so the walker can see where it fell.
+    if (spinning && rod.state === 'waiting' && this.lastState === 'casting') { this.glintAge = 0; this.glint.position.set(rod.bobber.x, lakeLevel + 0.08, rod.bobber.z); }
+    this.lastState = rod.state; this.glintAge += delta;
+    this.glint.visible = this.glintAge < 1.8;
+    if (this.glint.visible) { const k = this.glintAge / 1.8, pulse = 0.65 + 0.35 * Math.sin(this.glintAge * 22); this.glint.scale.setScalar((0.5 + 1.6 * Math.sin(Math.min(1, k * 2.2) * Math.PI / 2)) * (1 + 0.5 * (1 - k))); (this.glint.material as THREE.SpriteMaterial).opacity = (1 - k) ** 1.3 * pulse; }
     this.model = this.models[rod.tackle]; this.models.float.group.visible = !spinning; this.models.spinning.group.visible = spinning;
     // Rod pose: a swing for the cast, a tremble on a bite, a bend while reeling.
     let swing = 0, bend = 0.12, shake = 0;
@@ -166,7 +185,7 @@ export class FishingGear {
         this.removeFish(); const mesh = createFish(fish.kind); this.fishKind = fish.kind;
         // Size it to the catch, with the mouth on the pivot (the hook) and the body hanging below it.
         const box = new THREE.Box3().setFromObject(mesh), unit = box.getSize(new THREE.Vector3()).z / (fishSpecies[fish.kind].length * 1.3), snout = box.max.z / (fishSpecies[fish.kind].length * 1.3);
-        const length = THREE.MathUtils.clamp(fish.cm / 100, 0.1, 0.85); mesh.scale.setScalar(length / unit); mesh.position.set(0, 0, -snout * length / unit);
+        const length = hangingFishLength(fish.cm); mesh.scale.setScalar(length / unit); mesh.position.set(0, 0, -snout * length / unit);
         this.hanger.clear(); this.hanger.add(mesh); this.hanger.rotation.order = 'YXZ'; this.worldScene.add(this.hanger); this.fishMesh = mesh;
         this.start.set(rod.bobber.x, lakeLevel, rod.bobber.z);
       }
@@ -175,7 +194,7 @@ export class FishingGear {
       const t = this.clock, burst = rod.state === 'hanging' ? 0.3 + 0.7 * Math.pow(Math.max(0, Math.sin(t * 2.3)), 2) * (0.7 + 0.3 * Math.sin(t * 0.7)) : 0.5;
       const w = t * (11 + 7 * burst), mesh = this.fishMesh!;
       const front = mesh.getObjectByName('front'), rear = mesh.getObjectByName('rear'), tail = mesh.getObjectByName('tail');
-      if (front) front.rotation.y = Math.sin(w) * 0.3 * burst; if (rear) rear.rotation.y = Math.sin(w - 0.9) * 0.7 * burst; if (tail) tail.rotation.y = Math.sin(w - 1.9) * 0.9 * burst;
+      if (front) front.rotation.y = Math.sin(w) * 0.3 * burst; if (rear) rear.rotation.y = Math.sin(w - 0.9) * 0.45 * burst; if (tail) tail.rotation.y = Math.sin(w - 1.9) * 0.55 * burst;
       mesh.rotation.z = Math.sin(w * 0.5) * 0.7 * burst;
       for (const name of ['pectoralL', 'pectoralR']) { const fin = mesh.getObjectByName(name); if (fin) fin.rotation.z = Math.sin(w * 1.3) * 0.5 * burst; }
       if (rod.state === 'landing') {
@@ -183,8 +202,10 @@ export class FishingGear {
         this.hanger.position.lerpVectors(this.start, hook, ease); this.hanger.position.y += Math.sin(k * Math.PI) * 0.5;
         this.hanger.rotation.set(0, Math.atan2(tip.x - this.start.x, tip.z - this.start.z), 0); this.hanger.rotateX(-Math.PI / 2 * ease);
       } else if (rod.state === 'hanging') {
+        // The fish turns its flank to the walker whichever way they face (fins lie in the fish's own side plane, so a fish seen back-on has no visible tail).
+        const look = camera.getWorldDirection(new THREE.Vector3()), viewYaw = Math.atan2(-look.x, -look.z);
         this.hanger.position.copy(hook); this.hanger.position.x += Math.sin(t * 7.3) * 0.05 * burst; this.hanger.position.z += Math.cos(t * 6.1) * 0.04 * burst;
-        this.hanger.rotation.set(-Math.PI / 2 + Math.sin(t * 5.1) * 0.22 * burst, Math.PI / 2 + Math.sin(t * 1.3) * 0.5, Math.sin(t * 7.3) * 0.3 * burst + Math.sin(t * 1.9) * 0.06);
+        this.hanger.rotation.set(-Math.PI / 2 + Math.sin(t * 5.1) * 0.22 * burst, Math.PI / 2 + viewYaw + Math.sin(t * 1.3) * 0.5, Math.sin(t * 7.3) * 0.3 * burst + Math.sin(t * 1.9) * 0.06);
       } else {
         const k = Math.min(1, rod.clock / 0.6);
         this.hanger.position.set(hook.x + (basket.x - hook.x) * k, hook.y + (basket.y - hook.y) * k * k, hook.z + (basket.z - hook.z) * k);
@@ -197,17 +218,20 @@ export class FishingGear {
     const carrying = rod.state === 'landing' || rod.state === 'hanging' || rod.state === 'dropping', shown = rod.state !== 'ready' && (!carrying || spinning || rod.state !== 'landing');
     // With a fish on the line the float rides the line above it and the spinner sits in its mouth.
     if (carrying && !spinning) position.lerpVectors(tip, this.mouth, 0.45);
-    this.bobber.visible = shown && !spinning; this.lure.visible = shown && spinning;
-    this.lure.position.copy(position); this.lure.rotation.set(rod.state === 'casting' ? 0.4 : carrying ? -Math.PI / 2 : 0, Math.atan2(tip.x - position.x, tip.z - position.z), rod.state === 'bite' ? 0.6 : 0, 'YXZ');
+    // Reeled in with nothing on it, the spinner hangs from the tip on a short length of line, hooks showing.
+    const dangling = spinning && rod.state === 'ready';
+    if (dangling) position.set(tip.x, tip.y - 0.42, tip.z);
+    this.bobber.visible = shown && !spinning; this.lure.visible = (shown || dangling) && spinning; this.lure.scale.setScalar(dangling ? 1.6 : 1);
+    this.lure.position.copy(position); this.lure.rotation.set(rod.state === 'casting' ? 0.4 : carrying || dangling ? -Math.PI / 2 + (dangling ? Math.sin(this.clock * 1.6) * 0.12 : 0) : 0, Math.atan2(tip.x - position.x, tip.z - position.z), rod.state === 'bite' ? 0.6 : 0, 'YXZ');
     this.bobber.position.copy(position);
     this.bobber.rotation.z = rod.state === 'bite' ? 0.5 : Math.sin(this.clock * 1.7) * 0.06;
     // The line: a sagging curve from the rod tip to the float (to the fish's mouth when landing).
-    const end = carrying ? this.mouth : position, taut = rod.state === 'reeling' ? 0.04 : rod.state === 'casting' ? 0.15 : spinning && (rod.state === 'waiting' || rod.state === 'bite') ? (rod.state === 'bite' ? 0.02 : 0.12) : 0.5;
+    const end = carrying ? this.mouth : position, taut = dangling ? 0.02 : rod.state === 'reeling' ? 0.04 : rod.state === 'casting' ? 0.15 : spinning && (rod.state === 'waiting' || rod.state === 'bite') ? (rod.state === 'bite' ? 0.02 : 0.12) : 0.5;
     for (let index = 0; index < this.linePoints.length; index++) {
       const t = index / (this.linePoints.length - 1);
       this.linePoints[index].lerpVectors(tip, end, t); this.linePoints[index].y -= Math.sin(t * Math.PI) * taut * (0.4 + Math.min(1, tip.distanceTo(end) / 12));
     }
-    this.line.geometry.setFromPoints(this.linePoints); this.line.visible = rod.state !== 'ready';
+    this.line.geometry.setFromPoints(this.linePoints); this.line.visible = rod.state !== 'ready' || dangling;
   }
 
   private removeFish(): void { if (this.fishMesh) { this.hanger.removeFromParent(); this.hanger.clear(); this.fishMesh = null; this.fishKind = ''; } }

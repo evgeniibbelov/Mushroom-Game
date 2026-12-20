@@ -12,7 +12,7 @@ const tailShapes: Record<Pose, number[]> = {
 };
 
 /** Hinge angle of tail joint `index` of `count`: the pose's five-point curve resampled and shared out over every joint. */
-function tailBend(pose: Pose, index: number, count: number): number {
+export function tailBend(pose: Pose, index: number, count: number): number {
   const curve = tailShapes[pose], at = index / (count - 1) * (curve.length - 1), low = Math.floor(at), high = Math.min(curve.length - 1, low + 1);
   return THREE.MathUtils.lerp(curve[low], curve[high], at - low) * curve.length / count;
 }
@@ -34,7 +34,7 @@ export function animateSquirrel(animal: AnimalInstance, elapsed: number, moving:
   const pose: Pose = climbing ? 'climb' : activity === 'dig' || activity === 'grab' ? 'low' : moving ? 'run' : 'sit';
   const beat = elapsed * 12.5 + animal.phase;
 
-  const pitchTarget = pose === 'climb' ? (descending ? 1.3 : -1.3) : pose === 'sit' ? -0.98 : pose === 'low' ? 0.16 : 0;
+  const pitchTarget = pose === 'climb' ? (descending ? 1.3 : -1.3) : pose === 'sit' ? ((data.sitPitch as number | undefined) ?? -0.98) : pose === 'low' ? 0.16 : 0;
   const smoothed = (data.smoothed ??= { pitch: pitchTarget, height: 0.1, reach: 0, tail: tail.map((_, index) => tailBend(pose, index, tail.length)), legs: legs.map(() => 0), head: 0 }) as { pitch: number; height: number; reach: number; tail: number[]; legs: number[]; head: number };
   smoothed.pitch += (pitchTarget - smoothed.pitch) * follow(10);
   const heightTarget = pose === 'sit' ? 0.083 : pose === 'climb' ? 0.1 : 0.1;

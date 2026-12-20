@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { berth, lakeLevel, lakeWaterDepth, onPier } from './lake';
 import { createFish, fishSpecies } from './fish';
 import type { FishKind } from './fish';
+import { basketFishLength } from './fishing';
 
 /** A weathered-wood canvas texture: pale planks with dark grain and a seam between boards. */
 export function woodTexture(base: string, seed = 1, boards = 6): THREE.CanvasTexture {
@@ -55,6 +56,17 @@ function hullGeometry(inset: number): THREE.BufferGeometry {
   return geometry;
 }
 
+/** Half-width of the hull's planking at fraction `s` and height `y`, read off the same section the hull is lofted from. */
+function widthAt(s: number, y: number): number {
+  const b = beamAt(s), top = gunwaleAt(s), keel = keelAt(s);
+  const section: [number, number][] = [[0, keel], [b * 0.7, keel + 0.1], [b * 0.96, top * 0.4], [b, top]];
+  for (let index = 0; index < section.length - 1; index++) {
+    const [x0, y0] = section[index], [x1, y1] = section[index + 1];
+    if (y <= y1) return x0 + (x1 - x0) * Math.max(0, (y - y0) / (y1 - y0));
+  }
+  return b;
+}
+
 export interface BoatParts { group: THREE.Group; oars: THREE.Group[]; basketSlots: THREE.Vector3[]; basket: THREE.Group }
 
 /** A broad clinker-style rowing boat: hull, three thwarts, two oars and, in the bow, a separate wicker basket for the catch. */
@@ -66,28 +78,60 @@ export function createBoatModel(): BoatParts {
   const inner = new THREE.Mesh(hullGeometry(0.06), new THREE.MeshStandardMaterial({ map: innerWood, color: '#d9c39a', roughness: 0.9, side: THREE.DoubleSide }));
   outer.castShadow = inner.receiveShadow = true; group.add(outer, inner);
   const trim = new THREE.MeshStandardMaterial({ map: woodTexture('#5b3e24', 7, 2), roughness: 0.8 });
-  // Gunwale rails along both sides, a stem post at the bow and a transom board at the stern.
+  const iron = new THREE.MeshStandardMaterial({ color: '#4a4a4a', metalness: 0.7, roughness: 0.45 });
+  // The gunwale is one continuous rail, port stern round the bow to starboard stern, so the bow has no gap; a stem post closes the prow below it.
+  const railPoints: THREE.Vector3[] = [];
   for (const side of [-1, 1]) {
-    const points: THREE.Vector3[] = []; for (let step = 0; step <= 22; step++) { const s = Math.max(0.01, step / 22); points.push(new THREE.Vector3(side * (beamAt(s) - 0.02), gunwaleAt(s) + 0.01, -hullLength / 2 + s * hullLength)); }
-    const rail = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 44, 0.035, 6), trim); rail.castShadow = true; group.add(rail);
+    for (let step = 0; step <= 24; step++) {
+      const s = side < 0 ? 1 - step / 24 : step / 24;
+      if (side > 0 && step === 0) continue;
+      railPoints.push(new THREE.Vector3(side * (beamAt(s) - 0.015), gunwaleAt(s) + 0.012, -hullLength / 2 + s * hullLength));
+    }
   }
-  const stem = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.8, 0.09), trim); stem.position.set(0, 0.36, -hullLength / 2 + 0.03); stem.rotation.x = -0.28; group.add(stem);
-  const transom = new THREE.Mesh(new THREE.BoxGeometry(beamAt(1) * 2 - 0.02, gunwaleAt(1) + 0.28, 0.07), new THREE.MeshStandardMaterial({ map: planks, color: '#b8b09a', roughness: 0.85 }));
-  transom.position.set(0, (gunwaleAt(1) - 0.28) / 2 + 0.0, hullLength / 2 - 0.03); group.add(transom);
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.04, 3.4), new THREE.MeshStandardMaterial({ map: innerWood, color: '#cdb78d', roughness: 0.9 })); floor.position.set(0, -0.08, 0.15); group.add(floor);
-  // Thwarts: the rowing seat is the middle one.
+  const rail = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(railPoints, false, 'centripetal'), 120, 0.032, 8), trim); rail.castShadow = true; group.add(rail);
+  const stem = new THREE.Mesh(new THREE.BoxGeometry(0.06, gunwaleAt(0) - keelAt(0) + 0.05, 0.07), trim); stem.position.set(0, (gunwaleAt(0) + keelAt(0)) / 2, -hullLength / 2 + 0.01); group.add(stem);
+  // A second, lower strake line along each side gives the clinker look without leaving the hull.
+  // The transom is cut to the hull's own section at the stern (never wider or taller than it) and sits just inside the planking.
+  const sternS = 1, sb = beamAt(sternS) - 0.012, st = gunwaleAt(sternS), sk = keelAt(sternS) + 0.012;
+  const outline = new THREE.Shape();
+  [[-sb, st], [-sb * 0.96, st * 0.4], [-sb * 0.7, sk + 0.1], [0, sk], [sb * 0.7, sk + 0.1], [sb * 0.96, st * 0.4], [sb, st]].forEach(([x, y], index) => index ? outline.lineTo(x, y) : outline.moveTo(x, y));
+  outline.closePath();
+  const transom = new THREE.Mesh(new THREE.ExtrudeGeometry(outline, { depth: 0.05, bevelEnabled: false }), new THREE.MeshStandardMaterial({ map: planks, color: '#b8b09a', roughness: 0.85 }));
+  transom.position.z = hullLength / 2 - 0.06; transom.castShadow = true; group.add(transom);
+  const transomCap = new THREE.Mesh(new THREE.BoxGeometry(sb * 2 + 0.04, 0.05, 0.09), trim); transomCap.position.set(0, st + 0.01, hullLength / 2 - 0.035); group.add(transomCap);
+  // Floorboards: a deck above the waterline, cut to the hull at that height. Without it the lake's surface shows inside the hull, like water in the boat.
+  {
+    const floorY = -0.09, rows = 30, positions: number[] = [], uv: number[] = [], indices: number[] = [];
+    for (let row = 0; row <= rows; row++) {
+      const s = 0.05 + 0.94 * row / rows, z = -hullLength / 2 + s * hullLength, w = Math.max(0.01, widthAt(s, floorY) - 0.05);
+      positions.push(-w, floorY, z, 0, floorY, z, w, floorY, z); uv.push(0, row / rows * 3, 1, row / rows * 3, 2, row / rows * 3);
+    }
+    for (let row = 0; row < rows; row++) for (let lane = 0; lane < 2; lane++) { const i = row * 3 + lane; indices.push(i, i + 3, i + 1, i + 1, i + 3, i + 4); }
+    const deck = new THREE.BufferGeometry();
+    deck.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); deck.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); deck.setIndex(indices); deck.computeVertexNormals();
+    const boards = new THREE.Mesh(deck, new THREE.MeshStandardMaterial({ map: innerWood, color: '#cdb78d', roughness: 0.9, side: THREE.DoubleSide })); boards.receiveShadow = true; group.add(boards);
+  }
+  // Thwarts sit on the ribs, cut to the hull's width at seat height so no end pokes through the planking; each rests on a small cleat on both sides.
+  const seatY = 0.14;
   for (const z of [-1.0, 0.35, 1.45]) {
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(beamAt((z + hullLength / 2) / hullLength) * 2 - 0.12, 0.05, 0.3), trim);
-    seat.position.set(0, 0.1, z); seat.castShadow = true; group.add(seat);
+    const half = widthAt((z + hullLength / 2) / hullLength, seatY) - 0.085;
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(half * 2, 0.045, 0.3), trim); seat.position.set(0, seatY, z); seat.castShadow = true; group.add(seat);
+    for (const side of [-1, 1]) { const cleat = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.26), trim); cleat.position.set(side * (half - 0.04), seatY - 0.05, z); group.add(cleat); }
   }
-  // Oars on rowlocks amidships.
+  // Oars rest in rowlocks: a wooden pad on the gunwale with an iron horn, and a leather collar on the loom.
   const oars: THREE.Group[] = [];
+  const blade = new THREE.Shape(); blade.moveTo(0, -0.07); blade.lineTo(0.55, -0.095); blade.quadraticCurveTo(0.72, 0, 0.55, 0.095); blade.lineTo(0, 0.07); blade.closePath();
+  const bladeGeometry = new THREE.ExtrudeGeometry(blade, { depth: 0.014, bevelEnabled: false }); bladeGeometry.rotateX(Math.PI / 2); bladeGeometry.translate(0, 0.007, 0);
+  const lockS = (0.15 + hullLength / 2) / hullLength, lockX = beamAt(lockS) - 0.015, lockY = gunwaleAt(lockS) + 0.07;
   for (const side of [-1, 1]) {
-    const oar = new THREE.Group(); oar.position.set(side * (beamAt((0.15 + hullLength / 2) / hullLength) + 0.02), gunwaleAt(0.5) + 0.1, 0.15);
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 3.0, 8), trim); shaft.rotation.z = Math.PI / 2; shaft.position.x = side * 0.9; oar.add(shaft);
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.012, 0.15), trim); blade.position.x = side * 2.25; oar.add(blade);
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.05, 0.22), trim); pad.position.set(side * lockX, gunwaleAt(lockS) + 0.035, 0.15); group.add(pad);
+    const horn = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.01, 6, 14, Math.PI * 1.3), iron); horn.position.set(side * lockX, lockY + 0.02, 0.15); horn.rotation.y = Math.PI / 2; horn.rotation.z = Math.PI * 0.35; group.add(horn);
+    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.07, 6), iron); pin.position.set(side * lockX, gunwaleAt(lockS) + 0.07, 0.15); group.add(pin);
+    const oar = new THREE.Group(); oar.position.set(side * lockX, lockY + 0.03, 0.15);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.026, 3.0, 8), trim); shaft.rotation.z = Math.PI / 2; shaft.position.x = side * 0.9; oar.add(shaft);
+    const leaf = new THREE.Mesh(bladeGeometry, trim); leaf.position.x = side * 1.9; leaf.scale.x = side; oar.add(leaf);
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.14, 8), new THREE.MeshStandardMaterial({ color: '#2b2118', roughness: 1 })); collar.rotation.z = Math.PI / 2; collar.position.x = side * 0.08; oar.add(collar);
     const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.22, 8), new THREE.MeshStandardMaterial({ color: '#2b2118', roughness: 1 })); grip.rotation.z = Math.PI / 2; grip.position.x = side * -0.55; oar.add(grip);
-    const lock = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.012, 6, 12), new THREE.MeshStandardMaterial({ color: '#555', metalness: 0.7, roughness: 0.4 })); lock.rotation.x = Math.PI / 2; oar.add(lock);
     group.add(oar); oars.push(oar);
   }
   // The fish basket: a separate wicker pail standing in the bow, with an open top.
@@ -95,11 +139,10 @@ export function createBoatModel(): BoatParts {
   const wicker = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.27, 0.42, 20, 1, true), new THREE.MeshStandardMaterial({ map: wickerTexture(), roughness: 1, side: THREE.DoubleSide })); wicker.position.y = 0.21; wicker.castShadow = true; basket.add(wicker);
   const bottom = new THREE.Mesh(new THREE.CircleGeometry(0.27, 20), new THREE.MeshStandardMaterial({ color: '#4a3820', roughness: 1 })); bottom.rotation.x = -Math.PI / 2; bottom.position.y = 0.04; basket.add(bottom);
   const rim = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.022, 6, 24), new THREE.MeshStandardMaterial({ color: '#6e4f22', roughness: 1 })); rim.rotation.x = Math.PI / 2; rim.position.y = 0.42; basket.add(rim);
-  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.018, 6, 20, Math.PI), new THREE.MeshStandardMaterial({ color: '#6e4f22', roughness: 1 })); handle.position.y = 0.42; basket.add(handle);
   group.add(basket);
   // Where the landed fish lie: a loose heap on the basket floor, then stacked.
   const basketSlots: THREE.Vector3[] = [];
-  for (let index = 0; index < 14; index++) { const angle = index * 2.4, radius = 0.05 + (index % 5) * 0.045; basketSlots.push(new THREE.Vector3(basket.position.x + Math.cos(angle) * radius, basket.position.y + 0.08 + Math.floor(index / 5) * 0.07, basket.position.z + Math.sin(angle) * radius)); }
+  for (let index = 0; index < 14; index++) { const angle = index * 2.4, radius = 0.015 + (index % 5) * 0.012; basketSlots.push(new THREE.Vector3(basket.position.x + Math.cos(angle) * radius, basket.position.y + 0.08 + Math.floor(index / 5) * 0.07, basket.position.z + Math.sin(angle) * radius)); }
   return { group, oars, basketSlots, basket };
 }
 
@@ -128,11 +171,17 @@ export class Boat {
     this.catches = 0; this.place(0);
   }
   private readonly fishViews: THREE.Object3D[] = [];
+  private readonly fishUnits = new Map<FishKind, number>();
+  private fishUnit(kind: FishKind, mesh: THREE.Object3D): number {
+    let unit = this.fishUnits.get(kind);
+    if (unit === undefined) { unit = new THREE.Box3().setFromObject(mesh).getSize(new THREE.Vector3()).z || 1; this.fishUnits.set(kind, unit); }
+    return unit;
+  }
   /** A landed fish appears in the basket. */
   addCatch(kind: FishKind, cm: number): void {
     if (this.catches >= this.parts.basketSlots.length) { this.catches++; return; }
     const mesh = createFish(kind);
-    mesh.scale.setScalar(Math.min(cm / 100, 0.5) / (fishSpecies[kind].length * 1.3));
+    mesh.scale.setScalar(basketFishLength(cm) / (this.fishUnit(kind, mesh)));
     const slot = this.parts.basketSlots[this.catches++];
     mesh.position.copy(slot); mesh.rotation.set(0, this.catches * 1.9, Math.PI / 2 * 0.15); mesh.rotation.order = 'YXZ';
     this.group.add(mesh); this.fishViews.push(mesh);
@@ -187,7 +236,7 @@ export class Boat {
     this.group.updateMatrixWorld();
     // Oars dip and sweep with the stroke while the boat moves; they rest raised otherwise.
     const sweep = Math.sin(this.stroke) * Math.min(1, this.speed), moving = this.speed > 0.2;
-    this.parts.oars.forEach((oar, index) => { const side = index ? 1 : -1; oar.rotation.set(0, sweep * 0.45 * side, -0.1 * side + (moving ? 0.08 * Math.sin(this.stroke + 1.5) : 0.18)); });
+    this.parts.oars.forEach((oar, index) => { const side = index ? 1 : -1; { const dip = moving ? 0.36 + 0.12 * Math.sin(this.stroke + 1.5) : 0.42; oar.rotation.set(0, sweep * 0.45 * side, -side * dip); } });
   }
 }
 

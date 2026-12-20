@@ -111,7 +111,7 @@ export class MushroomCollection {
   heldId: number | null = null;
   score = 0;
   gameOver = false;
-  gameOverReason: 'score' | 'wolf' | 'bear' | 'adder' | 'snow-leopard' | 'scorpion' | null = null;
+  gameOverReason: 'score' | 'wolf' | 'bear' | 'adder' | 'snow-leopard' | 'scorpion' | 'savanna' | null = null;
   private readonly rewardedRejections = new Set<number>();
 
   constructor(spawns: { kind: MushroomKind; position: Position; scale?: number; yaw?: number; young?: boolean }[]) {
@@ -188,7 +188,7 @@ export class MushroomCollection {
     return true;
   }
 
-  endWalk(reason: 'wolf' | 'bear' | 'adder' | 'snow-leopard' | 'scorpion'): boolean {
+  endWalk(reason: 'wolf' | 'bear' | 'adder' | 'snow-leopard' | 'scorpion' | 'savanna'): boolean {
     if (this.gameOver) return false;
     this.score -= 20;
     this.gameOver = true;

@@ -18,6 +18,16 @@ import type { AnimalKind } from './wildlife';
 import { labelDetail, labelTitle } from './labels';
 import type { LabelSpot } from './labels';
 import { scientificNames, mushroomName } from './mushrooms';
+import { isSavannaCreature } from './savanna-kinds';
+import { animalName } from './wildlife';
+/** The end-of-walk line for a savanna animal that reached the walker: the one that charged, or the crocodile that lunged from the water. */
+function savannaEnding(kind: string | null): string {
+	const ru = language === 'ru', name = kind && isSavannaCreature(kind) ? animalName(kind).toLowerCase() : ru ? 'зверь' : 'animal';
+	if (kind === 'crocodile') return ru ? 'Вы подошли к воде слишком близко. Крокодил выскочил из неё и схватил вас. Прогулка окончена.' : 'You stood too close to the water. The crocodile lunged out of it and seized you. The walk was over.';
+	if (kind === 'lion' || kind === 'lioness' || kind === 'leopard' || kind === 'hyena') return ru ? `Вы не ушли от животного (${name}) после трёх предупреждений. Оно прыгнуло, и прогулка закончилась.` : `You did not leave after the ${name}'s three warnings. It sprang and the walk was over.`;
+	return ru ? `Вы остались слишком близко (${name}) после трёх предупреждений. Оно бросилось в атаку, и прогулка закончилась.` : `You stayed too close to the ${name} after its three warnings. It charged and the walk was over.`;
+}
+
 import './style.css';
 
 mountUI();
@@ -236,7 +246,7 @@ function updateUI(): void {
 	const aimKey = aim ? `${aim.type}${aim.type === 'label' ? aim.spot.kind : ''}${world.lake.riding}` : '';
 	if (aim && aimKey !== lastAimType) {
 		lastAimType = aimKey;
-		element('inspect-button').querySelector('span')!.textContent = t(aim.type === 'animal' ? 'Inspect animal' : aim.type === 'label' ? (aim.spot.kind === 'dropping' ? 'Inspect droppings' : aim.spot.kind === 'track' ? 'Inspect tracks' : 'Inspect plant') : aim.type === 'berries' ? 'Inspect berries' : aim.type === 'boat' ? (world.lake.riding ? 'Leave the boat' : 'Board the boat') : 'Inspect mushroom');
+		element('inspect-button').querySelector('span')!.textContent = t(aim.type === 'animal' ? 'Inspect animal' : aim.type === 'label' ? (aim.spot.kind === 'dropping' ? 'Inspect droppings' : aim.spot.kind === 'track' ? 'Inspect tracks' : aim.spot.kind === 'remains' ? 'Inspect remains' : 'Inspect plant') : aim.type === 'berries' ? 'Inspect berries' : aim.type === 'boat' ? (world.lake.riding ? 'Leave the boat' : 'Board the boat') : 'Inspect mushroom');
 	}
 	element('inspection-ui').hidden = !active || !inspection.inspecting || inspection.quick;
 	element('touch-controls').hidden = !touchDevice || !active || inspection.inspecting;
@@ -546,10 +556,12 @@ addEventListener('keypress', event => {
 	if (event.key.length === 1 && event.key !== ' ') event.preventDefault();
 });
 warmUpVoices(Object.keys(voiceLines));
-for (const type of ['pointerdown', 'keydown'] as const) addEventListener(type, () => unlockVoice(), { passive: true });
+for (const type of ['pointerdown', 'keydown'] as const) addEventListener(type, () => { unlockVoice(); audio.nudge(); }, { passive: true });
+addEventListener('focus', () => audio.nudge()); document.addEventListener('visibilitychange', () => { if (!document.hidden) audio.nudge(); });
 async function boot(): Promise<void> {
 	try {
 		renderer = new THREE.WebGLRenderer({ canvas, antialias: !touchDevice, powerPreference: 'high-performance' });
+		renderer.localClippingEnabled = true;
 		const context = renderer.getContext();
 		const debugInfo = context.getExtension('WEBGL_debug_renderer_info');
 		const graphicsName = debugInfo ? String(context.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)) : '';
@@ -570,6 +582,7 @@ async function boot(): Promise<void> {
 		world.onHighlandSound = (sound, distance, pitch) => audio.highlandSound(sound, distance, pitch);
 		world.onDesertSound = (sound, distance, pitch, volume) => audio.desertSound(sound, distance, pitch, volume);
 		world.onWater = levels => audio.setWater(levels);
+		world.onAmbience = (regions, seconds) => audio.setAmbience(regions, seconds);
 		world.onFishSplash = (x, y, z, strength) => audio.splash(Math.hypot(x - player.camera.position.x, y - player.camera.position.y, z - player.camera.position.z), strength);
 		const [assets] = await Promise.all([
 			world.initialize(fraction => { element('loading-progress').style.width = `${Math.round(fraction * 100)}%`; }),
@@ -588,7 +601,7 @@ async function boot(): Promise<void> {
 		});
 		inspection.onBerryDecision = berriesDecided;
 		world.lake.attach(inspection.foreground);
-		world.lake.onCatch = fishCaught;
+		world.lake.onCatch = fishCaught; world.lake.basket = fishBasket;
 		if (import.meta.env.DEV) (window as unknown as { __dbg: Record<string, unknown> }).__dbg.inspection = inspection;
 		if (import.meta.env.DEV) (window as unknown as { __dbg: Record<string, unknown> }).__dbg.THREE = THREE;
 		world.setQuality(qualityLow);
@@ -624,7 +637,7 @@ async function boot(): Promise<void> {
 				world.update(delta, player.camera.position);
 				world.updateForester(delta, player.camera.position, player.moving, player.quiet, player.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize());
 				if (world.encounter && inspection.collection.endWalk(world.encounter)) {
-					finishWalk(world.encounter === 'scorpion' ? (language === 'ru' ? 'Вы не ушли от скорпиона после трёх предупреждений хвостом, и он ужалил вас. Яд закончил эту прогулку.' : 'You stayed near the scorpion after its third tail-swing warning and it stung you. Its venom ended this walk.') : world.encounter === 'adder' && world.encounterKind && world.encounterKind !== 'adder' ? (language === 'ru' ? 'Вы остались слишком близко к ядовитой змее, и она укусила вас. Яд закончил эту прогулку.' : 'You stayed too close to a venomous snake and it bit you. Its venom ended this walk.') : world.encounter === 'snow-leopard' ? (language === 'ru' ? 'Вы не успели уйти от снежного барса. Он прыгнул, и прогулка закончилась.' : 'You did not get away from the snow leopard. It sprang and the walk was over.') : world.encounter === 'adder' ? (language === 'ru' ? 'Вы остались слишком близко к гадюке, и она укусила вас. Яд закончил эту прогулку.' : 'You stayed too close to an adder and it bit you. Its venom ended this walk.') : language === 'ru' ? `Вы слишком близко подошли к ${world.encounter === 'bear' ? 'бурому медведю' : 'волку'}. Его предупреждение закончило эту прогулку.` : `You approached a ${world.encounter === 'bear' ? 'brown bear' : 'wolf'} too closely. Its warning ended this walk.`);
+					finishWalk(world.encounter === 'savanna' ? savannaEnding(world.encounterKind) : world.encounter === 'scorpion' ? (language === 'ru' ? 'Вы не ушли от скорпиона после трёх предупреждений хвостом, и он ужалил вас. Яд закончил эту прогулку.' : 'You stayed near the scorpion after its third tail-swing warning and it stung you. Its venom ended this walk.') : world.encounter === 'adder' && world.encounterKind && world.encounterKind !== 'adder' ? (language === 'ru' ? 'Вы остались слишком близко к ядовитой змее, и она укусила вас. Яд закончил эту прогулку.' : 'You stayed too close to a venomous snake and it bit you. Its venom ended this walk.') : world.encounter === 'snow-leopard' ? (language === 'ru' ? 'Вы не успели уйти от снежного барса. Он прыгнул, и прогулка закончилась.' : 'You did not get away from the snow leopard. It sprang and the walk was over.') : world.encounter === 'adder' ? (language === 'ru' ? 'Вы остались слишком близко к гадюке, и она укусила вас. Яд закончил эту прогулку.' : 'You stayed too close to an adder and it bit you. Its venom ended this walk.') : language === 'ru' ? `Вы слишком близко подошли к ${world.encounter === 'bear' ? 'бурому медведю' : 'волку'}. Его предупреждение закончило эту прогулку.` : `You approached a ${world.encounter === 'bear' ? 'brown bear' : 'wolf'} too closely. Its warning ended this walk.`);
 				}
 				if (!inspection.collection.gameOver && world.forester.mode === 'questioning' && !foresterOpen) {
 					const report = world.forester.inspect(inspection.collection.totalWeightGrams, world.disturbances);

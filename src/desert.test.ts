@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { savanna } from './savanna';
 import { desert, desertAmount, inDesertRect } from './desert';
 import { DesertLife, burrowCount, desertPopulation, scorpionRanges, scorpionSwings, scorpionSwingTime } from './desert-life';
 import type { DesertHooks } from './desert-life';
@@ -22,8 +23,8 @@ const quiet = () => {
 
 describe('the desert', () => {
   it('lies in the south-east and is playable', () => {
-    expect(inWorld(220, 0, 0)).toBe(true); expect(inWorld(300, 90, 4)).toBe(true); expect(inWorld(340, 0, 0)).toBe(false);
-    const clamped = clampToWorld(400, 0, 1); expect(clamped.x).toBeLessThanOrEqual(desert.x1);
+    expect(inWorld(220, 0, 0)).toBe(true); expect(inWorld(300, 90, 4)).toBe(true); expect(inWorld(700, 0, 0)).toBe(false);
+    const clamped = clampToWorld(900, 0, 1); expect(clamped.x).toBeLessThanOrEqual(savanna.x1);
     for (const [x, z] of [[130, 0], [200, 60], [300, -90], [250, 100]]) expect(Number.isFinite(groundHeight(x, z))).toBe(true);
   });
   it('blends from forest (0) to open sand (1)', () => {
@@ -97,5 +98,41 @@ describe('desert snakes', () => {
     expect(Object.values(desertSnakePopulation).reduce((sum, count) => sum + count, 0)).toBe(13);
     for (const kind of desertSnakeKinds) for (const name of ['body', 'head', 'jaw', 'tongue']) expect(createSnake(kind).getObjectByName(name), `${kind} ${name}`).toBeDefined();
     expect(createSnake('cobra').getObjectByName('hood')).toBeDefined();
+  });
+});
+
+describe('ground squirrel colonies', () => {
+  const quiet = () => {
+    const sounds: string[] = [];
+    const hooks = { advance: () => false, cry: () => {}, sound: (sound: string) => { sounds.push(sound); }, discover: () => {}, stung: () => {} } as unknown as Parameters<DesertLife['update']>[2];
+    return { hooks, sounds };
+  };
+  it('keeps burrows together, one squirrel on watch, and the rest feeding and shuttling between holes', () => {
+    const life = new DesertLife(new THREE.Scene(), field, randomGenerator(11)), { hooks } = quiet(), first = life.colonies[0], far = new THREE.Vector3(first.centre.x + 40, 1.7, first.centre.z);
+    for (const colony of life.colonies) {
+      for (const index of colony.burrows) expect(Math.hypot(life.burrows[index].x - colony.centre.x, life.burrows[index].z - colony.centre.z)).toBeLessThan(10);
+      expect(colony.members.length).toBe(4);
+    }
+    const seen = new Set<string>(); let watched = 0, samples = 0; const holes = new Set<string>();
+    for (let step = 0; step < 60 * 240; step++) {
+      life.update(1 / 30, far, hooks);
+      if (step % 30) continue;
+      samples++; if (first.sentinel) watched++; first.members.forEach((m, i) => { seen.add(m.state); holes.add(`${i}-${m.burrow}`); });
+    }
+    expect(watched / samples).toBeGreaterThan(0.8);
+    for (const state of ['sentinel', 'nibble', 'dash', 'hidden']) expect(seen.has(state), state).toBe(true);
+    expect(holes.size).toBeGreaterThan(8);
+  });
+  it('whistles and goes to ground when a walker comes close, then comes back up', () => {
+    const life = new DesertLife(new THREE.Scene(), field, randomGenerator(11)), { hooks, sounds } = quiet(), colony = life.colonies[0], hole = life.burrows[colony.burrows[0]];
+    const near = new THREE.Vector3(hole.x + 4, 1.7, hole.z);
+    const loud = { ...hooks, advance: (animal: { mood: string }, distance: number) => { animal.mood = distance < 6 ? 'fleeing' : distance < 10 ? 'alert' : 'idle'; return distance < 10 && Math.random() < 0.02; } } as unknown as typeof hooks;
+    for (let step = 0; step < 30 * 20; step++) life.update(1 / 30, near, loud);
+    expect(colony.members.filter(member => member.state === 'hidden' || member.state === 'peek' || member.state === 'dash').length).toBeGreaterThan(1);
+    expect(sounds).toContain('suslik-whistle');
+    const away = new THREE.Vector3(hole.x + 40, 1.7, hole.z);
+    for (let step = 0; step < 30 * 60; step++) life.update(1 / 30, away, hooks);
+    expect(colony.members.some(member => member.state !== 'hidden')).toBe(true);
+    expect(colony.members.filter(member => member.state === 'hidden').length).toBeLessThan(colony.members.length);
   });
 });

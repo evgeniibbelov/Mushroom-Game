@@ -107,7 +107,7 @@ const russian: Record<string, string> = {
   'PAST WALKS': 'ПРОШЛЫЕ ПРОГУЛКИ', 'Close history': 'Закрыть историю', 'Attempt': 'Попытка', 'Started': 'Начало', 'Score': 'Счёт', 'Result': 'Итог',
   'No attempts yet.': 'Попыток пока нет.', 'Saved in this browser': 'Сохранено в этом браузере',
   'Session only: browser storage is unavailable': 'Только на время сеанса: хранилище браузера недоступно',
-  'In progress': 'Идёт', 'Wolf warning': 'Предупреждение волка', 'Bear warning': 'Предупреждение медведя', 'Adder bite': 'Укус гадюки', 'Scorpion sting': 'Укус скорпиона', 'Snow leopard attack': 'Нападение снежного барса', 'Left walk': 'Ушли с прогулки',
+  'In progress': 'Идёт', 'Wolf warning': 'Предупреждение волка', 'Bear warning': 'Предупреждение медведя', 'Adder bite': 'Укус гадюки', 'Scorpion sting': 'Укус скорпиона', 'Savanna attack': 'Нападение в саванне', 'Snow leopard attack': 'Нападение снежного барса', 'Left walk': 'Ушли с прогулки',
   // Touch controls
   'Movement controls': 'Управление движением', 'Walk forward': 'Идти вперёд', 'Walk left': 'Идти влево', 'Walk backward': 'Идти назад', 'Walk right': 'Идти вправо',
   'Jump': 'Прыжок', 'Run': 'Бег', 'Quiet movement': 'Тихий шаг',
@@ -117,7 +117,7 @@ const russian: Record<string, string> = {
   'Forest paths, river and animals': 'Лесные тропы, река и животные', 'Your map position and facing direction': 'Ваше положение на карте и направление взгляда',
   'N': 'С', 'W': 'З', 'E': 'В',
   'WILDLIFE DISCOVERIES': 'ВСТРЕЧИ С ЖИВОТНЫМИ', 'Animal overview': 'Обзор животных', 'Close animal overview': 'Закрыть обзор животных',
-  'Fish map': 'Карта рыб', 'Droppings map': 'Карта помёта', 'Tracks map': 'Карта следов', 'Inspect tracks': 'Осмотреть следы', 'Fish caught (20 points each)': 'Поймано рыб (по 20 очков за каждую)', 'Fish caught': 'Поймано рыб', 'Fish species caught': 'Видов рыб поймано', 'Fish species caught out of all in the lake (20 points for every fish)': 'Видов рыбы поймано из всех в озере (20 очков за каждую рыбу)', 'fish': 'рыб', 'caught': 'поймано',
+  'Fish map': 'Карта рыб', 'Droppings map': 'Карта помёта', 'Tracks map': 'Карта следов', 'Inspect tracks': 'Осмотреть следы', 'Inspect remains': 'Осмотреть останки', 'Fish caught (20 points each)': 'Поймано рыб (по 20 очков за каждую)', 'Fish caught': 'Поймано рыб', 'Fish species caught': 'Видов рыб поймано', 'Fish caught out of all in the lake (20 points for every fish)': 'Рыб поймано из всех в озере (20 очков за каждую рыбу)', 'fish': 'рыб', 'caught': 'поймано',
   'Fish basket': 'Корзина для рыбы', 'Open the fish basket': 'Открыть корзину для рыбы', 'Close fish basket': 'Закрыть корзину для рыбы', 'Fish basket contents': 'Содержимое корзины для рыбы', 'LAKE CATCH': 'УЛОВ С ОЗЕРА', 'FISH': 'РЫБА', 'No fish caught': 'Рыбы пока нет', 'Nothing caught yet.': 'Пока ничего не поймано.', 'biggest': 'самая крупная',
   'Added to the fish basket': 'Добавлено в корзину для рыбы', 'Board the boat': 'Сесть в лодку', 'Leave the boat': 'Выйти из лодки',
   'The fish hangs on the line. Click to drop it into the basket': 'Рыба повисла на леске. Нажмите, чтобы бросить её в корзину',

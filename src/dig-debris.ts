@@ -3,7 +3,8 @@ import * as THREE from 'three';
 interface Piece { mesh: THREE.Mesh; velocity: THREE.Vector3; spin: THREE.Vector3; life: number }
 interface Scar { mesh: THREE.Mesh; mounds: THREE.Mesh[]; age: number }
 
-const scarLife = 90;
+/** Rooted ground stays torn for a long time (boar rooting is a lasting scar), and many strokes overlap into a ploughed-looking patch. */
+const scarLife = 200, heapCount = 6;
 
 /** Soil clods and leaves thrown up when a boar digs, and the dark scrapes it leaves on the ground. */
 export class DigDebris {
@@ -15,7 +16,7 @@ export class DigDebris {
 
   private readonly ground: (x: number, z: number) => number;
 
-  constructor(ground: (x: number, z: number) => number, pieceCount = 48, scarCount = 14) {
+  constructor(ground: (x: number, z: number) => number, pieceCount = 48, scarCount = 36) {
     this.ground = ground;
     this.group.name = 'dig-debris';
     const soil = new THREE.MeshStandardMaterial({ color: '#3f2d1d', roughness: 1 }), leaf = new THREE.MeshStandardMaterial({ color: '#8c6a2b', roughness: 1, side: THREE.DoubleSide });
@@ -28,11 +29,13 @@ export class DigDebris {
     // A rooted patch is not a clean disc: torn, lumpy turf with a dark churned middle, a soft ragged rim, and heaps of spoil thrown to the sides.
     const scarMaterial = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 1, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const moundMaterial = new THREE.MeshStandardMaterial({ color: '#3a2819', roughness: 1, flatShading: true });
+    // Sod the snout has flipped over: grass and roots on top, still green-brown, lying in torn strips beside the bare earth.
+    const turfMaterial = new THREE.MeshStandardMaterial({ color: '#4f5326', roughness: 1, flatShading: true });
     const patches = Array.from({ length: 6 }, (_, variant) => scarGeometry(variant + 1)), heaps = Array.from({ length: 4 }, (_, variant) => moundGeometry(variant + 11));
     for (let index = 0; index < scarCount; index++) {
       const mesh = new THREE.Mesh(patches[index % patches.length], scarMaterial.clone());
       mesh.visible = false; this.group.add(mesh);
-      const mounds = Array.from({ length: 4 }, (_, k) => { const heap = new THREE.Mesh(heaps[(index + k) % heaps.length], moundMaterial); heap.visible = false; heap.castShadow = false; this.group.add(heap); return heap; });
+      const mounds = Array.from({ length: heapCount }, (_, k) => { const heap = new THREE.Mesh(heaps[(index + k) % heaps.length], k >= 4 ? turfMaterial : moundMaterial); heap.visible = false; heap.castShadow = false; this.group.add(heap); return heap; });
       this.scars.push({ mesh, mounds, age: scarLife });
     }
   }
@@ -47,16 +50,18 @@ export class DigDebris {
       piece.spin.set(random() * 12, random() * 12, random() * 12);
       piece.life = 0.9 + random() * 0.5; piece.mesh.visible = true; piece.mesh.scale.setScalar(0.7 + random() * 0.8);
     }
-    const scar = this.scars[this.nextScar++ % this.scars.length], angle = yaw + (random() - 0.5) * 0.7;
-    scar.mesh.position.set(point.x, y + 0.02, point.z); scar.mesh.rotation.y = angle;
+    const scar = this.scars[this.nextScar++ % this.scars.length], angle = yaw + (random() - 0.5) * 0.9, shift = (random() - 0.5) * 0.5;
+    // Each stroke lands a little to one side of the last, so strokes overlap into a wide churned patch.
+    point = point.clone().add(new THREE.Vector3(Math.cos(yaw) * shift, 0, -Math.sin(yaw) * shift));
+    scar.mesh.position.set(point.x, this.ground(point.x, point.z) + 0.02, point.z); scar.mesh.rotation.y = angle;
     // Longer across the heading than along it: the tusks sweep side to side.
-    scar.mesh.scale.set(0.8 + random() * 0.6, 1, 0.55 + random() * 0.4);
+    scar.mesh.scale.set(0.9 + random() * 0.7, 1, 0.55 + random() * 0.45);
     scar.age = 0; scar.mesh.visible = true;
     scar.mounds.forEach((heap, k) => {
-      const side = k % 2 ? 1 : -1, back = 0.15 + random() * 0.35, out = (0.3 + random() * 0.3) * (k < 2 ? 1 : 1.5);
+      const side = k % 2 ? 1 : -1, back = 0.1 + random() * 0.4, out = (0.25 + random() * 0.35) * (k < 2 ? 1 : 1.5);
       const x = point.x + Math.cos(angle) * side * out - Math.sin(angle) * back * (k < 2 ? 1 : -1), z = point.z - Math.sin(angle) * side * out - Math.cos(angle) * back * (k < 2 ? 1 : -1);
       heap.position.set(x, this.ground(x, z) + 0.005, z); heap.rotation.y = random() * Math.PI * 2;
-      heap.scale.set(0.8 + random() * 0.9, 0.7 + random() * 0.7, 0.8 + random() * 0.9); heap.userData.size = heap.scale.clone(); heap.visible = true;
+      if (k >= 4) heap.scale.set(1.1 + random() * 1.0, 0.35 + random() * 0.25, 0.8 + random() * 0.6); else heap.scale.set(0.8 + random() * 0.9, 0.7 + random() * 0.7, 0.8 + random() * 0.9); heap.userData.size = heap.scale.clone(); heap.visible = true;
     });
   }
 

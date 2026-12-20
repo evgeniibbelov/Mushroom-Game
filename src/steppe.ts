@@ -1,5 +1,7 @@
 import { mountain } from './mountain';
 import { basin, basinInside } from './lake';
+import { savannaAmount } from './savanna';
+import { steppeSouthZ } from './east-belts';
 
 /**
  * The steppe: the open plain that fills the north of the world between the lake basin and the mountain's north-east foot, so the world is not a
@@ -7,7 +9,12 @@ import { basin, basinInside } from './lake';
  * other edges are the world's edge. Its west end tucks in behind the basin's rounded north-east corner.
  */
 const reach = mountain.radius * 1.12;
-export const steppe = { x0: basin.x1 - basin.corner, x1: mountain.x + reach, z0: mountain.z - reach, z1: mountain.z };
+export const steppe = { x0: basin.x1 - basin.corner, x1: 326 + 70, z0: mountain.z - reach, z1: mountain.z + 35 };
+/** The strip between the steppe and the desert, east of the mountain, that lies in no other rectangle: the forest runs on over it. */
+export const woodsGap = { x0: mountain.x, x1: 326, z0: steppe.z1, z1: -108 };
+export function inWoodsGap(x: number, z: number, margin = 0): boolean {
+  return x >= woodsGap.x0 + margin && x <= woodsGap.x1 - margin && z >= woodsGap.z0 + margin && z <= woodsGap.z1 - margin;
+}
 
 /** True inside the steppe rectangle, `margin` metres from its outer (world-edge) sides. */
 export function inSteppe(x: number, z: number, margin = 0): boolean {
@@ -28,7 +35,8 @@ export function basinEdgeX(z: number): number {
 /** Metres out from the nearest forest edge, mountain foot or the basin's east woods: negative inside the forest, positive on the open plain. */
 export function plainDepth(x: number, z: number): number {
   const fromMountain = Math.hypot(x - mountain.x, z - mountain.z) - mountainForestEdge;
-  return z < mountain.z - 60 ? Math.min(fromMountain, x - basinEdgeX(z)) : fromMountain;
+  const fromWoods = x > mountain.x ? steppeSouthZ(x) - z : Infinity;
+  return Math.min(z < mountain.z - 60 ? Math.min(fromMountain, x - basinEdgeX(z)) : fromMountain, fromWoods);
 }
 
 /** How much of the mountain forest's outer band survives: thins toward the north, where it gives way to the plain. */
@@ -54,7 +62,7 @@ export function plainGrassKeep(u: number): number { return smoothstep(u, -4, 24)
 /** 0 in the woods, easing to 1 out on the plain, so the steppe tint fades in from the forest edge and from the lake side. */
 export function steppeAmount(x: number, z: number): number {
   if (!inSteppe(x, z, -16) || (basinInside(x, z) > 0 && x < basinEdgeX(z))) return 0;
-  return smoothstep(plainDepth(x, z), 2, 48);
+  return smoothstep(plainDepth(x, z), 2, 48) * (1 - savannaAmount(x, z));
 }
 
 /** Dry golden-green of steppe grass. */

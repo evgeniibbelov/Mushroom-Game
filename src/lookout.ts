@@ -139,11 +139,11 @@ export function createLookout(options: LookoutOptions): LookoutBuilt {
   return { group, colliders, deckTop };
 }
 
-export interface BridgeOptions { x: number; z: number; yaw: number; level: number; length: number; width: number; /** Tilt along the walking direction (radians, positive climbs). */ pitch?: number }
+export interface BridgeOptions { x: number; z: number; yaw: number; level: number; length: number; width: number; /** Tilt along the walking direction (radians, positive climbs). */ pitch?: number; /** Ground height under a world point, so the posts at each end can reach down into the bank. */ groundAt?: (x: number, z: number) => number }
 
 /** Two planked bridge spans: a flat deck with a low rail each side, `yaw` along the walking direction. */
 export function createBridge(options: BridgeOptions): LookoutBuilt {
-  const { x, z, yaw, level, length, width, pitch = 0 } = options;
+  const { x, z, yaw, level, length, width, pitch = 0, groundAt } = options;
   const group = new THREE.Group(); group.name = 'Plank bridge';
   group.position.set(x, level, z); group.rotation.order = 'YXZ'; group.rotation.y = yaw; group.rotation.x = -pitch; group.updateMatrixWorld(true);
   const boxes = new Boxes(), colliders: LookoutBox[] = [];
@@ -155,8 +155,30 @@ export function createBridge(options: BridgeOptions): LookoutBuilt {
     boxes.beam(V(side * (width / 2 + 0.02), 0.5, -length / 2 + 0.1), V(side * (width / 2 + 0.02), 0.5, length / 2 - 0.1), 0.07, wood);
     for (const t of [0, 0.5, 1]) boxes.beam(V(side * (width / 2 + 0.02), -0.1, -length / 2 + 0.1 + t * (length - 0.2)), V(side * (width / 2 + 0.02), 0.55, -length / 2 + 0.1 + t * (length - 0.2)), 0.09, wood);
   }
-  group.add(boxes.build(woodMaterial()));
   const toWorld = (point: THREE.Vector3) => point.clone().applyMatrix4(group.matrixWorld);
+  // Posts and a sill at each end reach down into the bank, so the deck never floats above the ground.
+  if (groundAt) for (const end of [-1, 1]) {
+    const at = end * (length / 2 - 0.15);
+    let lowest = 0;
+    for (const side of [-1, 1]) {
+      const world = toWorld(V(side * (width / 2 - 0.1), 0, at)), drop = (groundAt(world.x, world.z) - level) / Math.cos(pitch);
+      lowest = Math.min(lowest, drop);
+      boxes.beam(V(side * (width / 2 - 0.1), -0.3, at), V(side * (width / 2 - 0.1), Math.min(-0.5, drop - 0.3), at), 0.2, wood);
+    }
+    boxes.box(V(0, Math.min(-0.45, lowest - 0.1), at + end * 0.05), V(width, 0.2, 0.3), wood);
+  }
+  // Where the bank lies well below the deck, a few plank steps lead up to it.
+  if (groundAt) for (const end of [-1, 1]) {
+    const edge = toWorld(V(0, 0, end * length / 2)), deckEnd = level + end * Math.sin(pitch) * length / 2, gap = deckEnd - groundAt(edge.x, edge.z);
+    const steps = Math.min(7, Math.max(0, Math.ceil((gap - 0.12) / 0.17)));
+    for (let step = 1; step <= steps; step++) {
+      const local = V(0, -step * (gap / (steps + 0.4)) - 0.06, end * (length / 2 + 0.2 + (step - 1) * 0.36));
+      const tread = new THREE.Vector3(local.x, local.y / Math.cos(pitch), local.z);
+      boxes.box(tread, V(width - 0.1, 0.1, 0.34), planks);
+      colliders.push({ position: toWorld(tread.clone().add(V(0, -0.05, 0))), quaternion: group.quaternion.clone(), half: V((width - 0.1) / 2, 0.08, 0.17) });
+    }
+  }
+  group.add(boxes.build(woodMaterial()));
   colliders.push({ position: toWorld(V(0, -0.12, 0)), quaternion: group.quaternion.clone(), half: V(width / 2, 0.1, length / 2) });
   return { group, colliders, deckTop: level };
 }

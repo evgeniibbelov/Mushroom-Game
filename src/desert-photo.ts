@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { disposeSource } from './dispose';
 import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { CamelKind, CamelRig } from './desert-models';
 import type { LegRig } from './highland-models';
@@ -49,6 +50,10 @@ export async function loadDesertModels(loader: GLTFLoader): Promise<void> {
     material.roughness = Math.max(0.9, material.roughness); material.metalness = 0;
     sources[family] = { geometry: mesh.geometry.clone(), material };
   }));
+}
+/** Drops the three camel scans; `loadDesertModels` brings them back. */
+export function unloadDesertModels(): void {
+  for (const family of Object.keys(sources) as Family[]) { disposeSource(sources[family]); delete sources[family]; }
 }
 export const desertModelsReady = (): boolean => !!sources.bactrian && !!sources.dromedary && !!sources.calf;
 

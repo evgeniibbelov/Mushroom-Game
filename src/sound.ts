@@ -1,3 +1,4 @@
+import { savannaVoiceProxy } from './savanna-kinds';
 import { animalCallDuration, animalCallInterval, isBird, isFox } from './wildlife';
 import type { AnimalKind } from './wildlife';
 import { synthEagleSound } from './eagle-voice';
@@ -13,6 +14,8 @@ import { synthArgaliBleat, synthLynxHiss } from './highland-voice';
 import type { HighlandSound } from './highland-voice';
 import { desertSynth, synthMonitorHiss, synthSuslikWhistle } from './desert-voice';
 import type { DesertSound } from './desert-voice';
+import { ambientVoices } from './ambience';
+import type { Regions } from './ambience';
 
 export const animalRecordings = {
   saiga: '/assets/audio/saiga.mp3',
@@ -36,6 +39,11 @@ export const animalRecordings = {
   jay: '/assets/audio/jay.mp3',
   woodpecker: '/assets/audio/woodpecker.mp3',
   squirrel: '/assets/audio/squirrel.mp3',
+  // Real savanna recordings; other savanna kinds fall back to `savannaVoiceProxy`.
+  elephant: '/assets/audio/savanna-elephant.mp3',
+  hyena: '/assets/audio/savanna-hyena.mp3',
+  baboon: '/assets/audio/savanna-baboon.mp3',
+  impala: '/assets/audio/savanna-impala.mp3',
 };
 
 /** Up to `count` distinct, non-overlapping loud windows of one recording, so repeated calls differ. */
@@ -98,6 +106,9 @@ export class ForestAudio {
   private audioEpoch = 0;
   private playing = false;
   private waterMaster: GainNode | null = null;
+  /** The ambient bed: wind that gusts and changes with the country, leaves, dry grass and reeds, and waves lapping the shore. */
+  private bed: { wind: GainNode; windFilter: BiquadFilterNode; whistle: GainNode; whistleFilter: BiquadFilterNode; leaves: GainNode; grass: GainNode; grassFilter: BiquadFilterNode; lap: GainNode } | null = null;
+  private nextAmbient = new Map<string, number>();
   private water: {
     river: GainNode; brook: GainNode; noise: AudioBuffer;
     falls: { gain: GainNode; pan: StereoPannerNode; filter: BiquadFilterNode; rumble: GainNode; rumbleFilter: BiquadFilterNode }[];
@@ -111,6 +122,12 @@ export class ForestAudio {
     this.master!.gain.setTargetAtTime(0.20, this.context!.currentTime, 0.4);
     this.animalMaster!.gain.setTargetAtTime(0.8, this.context!.currentTime, 0.03);
     this.waterMaster?.gain.setTargetAtTime(0.5, this.context!.currentTime, 0.4);
+  }
+
+  /** Safari suspends or "interrupts" a context on its own (a tab switch, a device change, an unlock that did not take): wake it on any gesture. */
+  nudge(): void {
+    if (!this.enabled || !this.playing || !this.context || this.context.state === 'running') return;
+    void this.context.resume().catch(() => undefined);
   }
 
   pause(): void {
@@ -161,11 +178,13 @@ export class ForestAudio {
       this.animalBuffers.set('suslik', Promise.resolve(clips(synthSuslikWhistle)));
       for (const [kind, sound] of [['bactrian-camel', 'bactrian-bleat'], ['bactrian-calf', 'camel-calf'], ['dromedary', 'dromedary-groan'], ['dromedary-calf', 'camel-calf'], ['scorpion-large', 'scorpion-rattle'], ['scorpion', 'scorpion-rattle'], ['scorpion-small', 'scorpion-rattle']] as const) this.animalBuffers.set(kind, Promise.resolve(clips(desertSynth[sound])));
     }
+    for (const [kind, proxy] of Object.entries(savannaVoiceProxy)) if (!this.animalBuffers.has(kind as AnimalKind) && this.animalBuffers.has(proxy as AnimalKind)) this.animalBuffers.set(kind as AnimalKind, this.animalBuffers.get(proxy as AnimalKind)!);
     await Promise.all(this.animalBuffers.values());
   }
 
   private initialize(): void {
     this.context = new AudioContext();
+    this.context.addEventListener('statechange', () => this.nudge());
     this.master = this.context.createGain();
     this.master.gain.value = 0;
     this.master.connect(this.context.destination);
@@ -188,9 +207,72 @@ export class ForestAudio {
     const filter = this.context.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.value = 650;
-    wind.connect(filter).connect(this.master);
+    const windGain = this.context.createGain(); windGain.gain.value = 0.7;
+    wind.connect(filter).connect(windGain).connect(this.master);
     wind.start();
+    this.buildBed(windGain, filter);
     this.buildWater();
+  }
+
+  /** Layers of filtered noise for the ambient bed; `setAmbience` shapes them from where the walker stands. */
+  private buildBed(wind: GainNode, windFilter: BiquadFilterNode): void {
+    const context = this.context!, rate = context.sampleRate, length = rate * 6;
+    const white = context.createBuffer(1, length, rate), data = white.getChannelData(0);
+    for (let index = 0; index < length; index++) data[index] = Math.random() * 2 - 1;
+    const layer = (type: BiquadFilterType, frequency: number, q: number, extra?: (source: AudioNode) => AudioNode) => {
+      const source = context.createBufferSource(); source.buffer = white; source.loop = true; source.loopStart = 0; source.loopEnd = 6;
+      source.playbackRate.value = 0.9 + Math.random() * 0.2;
+      const filter = context.createBiquadFilter(); filter.type = type; filter.frequency.value = frequency; filter.Q.value = q;
+      const gain = context.createGain(); gain.gain.value = 0;
+      source.connect(filter); (extra ? extra(filter) : filter).connect(gain).connect(this.master!); source.start();
+      return { gain, filter };
+    };
+    // Wind in the leaves: a broad hush of high noise, swelling with each gust.
+    const leaves = layer('bandpass', 3200, 0.45, node => { const high = context.createBiquadFilter(); high.type = 'highpass'; high.frequency.value = 1500; node.connect(high); return high; });
+    // Dry stems: grass, reeds, thorn scrub and sand hiss.
+    const grass = layer('bandpass', 4200, 0.9);
+    // Wind whistling over rock, dunes and ridges.
+    const whistle = layer('bandpass', 900, 9);
+    // Small waves washing the shore: a soft low wash that swells and fades.
+    const lap = layer('lowpass', 750, 0.7);
+    this.bed = { wind, windFilter, whistle: whistle.gain, whistleFilter: whistle.filter, leaves: leaves.gain, grass: grass.gain, grassFilter: grass.filter, lap: lap.gain };
+  }
+
+  /** Sets the wind, leaves, grass and lapping water for the country the walker is in, and now and then lets a distant animal be heard there. */
+  setAmbience(regions: Regions, seconds: number): void {
+    if (!this.enabled || !this.playing || !this.context || !this.bed) return;
+    const now = this.context.currentTime, bed = this.bed, t = seconds;
+    // Gusts: two slow waves multiplied, so the wind rises and drops unevenly.
+    const gust = 0.55 + 0.45 * Math.sin(t * 0.31) * Math.sin(t * 0.173 + 1.3) + 0.2 * Math.sin(t * 0.9);
+    const exposed = regions.steppe * 0.55 + regions.desert * 0.5 + regions.mountain * 0.35 + regions.alpine * 0.8 + regions.lake * 0.25 + regions.savanna * 0.3;
+    bed.wind.gain.setTargetAtTime((0.35 + exposed + regions.forest * 0.1) * (0.55 + gust * 0.7), now, 0.4);
+    bed.windFilter.frequency.setTargetAtTime(550 + 450 * Math.min(1, regions.desert + regions.alpine + regions.steppe * 0.6) + 250 * gust, now, 0.5);
+    bed.whistle.gain.setTargetAtTime((regions.alpine * 0.05 + regions.desert * 0.025 + regions.mountain * 0.012) * Math.max(0, gust - 0.2), now, 0.5);
+    bed.whistleFilter.frequency.setTargetAtTime(700 + 500 * gust + 200 * Math.sin(t * 0.7), now, 0.3);
+    bed.leaves.gain.setTargetAtTime((regions.forest * 0.07 + regions.bog * 0.015) * (0.25 + gust * 0.9), now, 0.35);
+    bed.grass.gain.setTargetAtTime((regions.steppe * 0.045 + regions.savanna * 0.04 + regions.desert * 0.02 + regions.shore * 0.03 + regions.bog * 0.02) * (0.25 + gust), now, 0.35);
+    bed.grassFilter.frequency.setTargetAtTime(regions.desert > regions.steppe ? 2600 : 4200, now, 1);
+    // Waves arrive in sets: a slow swell with a faster ripple on it.
+    bed.lap.gain.setTargetAtTime(regions.shore * 0.11 * (0.3 + 0.7 * Math.max(0, Math.sin(t * 0.9) * 0.6 + Math.sin(t * 0.37 + 2) * 0.4 + 0.3)), now, 0.15);
+    this.ambientAnimals(regions, now);
+  }
+
+  /** Distant birds and animals, drawn only from those that live where the walker is. */
+  private ambientAnimals(regions: Regions, now: number): void {
+    for (const key of Object.keys(ambientVoices) as (keyof typeof ambientVoices)[]) {
+      const weight = key === 'alpine' ? regions.alpine : key === 'mountain' ? regions.mountain * (1 - regions.alpine * 0.7) : regions[key];
+      if (weight < 0.3) continue;
+      const due = this.nextAmbient.get(key);
+      const info = ambientVoices[key];
+      if (due === undefined) { this.nextAmbient.set(key, now + 1 + Math.random() * info.every); continue; }
+      if (now < due) continue;
+      this.nextAmbient.set(key, now + info.every * (0.5 + Math.random() * 1.2) / Math.max(0.5, weight));
+      const voice = info.voices[Math.floor(Math.random() * info.voices.length)], distance = 24 + Math.random() * 34;
+      if (voice.kind === 'call') this.animalCry(voice.animal as AnimalKind, distance, 1, 0.8);
+      else if (voice.kind === 'desert') this.desertSound(voice.sound, 30 + Math.random() * 40, 1, 0.8);
+      else if (voice.kind === 'highland') this.highlandSound(voice.sound, 28 + Math.random() * 30);
+      else this.eagleSound('eagle-cry', 50 + Math.random() * 70, 0.7);
+    }
   }
 
   /** Looping running water: a river babble, a brook babble and the fall hiss that each waterfall shapes for itself. */

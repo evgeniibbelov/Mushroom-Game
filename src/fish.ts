@@ -311,9 +311,10 @@ function buildTemplate(kind: FishKind): THREE.Group {
   front.add(frontBody); rear.add(rearBody);
   const rearOffset = zAt(SEAM), tailRoot = zAt(1) - rearOffset;
   const fork = species.fork, h = species.tailHeight, len = Math.max(0.1, h * 0.9);
-  const tailShape: [number, number][] = [[tailRoot, 0.012], [tailRoot - len * 0.55, h * 0.62], [tailRoot - len, h], [tailRoot - len * 0.86 + fork * 0.0, h * 0.45], [tailRoot - len * 0.72 + fork, 0], [tailRoot - len * 0.86, -h * 0.45], [tailRoot - len, -h], [tailRoot - len * 0.55, -h * 0.62], [tailRoot, -0.012]];
+  // The caudal fin is drawn about its own root, so the tail group can swing about the joint with the body instead of about the middle of the fish.
+  const tailShape: [number, number][] = [[0, 0.012], [-len * 0.55, h * 0.62], [-len, h], [-len * 0.86, h * 0.45], [-len * 0.72 + fork, 0], [-len * 0.86, -h * 0.45], [-len, -h], [-len * 0.55, -h * 0.62], [0, -0.012]];
   const tailMesh = new THREE.Mesh(finGeometry(tailShape, 'back', 0), fins);
-  tail.position.z = 0; tail.add(tailMesh);
+  tail.position.z = tailRoot; tail.add(tailMesh);
   const addFin = (group: THREE.Group, polygon: [number, number][], offset: number) => { const mesh = new THREE.Mesh(finGeometry(polygon, 'up', offset), fins); group.add(mesh); };
   for (const fin of species.dorsal) {
     const group = fin.s0 + 0.01 < SEAM ? front : rear;

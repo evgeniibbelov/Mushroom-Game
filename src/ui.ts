@@ -15,9 +15,13 @@ import { bog } from './bog';
 import { zoneAt } from './mountain';
 import type { AttemptHistory } from './history';
 import { desertAmount } from './desert';
+import { savannaMarkerColors, savannaSymbols } from './savanna-kinds';
+import { insectMarkerColors, insectSymbols, isInsect } from './insects-types';
+import { colonyMarkerColors, colonySymbols } from './colony-types';
+import { inSavannaRect, savannaAmount, savannaBare } from './savanna';
 import { mountainTerrain, damSite, habitatAt, pond, streamCenter, streamExtent, inWorld, mapView, trail } from './world';
 import { beachAmount, hillRock, lake, lakePath, pier, shoreRadius } from './lake';
-import { fishName, lakeFish } from './fishing';
+import { fishName, lakeFish, lakeStockTotal } from './fishing';
 import type { FishBasket, FishCatch, Rod } from './fishing';
 import type { ForestWorld } from './world';
 import { animalName, animalNames, isSlug } from './wildlife';
@@ -45,7 +49,7 @@ export function mountUI(): void {
       <div class="brand"><i data-lucide="sprout"></i><div><h1>Understory</h1><span>THE NORTHERN WOODLAND</span></div></div>
       <div class="compass" aria-label="Compass"><span>W</span><span class="compass-dot"></span><strong id="bearing">N</strong><span class="compass-dot"></span><span>E</span><div class="compass-needle"></div></div>
       <nav aria-label="Game actions">
-        <div class="basket-totals"><div id="score-hud" class="basket-button combined-basket stats-1" role="status" aria-label="Points" title="Points for mushrooms and berries"><i data-lucide="trophy"></i><span class="basket-stat"><strong id="score-value">0</strong><small>points</small></span></div><button id="animal-scores" aria-label="Open animal overview" aria-controls="animal-overview" aria-expanded="false" title="Animals found / total in forest" hidden><span>ANIMALS</span><strong id="animal-found-count">0 / 0</strong><small id="animal-score-value">0</small></button><button id="basket-button" class="basket-button combined-basket stats-2" aria-label="Open basket" title="Mushrooms kept / edible mushrooms in the forest, and weight - open basket (B)"><i data-lucide="shopping-basket"></i><span class="basket-stat"><strong id="basket-count">0 / 0</strong><small>mushrooms</small></span><span class="basket-stat"><strong id="basket-weight">0 g</strong><small>weight</small></span></button><button id="berry-button" class="basket-button combined-basket stats-1" aria-label="Open berry basket" title="Berries kept / edible berries in the forest - berry basket (G)"><i data-lucide="cherry"></i><span class="basket-stat"><strong id="berry-count">0 / 0</strong><small>berries</small></span></button><div id="fish-hud" class="basket-button combined-basket stats-1" role="status" aria-label="Fish species caught" title="Fish species caught out of all in the lake (20 points for every fish)"><i data-lucide="fish"></i><span class="basket-stat"><strong id="fish-count">0</strong><small>fish</small></span></div></div>
+        <div class="basket-totals"><div id="score-hud" class="basket-button combined-basket stats-1" role="status" aria-label="Points" title="Points for mushrooms and berries"><i data-lucide="trophy"></i><span class="basket-stat"><strong id="score-value">0</strong><small>points</small></span></div><button id="animal-scores" aria-label="Open animal overview" aria-controls="animal-overview" aria-expanded="false" title="Animals found / total in forest" hidden><span>ANIMALS</span><strong id="animal-found-count">0 / 0</strong><small id="animal-score-value">0</small></button><button id="basket-button" class="basket-button combined-basket stats-2" aria-label="Open basket" title="Mushrooms kept / edible mushrooms in the forest, and weight - open basket (B)"><i data-lucide="shopping-basket"></i><span class="basket-stat"><strong id="basket-count">0 / 0</strong><small>mushrooms</small></span><span class="basket-stat"><strong id="basket-weight">0 g</strong><small>weight</small></span></button><button id="berry-button" class="basket-button combined-basket stats-1" aria-label="Open berry basket" title="Berries kept / edible berries in the forest - berry basket (G)"><i data-lucide="cherry"></i><span class="basket-stat"><strong id="berry-count">0 / 0</strong><small>berries</small></span></button><div id="fish-hud" class="basket-button combined-basket stats-1" role="status" aria-label="Fish caught" title="Fish caught out of all in the lake (20 points for every fish)"><i data-lucide="fish"></i><span class="basket-stat"><strong id="fish-count">0</strong><small>fish</small></span></div></div>
         <button id="sound-button" class="icon-button" aria-label="Mute forest sound" title="Forest sound" aria-pressed="true"><i data-lucide="volume-2"></i></button>
         <button id="pause-button" class="icon-button" aria-label="Pause walk" title="Pause (Escape)"><i data-lucide="pause"></i></button>
         <button id="history-button" class="icon-button" aria-label="Attempt history" title="Attempt history"><i data-lucide="history"></i></button>
@@ -238,7 +242,7 @@ export function updateHistory(history: AttemptHistory): void {
   element('history-storage').textContent = t(history.persistent ? 'Saved in this browser' : 'Session only: browser storage is unavailable');
   element('history-empty').hidden = history.records.length > 0;
   const rows = element('history-rows'); rows.replaceChildren();
-  const labels = { playing: t('In progress'), score: t('Game over'), wolf: t('Wolf warning'), bear: t('Bear warning'), adder: t('Adder bite'), 'snow-leopard': t('Snow leopard attack'), scorpion: t('Scorpion sting'), restarted: t('New walk'), left: t('Left walk') };
+  const labels = { playing: t('In progress'), score: t('Game over'), wolf: t('Wolf warning'), bear: t('Bear warning'), adder: t('Adder bite'), 'snow-leopard': t('Snow leopard attack'), scorpion: t('Scorpion sting'), savanna: t('Savanna attack'), restarted: t('New walk'), left: t('Left walk') };
   history.records.forEach((record, index) => {
     const row = document.createElement('tr');
     const values = [String(history.records.length - index), new Date(record.startedAt).toLocaleString(language === 'ru' ? 'ru-RU' : undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }), String(record.score), labels[record.result]];
@@ -249,6 +253,9 @@ export function updateHistory(history: AttemptHistory): void {
 
 const arrowSvg = '<svg class="map-arrow" viewBox="-20 -20 40 40" aria-hidden="true"><path class="arrow-cone" d="M0 0 L-13 -19 A23 23 0 0 1 13 -19 Z"/><path class="arrow-head" d="M0 -14 L8 7 L0 3 L-8 7 Z"/></svg>';
 export const markerColors: Record<AnimalKind | 'forester', string> = {
+  ...savannaMarkerColors,
+  ...insectMarkerColors,
+  ...colonyMarkerColors,
   'grey-heron': '#8e9aa3', 'great-egret': '#f0eee8', 'mallard-drake': '#2f7a4a', 'mallard-duck': '#9a7a52', 'mute-swan': '#f4f4f0', 'swan-cygnet': '#bfb7aa', otter: '#4e3a2a', badger: '#8b8f92', partridge: '#b58b5c', 'black-grouse': '#1d2330', 'black-grouse-hen': '#8a5f3a', osprey: '#5a4630', kingfisher: '#2aa5c9',
   saiga: '#cbb283', 'saiga-calf': '#e0cda3', 'little-suslik': '#b89e6a', bustard: '#a9a28e',
   argali: '#9b8a70', 'argali-lamb': '#c3b49a', lynx: '#b8905a', 'lynx-kitten': '#d3b78d', 'snow-leopard': '#a9b0b3',
@@ -283,14 +290,19 @@ const mushroomSymbols: Record<MushroomKind, string> = {
   porcini: 'Pc', chanterelle: 'Ch', 'fly-agaric': 'FA', 'bay-bolete': 'BB', parasol: 'Pa', morel: 'Mo', 'saffron-milkcap': 'SM', hedgehog: 'WH', 'death-cap': 'DC', 'destroying-angel': 'DA', 'panther-cap': 'PC', 'deadly-webcap': 'DW', 'sulphur-tuft': 'ST', 'birch-bolete': 'Bi', 'aspen-bolete': 'As', 'slippery-jack': 'SJ', 'devils-bolete': 'Dv', 'honey-fungus': 'HF', 'green-russula': 'GR', sickener: 'Si', 'milk-mushroom': 'MM', 'hen-of-the-woods': 'Hn', 'common-puffball': 'Pf', earthball: 'Eb',
 };
 export function updateForestMap(world: ForestWorld, player: { x: number; z: number }, heading: number, mode: MapMode = 'animals', specimens: readonly Specimen[] = [], fish?: FishBasket): void {
-  const canvas = element<HTMLCanvasElement>('forest-map'), context = canvas.getContext('2d')!;
+  const canvas = element<HTMLCanvasElement>('forest-map');
+  // The map is a rectangle wider than it is tall: the canvas keeps the world's proportions, with one scale on both axes.
+  const rows = Math.round(150 * mapView.height / mapView.width), canvasHeight = Math.round(1200 * mapView.height / mapView.width);
+  document.documentElement.style.setProperty('--map-aspect', String(mapView.width / mapView.height));
+  if (canvas.height !== canvasHeight) canvas.height = canvasHeight;
+  const context = canvas.getContext('2d')!;
   context.setTransform(2, 0, 0, 2, 0, 0);
   const projectX = (value: number) => (value - mapView.x0) / mapView.size * 600, projectZ = (value: number) => (value - mapView.z0) / mapView.size * 600, metres = (value: number) => value / mapView.size * 600;
   const palette = { dense: '#456d50', woodland: '#698c65', sparse: '#91af7a', meadow: '#b5c77a' };
-  for (let row = 0; row < 100; row++) for (let column = 0; column < 100; column++) {
-    const cx = mapView.x0 + (column + 0.5) / 100 * mapView.size, cz = mapView.z0 + (row + 0.5) / 100 * mapView.size, zone = zoneAt(cx, cz);
-    const sand = desertAmount(cx, cz);
-    context.fillStyle = !inWorld(cx, cz, -3) ? '#2f4a3a' : beachAmount(cx, cz) > 0.5 ? '#dccf9f' : hillRock(cx, cz) > 0.5 ? '#9a968d' : sand > 0.5 ? '#d9bf86' : sand > 0.15 ? '#bfb67c' : zone === 'snow' ? '#f1f5f8' : zone === 'rock' ? '#9a968d' : zone === 'meadow' ? '#a9bf74' : zone === 'shrub' ? '#7f9a5c' : zone === 'forest' ? '#456d50' : palette[habitatAt(cx, cz)]; context.fillRect(column * 6, row * 6, 6, 6);
+  for (let row = 0; row < rows; row++) for (let column = 0; column < 150; column++) {
+    const cx = mapView.x0 + (column + 0.5) / 150 * mapView.size, cz = mapView.z0 + (row + 0.5) / 150 * mapView.size, zone = zoneAt(cx, cz);
+    const sand = desertAmount(cx, cz), veld = savannaAmount(cx, cz) * (inSavannaRect(cx, cz, -3) ? 1 : 0);
+    context.fillStyle = !inWorld(cx, cz, -3) ? '#2f4a3a' : beachAmount(cx, cz) > 0.5 ? '#dccf9f' : hillRock(cx, cz) > 0.5 ? '#9a968d' : veld > 0.55 ? (savannaBare(cx, cz) > 0.5 ? '#c79c6a' : '#cdb866') : sand > 0.5 ? '#d9bf86' : sand > 0.15 ? '#bfb67c' : zone === 'snow' ? '#f1f5f8' : zone === 'rock' ? '#9a968d' : zone === 'meadow' ? '#a9bf74' : zone === 'shrub' ? '#7f9a5c' : zone === 'forest' ? '#456d50' : palette[habitatAt(cx, cz)]; context.fillRect(column * 4, row * 4, 4, 4);
   }
   context.strokeStyle = '#e4dfb9'; context.lineWidth = 3; context.beginPath();
   trail.getPoints(600).forEach((point, index) => { if (!index) context.moveTo(projectX(point.x), projectZ(point.z)); else context.lineTo(projectX(point.x), projectZ(point.z)); }); context.stroke();
@@ -320,11 +332,11 @@ export function updateForestMap(world: ForestWorld, player: { x: number; z: numb
   highlightKind = null;
   const marker = (name: string, kind: string, x: number, z: number, symbol: string, color?: string) => {
     const node = document.createElement('span'); node.className = `map-marker map-${kind}`; node.dataset.kind = kind; if (color) node.style.background = color; else if (kind in markerColors) node.style.background = markerColors[kind as keyof typeof markerColors]; node.dataset.name = name; node.setAttribute('aria-label', name); node.textContent = symbol;
-    node.style.left = `${Math.max(1, Math.min(99, projectX(x) / 6))}%`; node.style.top = `${Math.max(1, Math.min(99, projectZ(z) / 6))}%`; markers.append(node); return node;
+    node.style.left = `${Math.max(1, Math.min(99, projectX(x) / 6))}%`; node.style.top = `${Math.max(1, Math.min(99, projectZ(z) / (6 * mapView.height / mapView.size)))}%`; markers.append(node); return node;
   };
   const you = marker(t('You'), 'player', player.x, player.z, ''); you.innerHTML = `${arrowSvg}`; you.style.transform = `translate(-50%, -50%) rotate(${heading}deg)`;
   const counts = new Map<string, number>();
-  const symbols: Record<AnimalKind, string> = { 'grey-heron': 'Gh', 'great-egret': 'Eg', 'mallard-drake': 'Md', 'mallard-duck': 'Mk', 'mute-swan': 'Sw', 'swan-cygnet': 'Sc', otter: 'Ot', badger: 'Ba', partridge: 'Pt', 'black-grouse': 'Tg', 'black-grouse-hen': 'Th', osprey: 'Op', kingfisher: 'Kf', saiga: 'Sg', 'saiga-calf': 'Sk', 'little-suslik': 'Ls', bustard: 'Gb', argali: 'Ar', 'argali-lamb': 'Al', lynx: 'Ly', 'lynx-kitten': 'Lk', 'snow-leopard': 'Sn', wolf: 'W', bear: 'B', hare: 'H', slug: 'Sl', 'orange-slug': 'Or', rodent: 'Ra', 'red-deer': 'Rd', elk: 'El', 'elk-calf': 'Ec', 'roe-deer': 'Ro', 'wild-boar': 'Bo', 'boar-piglet': 'Pg', squirrel: 'Sq', hedgehog: 'He', 'hedgehog-juvenile': 'Hj', tortoise: 'To', 'pond-turtle': 'Tu', beaver: 'Bv', frog: 'Fr', 'grass-snake': 'Gs', 'smooth-snake': 'Sm', adder: 'Ad', 'whip-snake': 'Wh', 'sand-boa': 'Sb', cobra: 'Co', 'sand-viper': 'Ev', halys: 'Hp', 'bactrian-camel': 'Bc', 'bactrian-calf': 'Bk', dromedary: 'Dr', 'dromedary-calf': 'Dk', 'scorpion-large': 'Sc', scorpion: 'Sp', 'scorpion-small': 'Ss', monitor: 'Mo', agama: 'Ag', tarantula: 'Ta', scarab: 'Sa', 'darkling-beetle': 'Db', suslik: 'Su', 'red-fox': 'Fx', 'dark-fox': 'Dx', blackbird: 'Bl', robin: 'Rb', 'great-tit': 'Gt', jay: 'J', woodpecker: 'Wp' };
+  const symbols: Record<AnimalKind, string> = { ...savannaSymbols, ...insectSymbols, ...colonySymbols, 'grey-heron': 'Gh', 'great-egret': 'Eg', 'mallard-drake': 'Md', 'mallard-duck': 'Mk', 'mute-swan': 'Sw', 'swan-cygnet': 'Sc', otter: 'Ot', badger: 'Ba', partridge: 'Pt', 'black-grouse': 'Tg', 'black-grouse-hen': 'Th', osprey: 'Op', kingfisher: 'Kf', saiga: 'Sg', 'saiga-calf': 'Sk', 'little-suslik': 'Ls', bustard: 'Gb', argali: 'Ar', 'argali-lamb': 'Al', lynx: 'Ly', 'lynx-kitten': 'Lk', 'snow-leopard': 'Sn', wolf: 'W', bear: 'B', hare: 'H', slug: 'Sl', 'orange-slug': 'Or', rodent: 'Ra', 'red-deer': 'Rd', elk: 'El', 'elk-calf': 'Ec', 'roe-deer': 'Ro', 'wild-boar': 'Bo', 'boar-piglet': 'Pg', squirrel: 'Sq', hedgehog: 'He', 'hedgehog-juvenile': 'Hj', tortoise: 'To', 'pond-turtle': 'Tu', beaver: 'Bv', frog: 'Fr', 'grass-snake': 'Gs', 'smooth-snake': 'Sm', adder: 'Ad', 'whip-snake': 'Wh', 'sand-boa': 'Sb', cobra: 'Co', 'sand-viper': 'Ev', halys: 'Hp', 'bactrian-camel': 'Bc', 'bactrian-calf': 'Bk', dromedary: 'Dr', 'dromedary-calf': 'Dk', 'scorpion-large': 'Sc', scorpion: 'Sp', 'scorpion-small': 'Ss', monitor: 'Mo', agama: 'Ag', tarantula: 'Ta', scarab: 'Sa', 'darkling-beetle': 'Db', suslik: 'Su', 'red-fox': 'Fx', 'dark-fox': 'Dx', blackbird: 'Bl', robin: 'Rb', 'great-tit': 'Gt', jay: 'J', woodpecker: 'Wp' };
   const entries: { symbol: string; name: string; color?: string; kind: string }[] = [{ symbol: '▲', name: t('You'), kind: 'player' }];
   if (mode === 'animals') {
     for (const animal of world.wildlife) {
@@ -398,7 +410,7 @@ export function updateForestMap(world: ForestWorld, player: { x: number; z: numb
   if (mode === 'animals' && world.forester.mode !== 'absent') marker(t('Forester'), 'forester', world.forester.position.x, world.forester.position.z, 'F');
   applyHighlight();
   const total = [...counts.values()].reduce((sum, value) => sum + value, 0);
-  element('map-status').textContent = mode === 'fish' ? t('Fish live in two haunts each. Row to a marked patch and cast there. Each fish is worth 20 points.') : mode === 'berries' ? (language === 'ru' ? `Кустов с ягодами: ${total}. Красная рамка: ядовитые` : `${total} berry plants with fruit. Red ring: poisonous`) : mode === 'tracks' ? (language === 'ru' ? `Цепочек следов: ${total}. Цвет метки: трава, грязь, песок или снег. Подойдите и посмотрите на след, чтобы узнать, чей он` : `${total} trails of footprints. Marker colour: grass, mud, sand or snow. Walk up and look at a print to learn whose it is`) : mode === 'droppings' ? (language === 'ru' ? `Куч помёта: ${total}. Подойдите и посмотрите на помёт, чтобы узнать, чей он` : `${total} droppings. Walk up and look at one to learn whose it is`) : mode === 'mushrooms' ? (language === 'ru' ? `Грибов на земле: ${total}` : `${total} mushrooms on the ground`) : language === 'ru' ? `Животных: ${world.wildlife.length} · Лесник ${world.forester.mode === 'absent' ? 'не на обходе' : 'на обходе'}` : `${world.wildlife.length} animals · Forester ${world.forester.mode === 'absent' ? 'not on patrol' : 'on patrol'}`;
+  element('map-status').textContent = mode === 'fish' ? t('Fish live in two haunts each. Row to a marked patch and cast there. Each fish is worth 20 points.') : mode === 'berries' ? (language === 'ru' ? `Кустов с ягодами: ${total}. Красная рамка: ядовитые` : `${total} berry plants with fruit. Red ring: poisonous`) : mode === 'tracks' ? (language === 'ru' ? `Цепочек следов: ${total}. Цвет метки: трава, грязь, песок или снег. Подойдите и посмотрите на след, чтобы узнать, чей он` : `${total} trails of footprints. Marker colour: grass, mud, sand or snow. Walk up and look at a print to learn whose it is`) : mode === 'droppings' ? (language === 'ru' ? `Куч помёта: ${total}. Подойдите и посмотрите на помёт, чтобы узнать, чей он` : `${total} droppings. Walk up and look at one to learn whose it is`) : mode === 'mushrooms' ? (language === 'ru' ? `Грибов на земле: ${total}` : `${total} mushrooms on the ground`) : language === 'ru' ? `Животных: ${world.animalTotal} · Лесник ${world.forester.mode === 'absent' ? 'не на обходе' : 'на обходе'}` : `${world.animalTotal} animals · Forester ${world.forester.mode === 'absent' ? 'not on patrol' : 'on patrol'}`;
 }
 
 let minimapTerrain: HTMLCanvasElement | null = null;
@@ -406,21 +418,22 @@ let lastMinimapDraw = -Infinity;
 export function updateMinimap(world: ForestWorld, player: { x: number; z: number }, heading: number): void {
   if (!minimapTerrain) {
     updateForestMap(world, player, heading);
-    minimapTerrain = document.createElement('canvas'); minimapTerrain.width = minimapTerrain.height = 600;
-    minimapTerrain.getContext('2d')!.drawImage(element<HTMLCanvasElement>('forest-map'), 0, 0, 600, 600);
+    minimapTerrain = document.createElement('canvas'); minimapTerrain.width = 600; minimapTerrain.height = Math.round(600 * mapView.height / mapView.width);
+    minimapTerrain.getContext('2d')!.drawImage(element<HTMLCanvasElement>('forest-map'), 0, 0, 600, minimapTerrain.height);
+    const shown = element<HTMLCanvasElement>('minimap-canvas'); shown.height = Math.round(400 * mapView.height / mapView.width);
   }
   const marker = element('minimap-player');
-  marker.style.left = `${(player.x - mapView.x0) / mapView.size * 100}%`;
-  marker.style.top = `${(player.z - mapView.z0) / mapView.size * 100}%`;
+  marker.style.left = `${(player.x - mapView.x0) / mapView.width * 100}%`;
+  marker.style.top = `${(player.z - mapView.z0) / mapView.height * 100}%`;
   marker.style.transform = `translate(-50%, -50%) rotate(${heading}deg)`;
   if (performance.now() - lastMinimapDraw < 100) return;
   lastMinimapDraw = performance.now();
   const context = element<HTMLCanvasElement>('minimap-canvas').getContext('2d')!;
-  context.drawImage(minimapTerrain, 0, 0, 400, 400);
+  context.drawImage(minimapTerrain, 0, 0, 400, context.canvas.height);
   const projectX = (value: number) => (value - mapView.x0) / mapView.size * 400, projectZ = (value: number) => (value - mapView.z0) / mapView.size * 400;
   for (const animal of world.wildlife) {
     context.fillStyle = markerColors[animal.kind]; context.strokeStyle = '#ffffffcc'; context.lineWidth = 1.2;
-    context.beginPath(); context.arc(projectX(animal.mesh.position.x), projectZ(animal.mesh.position.z), isSlug(animal.kind) ? 3 : 4.5, 0, Math.PI * 2); context.fill(); context.stroke();
+    context.beginPath(); context.arc(projectX(animal.mesh.position.x), projectZ(animal.mesh.position.z), isInsect(animal.kind) ? 1.8 : isSlug(animal.kind) ? 3 : 4.5, 0, Math.PI * 2); context.fill(); context.stroke();
   }
   if (world.forester.mode !== 'absent') { context.fillStyle = markerColors.forester; context.strokeStyle = '#fff'; context.lineWidth = 1.5; context.fillRect(projectX(world.forester.position.x) - 5, projectZ(world.forester.position.z) - 5, 10, 10); context.strokeRect(projectX(world.forester.position.x) - 5, projectZ(world.forester.position.z) - 5, 10, 10); }
 }
@@ -430,9 +443,8 @@ let lastAnimalScoreKey = '';
 export function updateAnimalDiscoveries(world: ForestWorld, camera: THREE.Camera, showMarks: boolean): void {
   const found = world.discoveries;
   element('animal-score-value').textContent = String(found.score);
-  const populations = new Map<AnimalKind, number>();
-  for (const animal of world.wildlife) populations.set(animal.kind, (populations.get(animal.kind) ?? 0) + 1);
-  element('animal-found-count').textContent = `${found.individuals.size} / ${world.wildlife.length}`;
+  const populations = world.animalCensus();
+  element('animal-found-count').textContent = `${found.individuals.size} / ${world.animalTotal}`;
   const scoreKey = JSON.stringify([found.score, [...populations]]);
   if (lastAnimalScoreKey !== scoreKey) {
     lastAnimalScoreKey = scoreKey;
@@ -480,7 +492,7 @@ export function wireLanguageChoice(): void {
 }
 
 /** Top-bar fish counter: fish landed so far. */
-export function updateFishHud(basket: FishBasket): void { element('fish-count').textContent = `${basket.summary.length} / ${lakeFish.length}`; }
+export function updateFishHud(basket: FishBasket): void { element('fish-count').textContent = `${basket.count} / ${lakeStockTotal}`; }
 
 /** A landed fish: its name, size, weight and points. */
 export function showFishFeedback(fish: FishCatch): void {

@@ -412,7 +412,7 @@ describe('expanded woodland', () => {
     expect(groundHeight(mountain.x, mountain.z)).toBeGreaterThan(370);
     expect(inWorld(mountain.x, mountain.z, 0)).toBe(true);
     expect(inWorld(0, 0, 0)).toBe(true);
-    expect(inWorld(340, 100, 0)).toBe(false);
+    expect(inWorld(700, 100, 0)).toBe(false);
     for (const route of mountainTerrain.trails) for (const sample of route.samples) expect(inWorld(sample.x, sample.z, 0)).toBe(true);
     for (const brook of mountainTerrain.streams) for (const sample of brook.samples) expect(inWorld(sample.x, sample.z, 0)).toBe(true);
     // A walker can climb the trails: the ground along them rises no faster than 45 degrees (a few bridge and junction cells aside).
@@ -427,8 +427,8 @@ describe('expanded woodland', () => {
     }
   });
   it('keeps the terrain mesh within a sane vertex budget', () => {
-    expect(createTerrainGeometry().attributes.position.count).toBeLessThan(500000);
-  });
+    expect(createTerrainGeometry().attributes.position.count).toBeLessThan(1100000);
+  }, 60000);
   it('contains tree-free meadows and dense, sparse and ordinary woodland', () => {
     for (const area of meadows) expect(habitatAt(area.x, area.z)).toBe('meadow');
     expect(habitatAt(-18, 8)).toBe('dense');

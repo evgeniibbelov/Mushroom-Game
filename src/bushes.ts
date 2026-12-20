@@ -121,6 +121,8 @@ export class BushLayer {
   private readonly scale = new THREE.Vector3();
   private readonly scene: THREE.Scene;
   private readonly bushes: Bush[];
+  private readonly far: THREE.InstancedMesh;
+  private readonly farTint = new THREE.Color();
   private readonly ground: (x: number, z: number) => number;
 
   constructor(scene: THREE.Scene, bushes: Bush[], models: Record<BushKind, BushModel>, ground: (x: number, z: number) => number) {
@@ -136,6 +138,9 @@ export class BushLayer {
         scene.add(mesh);
       });
     }
+    // Bushes beyond the detailed range are drawn as soft blobs in their own colour, so the scrub never pops in or out with distance.
+    this.far = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ roughness: 1 }), Math.max(1, bushes.length));
+    this.far.frustumCulled = false; this.far.count = 0; this.far.setColorAt(0, new THREE.Color('#ffffff')); scene.add(this.far);
     this.cull(new THREE.Vector3(0, 0, 26), false);
   }
 
@@ -144,9 +149,15 @@ export class BushLayer {
     const range = low ? 36 : 60, full = low ? 11 : 16, medium = low ? 20 : 34;
     const counts = new Map<string, number>();
     for (const mesh of this.meshes.values()) mesh.count = 0;
+    let farCount = 0;
     for (const bush of this.bushes) {
       const distance = Math.hypot(bush.x - position.x, bush.z - position.z) - bush.radius;
-      if (distance > range) continue;
+      if (distance > range) {
+        this.scale.set(bush.radius * 0.9, Math.max(0.2, bush.height * 0.5), bush.radius * 0.9);
+        this.matrix.compose(new THREE.Vector3(bush.x, this.ground(bush.x, bush.z) + bush.height * 0.4, bush.z), new THREE.Quaternion(), this.scale);
+        this.far.setMatrixAt(farCount, this.matrix); this.far.setColorAt(farCount, this.farTint.copy(bush.sprigs[0]?.color ?? this.farTint.set('#4f6b2d')).multiplyScalar(0.85)); farCount++;
+        continue;
+      }
       const share = distance < full ? 1 : distance < medium ? 0.5 : 0.22;
       const visible = Math.ceil(bush.sprigs.length * share);
       for (let index = 0; index < visible; index++) {
@@ -159,6 +170,7 @@ export class BushLayer {
         counts.set(key, slot + 1);
       }
     }
+    this.far.count = farCount; this.far.instanceMatrix.needsUpdate = true; if (this.far.instanceColor) this.far.instanceColor.needsUpdate = true;
     for (const [key, mesh] of this.meshes) {
       mesh.count = counts.get(key) ?? 0;
       mesh.instanceMatrix.needsUpdate = true;

@@ -43,7 +43,7 @@ export interface TreeModel {
   climb?: { surface: TreeClimbSurface; route: BarkRoute; perch: THREE.Vector3 };
 }
 
-const isWood = (material: THREE.Material) => /trunk|bark|branch/i.test(material.name);
+export const isWood = (material: THREE.Material) => /trunk|bark|branch/i.test(material.name);
 
 /** Pull the meshes under one named node into a flat list with the node's transform baked in. */
 function collect(root: THREE.Object3D, name: string): TreePart[] {

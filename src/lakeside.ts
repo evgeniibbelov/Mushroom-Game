@@ -4,7 +4,10 @@ import { isLakeside, lakesideKinds } from './lakeside-types';
 import type { LakesideKind, LakesideModel } from './lakeside-types';
 import { buildWaterModels } from './lakeside-models-water';
 import { buildMammalModels } from './lakeside-models-mammals';
+import { createPhotoLakesideMammal } from './wildlife-photo';
+import { hybridLakesideBird } from './bird-photo';
 import { buildBirdModels } from './lakeside-models-birds';
+import { HeronPrey } from './heron-hunt';
 
 /**
  * The lake's own animals: herons and egrets wading in the shallows, ducks, swans and a cygnet on the water, otters that swim and run along the
@@ -48,7 +51,7 @@ const archetypeOf = (kind: LakesideKind): Archetype => kind === 'grey-heron' || 
   : kind === 'otter' ? 'otter' : kind === 'badger' ? 'walker' : kind === 'osprey' ? 'osprey' : kind === 'kingfisher' ? 'kingfisher' : 'ground-bird';
 
 /** How deep each swimmer sits (m below the waterline of its feet's level), and its cruising and fleeing speeds (m/s). */
-const swimDrop: Partial<Record<LakesideKind, number>> = { 'mallard-drake': 0.07, 'mallard-duck': 0.07, 'mute-swan': 0.17, 'swan-cygnet': 0.05, otter: 0.07 };
+const swimDrop: Partial<Record<LakesideKind, number>> = { 'mallard-drake': 0.16, 'mallard-duck': 0.16, 'mute-swan': 0.29, 'swan-cygnet': 0.07, otter: 0.3 };
 const speeds: Record<LakesideKind, { walk: number; flee: number; fly: number }> = {
   'grey-heron': { walk: 0.35, flee: 0.9, fly: 9 }, 'great-egret': { walk: 0.35, flee: 0.9, fly: 9.5 },
   'mallard-drake': { walk: 0.8, flee: 4.5, fly: 15 }, 'mallard-duck': { walk: 0.8, flee: 4.5, fly: 15 },
@@ -58,20 +61,27 @@ const speeds: Record<LakesideKind, { walk: number; flee: number; fly: number }> 
   osprey: { walk: 0, flee: 0, fly: 11 }, kingfisher: { walk: 0, flee: 0, fly: 13 },
 };
 
-type State = 'idle' | 'wander' | 'forage' | 'strike' | 'dabble' | 'rest' | 'fly' | 'land' | 'flee' | 'dive' | 'under' | 'perch' | 'circle' | 'plunge' | 'climb' | 'groom';
+type State = 'idle' | 'wander' | 'forage' | 'strike' | 'dabble' | 'rest' | 'fly' | 'land' | 'flee' | 'dive' | 'under' | 'perch' | 'circle' | 'plunge' | 'climb' | 'groom' | 'stalk' | 'freeze' | 'swallow';
 interface Flight { from: THREE.Vector3; to: THREE.Vector3; t: number; duration: number; peak: number; onLand: State }
 interface Creature {
   kind: LakesideKind; archetype: Archetype; animal: AnimalInstance; model: LakesideModel; parts: Record<string, THREE.Object3D | undefined>;
   x: number; z: number; y: number; heading: number; speed: number; state: State; timer: number; phase: number; seed: number;
   target?: { x: number; z: number }; flight?: Flight;
   fold: number; flap: number; lift: number; neck: number; head: number; headYaw: number; jaw: number; pitch: number; roll: number; tipUp: number; sink: number;
+  /** A heron's quarry while it hunts, and whether its strike has already landed. */
+  prey?: HeronPrey; struck?: boolean;
   mother?: Creature; mate?: Creature; callAt: number; nextCallAt: number; stride: number; perch?: { x: number; z: number; y: number }; orbit?: number; notice: number;
 }
 
 const TAU = Math.PI * 2;
+const huntStates: State[] = ['stalk', 'freeze', 'strike', 'swallow'];
+const strikeLength = 0.9;
 const angleDifference = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 const smooth = (value: number, from: number, to: number) => { const t = Math.min(1, Math.max(0, (value - from) / (to - from))); return t * t * (3 - 2 * t); };
 const approach = (current: number, target: number, rate: number, delta: number) => current + (target - current) * Math.min(1, rate * delta);
+
+/** The reach of a heron's strike: how close to its quarry it creeps before it freezes, and how far the neck darts. Tuned against the model in lakeside.test.ts. */
+const herons = { reach: 0.65, dart: 1.5 };
 
 export class LakesideLife {
   readonly creatures: Creature[] = [];
@@ -80,6 +90,8 @@ export class LakesideLife {
   private readonly group = new THREE.Group();
   private elapsed = 0;
   private posts: { x: number; z: number; y: number }[] = [];
+  /** Hunts begun so far: they alternate between fish and frogs so both are seen. */
+  private hunts = 0;
 
   constructor(parent: THREE.Object3D, field: LakesideField, random: () => number) {
     this.field = field; this.random = random;
@@ -87,7 +99,8 @@ export class LakesideLife {
     const builders: Record<string, () => LakesideModel> = { ...buildWaterModels, ...buildMammalModels, ...buildBirdModels };
     let swan: Creature | undefined, drake: Creature | undefined;
     for (const kind of lakesideKinds) for (let index = 0; index < lakesidePopulation[kind]; index++) {
-      const model = builders[kind]();
+      const model = (kind === 'otter' || kind === 'badger' ? createPhotoLakesideMammal(kind) : undefined) ?? builders[kind]();
+      hybridLakesideBird(kind, model);
       model.group.rotation.order = 'YXZ'; model.group.userData.animalKind = kind; this.group.add(model.group);
       const parts: Record<string, THREE.Object3D | undefined> = {};
       model.group.traverse(object => { if (object.name && parts[object.name] === undefined) parts[object.name] = object; });
@@ -115,6 +128,7 @@ export class LakesideLife {
     for (let attempt = 0; attempt < 12; attempt++) { const spot = field.bankSpot(random); this.posts.push({ ...spot, y: field.ground(spot.x, spot.z) }); }
     let swanSpot = field.waterSpot(random);
     for (const c of this.creatures) {
+      this.dropPrey(c);
       let spot: { x: number; z: number };
       switch (c.archetype) {
         case 'wader': spot = field.shallowSpot(random); break;
@@ -228,6 +242,11 @@ export class LakesideLife {
       c.notice = approach(c.notice, animal.mood === 'alert' ? 0.6 : 0, 3, delta);
       if (animal.mood === 'fleeing' && c.state !== 'fly' && c.state !== 'flee' && c.state !== 'dive' && c.state !== 'under' && c.state !== 'land' && c.archetype !== 'osprey') this.flee(c, viewer);
       this.think(c, delta, viewer, distance, hooks);
+      // A creature that has noticed the walker and is standing still turns to look at them.
+      if (animal.mood === 'alert' && c.speed < 0.3 && !['fly', 'flee', 'dive', 'plunge', 'climb', 'circle', 'under', 'land', 'strike', 'stalk', 'freeze', 'swallow'].includes(c.state)) {
+        const wanted = Math.atan2(viewer.x - c.x, viewer.z - c.z);
+        c.heading += angleDifference(wanted, c.heading) * Math.min(1, delta * 2.5);
+      }
       this.pose(c, delta);
     }
   }
@@ -239,9 +258,10 @@ export class LakesideLife {
     if (hooks && this.elapsed > c.nextCallAt && c.state !== 'fly' && c.state !== 'under' && distance < 60 && c.kind !== 'otter') {
       c.nextCallAt = this.elapsed + 18 + random() * 40; c.callAt = this.elapsed; c.animal.mesh.userData.callAt = this.elapsed; hooks.cry(c.animal, distance, false);
     }
+    if (c.prey && !huntStates.includes(c.state)) this.dropPrey(c);
     if (c.state === 'fly') { this.fly(c, delta, hooks); return; }
     switch (c.archetype) {
-      case 'wader': this.wader(c, delta); break;
+      case 'wader': this.wader(c, delta, hooks); break;
       case 'floater': this.floater(c, delta, viewer); break;
       case 'otter': this.otter(c, delta, hooks); break;
       case 'walker': this.walker(c, delta); break;
@@ -257,28 +277,88 @@ export class LakesideLife {
     return this.steer(c, Math.atan2(c.target.x - c.x, c.target.z - c.z), speed, delta);
   }
 
-  private wader(c: Creature, delta: number): void {
+  private dropPrey(c: Creature): void {
+    if (!c.prey) return;
+    this.group.remove(c.prey.group); c.prey = undefined; c.struck = false;
+  }
+
+  /** Looks for a fish in the shallows ahead, or a frog at the water's edge, and starts stalking it. */
+  private startHunt(c: Creature): boolean {
+    const { field, random } = this, kind = this.hunts % 2 === 0 ? 'fish' : 'frog';
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const angle = c.heading + (random() - 0.5) * 1.8, reach = 2.4 + random() * 2.2;
+      const x = c.x + Math.sin(angle) * reach, z = c.z + Math.cos(angle) * reach, shore = field.shore(x, z);
+      const fits = kind === 'fish' ? shore < -0.5 && shore > -2.0 : shore > -0.2 && shore < 0.8;
+      if (!fits || !this.canStand(c, x, z, false)) continue;
+      this.hunts++;
+      c.prey = new HeronPrey(kind, x, z, field.waterLevel, field.ground(x, z), random()); c.struck = false;
+      this.group.add(c.prey.group); c.state = 'stalk'; c.timer = 18;
+      return true;
+    }
+    return false;
+  }
+
+  private faceTowards(c: Creature, x: number, z: number, delta: number): void {
+    const diff = angleDifference(Math.atan2(x - c.x, z - c.z), c.heading);
+    c.heading += Math.sign(diff) * Math.min(Math.abs(diff), 3 * delta);
+  }
+
+  private wader(c: Creature, delta: number, hooks?: LakesideHooks): void {
     const { random, field } = this;
+    const hunting = huntStates.includes(c.state), prey = c.prey;
+    c.pitch = approach(c.pitch, c.state === 'strike' ? 0.4 : c.state === 'freeze' ? 0.15 : 0, 6, delta);
     switch (c.state) {
       case 'idle': case 'groom':
         c.speed = approach(c.speed, 0, 5, delta);
         if (c.timer <= 0) {
           const roll = random();
-          if (roll < 0.45) { c.state = 'wander'; c.timer = 6 + random() * 10; c.target = { x: c.x + (random() - 0.5) * 8, z: c.z + (random() - 0.5) * 8 }; if (!this.canStand(c, c.target.x, c.target.z, false)) c.target = field.shallowSpot(random); }
-          else if (roll < 0.75) { c.state = 'strike'; c.timer = 1.8; }
-          else { c.state = 'idle'; c.timer = 5 + random() * 12; }
+          if (roll < 0.3) { c.state = 'wander'; c.timer = 6 + random() * 10; c.target = { x: c.x + (random() - 0.5) * 8, z: c.z + (random() - 0.5) * 8 }; if (!this.canStand(c, c.target.x, c.target.z, false)) c.target = field.shallowSpot(random); }
+          else if (roll < 0.85 && this.startHunt(c)) { /* stalking */ }
+          else { c.state = 'idle'; c.timer = 3 + random() * 6; }
         }
         break;
       case 'wander':
-        if (!this.wander(c, delta, () => c.target!, speeds[c.kind].walk) || c.timer <= 0) { c.state = 'idle'; c.timer = 4 + random() * 9; }
+        if (!this.wander(c, delta, () => c.target!, speeds[c.kind].walk) || c.timer <= 0) { c.state = 'idle'; c.timer = 2 + random() * 5; }
         break;
-      case 'strike':
-        // A long stillness, then the neck darts down at the water.
-        c.speed = approach(c.speed, 0, 5, delta);
-        if (c.timer <= 0) { c.state = 'idle'; c.timer = 3 + random() * 8; }
+      case 'stalk': {
+        if (!prey || prey.state !== 'live' || c.timer <= 0) { this.dropPrey(c); c.state = 'idle'; c.timer = 3; break; }
+        const gap = Math.hypot(prey.x - c.x, prey.z - c.z);
+        if (gap > herons.reach) {
+          // Slow, deliberate steps toward the quarry, the neck drawn in.
+          if (!this.steer(c, Math.atan2(prey.x - c.x, prey.z - c.z), speeds[c.kind].walk * 0.55, delta, 3)) c.timer -= delta * 2;
+        } else { c.speed = approach(c.speed, 0, 6, delta); c.state = 'freeze'; c.timer = 1.4 + random() * 1.6; }
+        break;
+      }
+      case 'freeze':
+        // Motionless, eyes on the prey; then the strike.
+        c.speed = approach(c.speed, 0, 6, delta);
+        if (!prey || prey.state !== 'live') { this.dropPrey(c); c.state = 'idle'; c.timer = 3; break; }
+        this.faceTowards(c, prey.x, prey.z, delta);
+        if (c.timer <= 0) { c.state = 'strike'; c.timer = strikeLength; c.struck = false; }
+        break;
+      case 'strike': {
+        c.speed = approach(c.speed, 0, 8, delta);
+        if (!prey) { c.state = 'idle'; c.timer = 3; break; }
+        if (prey.state === 'live') this.faceTowards(c, prey.x, prey.z, delta * 2);
+        if (!c.struck && c.timer <= strikeLength * 0.5) {
+          c.struck = true;
+          if (prey.kind === 'fish') hooks?.splash(prey.x, field.waterLevel, prey.z, 0.3);
+          if (random() < 0.8) prey.grab(); else prey.flee(c);
+        }
+        if (c.timer <= 0) {
+          if (prey.state === 'held') { c.state = 'swallow'; c.timer = 2.6; } else { c.state = 'idle'; c.timer = 2 + random() * 3; if (prey.state === 'gone') this.dropPrey(c); }
+        }
+        break;
+      }
+      case 'swallow':
+        c.speed = approach(c.speed, 0, 8, delta);
+        if (c.timer <= 0) { this.dropPrey(c); c.state = 'idle'; c.timer = 4 + random() * 6; }
         break;
       case 'flee': c.state = 'idle'; break;
     }
+    void hunting;
+    // A missed prey that has bolted out of sight is forgotten once the heron has straightened up.
+    if (c.prey && c.prey.state === 'gone' && c.state === 'idle') this.dropPrey(c);
   }
 
   private floater(c: Creature, delta: number, viewer: THREE.Vector3): void {
@@ -474,6 +554,18 @@ export class LakesideLife {
     }
   }
 
+  /** Keeps the quarry living in the water, or in the beak and sliding down the neck once it is seized. */
+  private posePrey(c: Creature, delta: number): void {
+    const prey = c.prey!;
+    prey.group.visible = c.animal.mesh.visible && prey.state !== 'gone';
+    if (prey.state === 'held' && c.parts.head && c.parts.neck) {
+      c.animal.mesh.updateMatrixWorld(true);
+      const tip = c.parts.head.localToWorld(new THREE.Vector3(0, -0.004, 0.17)), throat = c.parts.neck.localToWorld(new THREE.Vector3(0, 0.06, 0.05));
+      const progress = c.state === 'swallow' ? 1 - c.timer / 2.6 : 0;
+      prey.hold(tip, throat, progress, delta, c.heading);
+    } else prey.update(delta);
+  }
+
   // --- Posing -------------------------------------------------------------------------------------------------------
 
   private pose(c: Creature, delta: number): void {
@@ -526,8 +618,13 @@ export class LakesideLife {
     const alert = c.notice, calling = this.elapsed - c.callAt < 0.9 ? Math.sin(Math.min(1, (this.elapsed - c.callAt) / 0.9) * Math.PI) : 0;
     let neck = 0, head = 0, yaw = Math.sin(t * 0.6) * 0.18 * (1 - alert);
     if (c.archetype === 'wader') {
-      neck = alert * -0.32 + (c.state === 'strike' ? Math.sin(Math.min(1, (1 - c.timer / 1.8)) * Math.PI) ** 6 * 1.25 : 0);
-      head = -neck * 0.4;
+      const strikeK = c.state === 'strike' ? 1 - c.timer / strikeLength : 0;
+      neck = alert * -0.32;
+      if (c.state === 'stalk') neck = 0.35 + Math.sin(t * 1.5) * 0.04;
+      else if (c.state === 'freeze') neck = 0.75 + Math.sin(t * 2.2) * 0.03;
+      else if (c.state === 'strike') neck = 0.75 + Math.sin(Math.min(1, strikeK) * Math.PI) ** 3 * herons.dart * (strikeK > 0.5 && c.prey?.state === 'held' ? 0.55 : 1);
+      else if (c.state === 'swallow') neck = -0.4 + Math.sin(t * 9) * 0.06;
+      head = c.state === 'swallow' ? 0.5 : -neck * 0.4;
       if (c.state === 'flee' || flying) neck = flying ? -0.45 : 0;
     } else if (c.archetype === 'floater') {
       neck = alert * -0.25 + (c.tipUp > 0 ? c.tipUp * 0.9 : 0) + Math.sin(t * 0.8) * 0.04; head = -neck * 0.3;
@@ -540,8 +637,15 @@ export class LakesideLife {
     c.neck = approach(c.neck, neck, 8, delta); c.head = approach(c.head, head, 8, delta); c.headYaw = approach(c.headYaw, yaw, 4, delta);
     if (parts.neck) parts.neck.rotation.x = c.neck;
     if (parts.head) { parts.head.rotation.x = c.head; parts.head.rotation.y = c.headYaw; }
-    if (parts.jaw) parts.jaw.rotation.x = calling * (c.archetype === 'walker' ? 0.7 : 0.55);
+    if (parts.jaw) {
+      // Watching the walker, a bird opens its beak now and then, as if about to call.
+      const gape = alert > 0.3 && !flying ? Math.max(0, Math.sin(t * 1.9)) ** 5 * 0.35 : 0;
+      const swallowing = c.state === 'swallow' ? Math.max(0, Math.sin(t * 9)) * 0.45 : c.state === 'strike' ? 0.4 : 0;
+      parts.jaw.rotation.x = Math.max(calling * (c.archetype === 'walker' ? 0.7 : 0.55), gape, swallowing);
+    }
     if (parts.tail) parts.tail.rotation.x = c.archetype === 'otter' ? Math.sin(t * 3) * 0.1 : c.archetype === 'floater' ? (c.tipUp > 0 ? 0.3 : Math.sin(t * 5) * (calling ? 0.2 : 0.02)) : Math.sin(t * 1.5) * 0.05 + (flying ? 0.2 : 0);
     if (parts.body && c.archetype === 'walker' && moving) parts.body.rotation.z = Math.sin(c.stride * TAU) * 0.04;
+    if (c.prey) this.posePrey(c, delta);
+    (mesh.userData.hybrid as ((flying: boolean, wet: boolean) => void) | undefined)?.(flying, wet);
   }
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createPhotoCamel } from './desert-photo';
+import { createPhotoBeetle, createPhotoDesertSuslik, createPhotoLizard, createPhotoScorpion, createPhotoTarantula } from './desert-critters-photo';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { LegRig, Quadruped } from './highland-models';
 
@@ -209,7 +210,9 @@ export function createProceduralCamel(kind: CamelKind, seed = 1): CamelRig {
 // ---------------------------------------------------------------------------------------------------------------------------------
 
 export interface ScorpionRig {
-  root: THREE.Group; body: THREE.Group; tail: THREE.Object3D[]; claws: THREE.Object3D[]; clawTips: THREE.Object3D[]; legs: THREE.Object3D[]; sting: THREE.Object3D; length: number; scale: number;
+  root: THREE.Group; body: THREE.Object3D; tail: THREE.Object3D[]; claws: THREE.Object3D[]; clawTips: THREE.Object3D[]; legs: THREE.Object3D[]; sting: THREE.Object3D; length: number; scale: number;
+  /** True for the skinned photographic mesh (its bones rest in the pose of the scan, so poses are offsets from it). */
+  photo?: boolean;
 }
 
 const scorpionSpec: Record<ScorpionKind, { scale: number; shell: string; tail: string; claw: string; band: string }> = {
@@ -219,7 +222,10 @@ const scorpionSpec: Record<ScorpionKind, { scale: number; shell: string; tail: s
 };
 
 /** A scorpion about 11 cm long at scale 1: carapace with two eyes, seven-plated abdomen, five-jointed curved tail with a sting, jointed claws and four pairs of legs. */
-export function createScorpion(kind: ScorpionKind): ScorpionRig {
+/** A scorpion: the photographic skinned mesh once loaded, otherwise the procedural one. */
+export const createScorpion = (kind: ScorpionKind): ScorpionRig => createPhotoScorpion(kind) ?? createProceduralScorpion(kind);
+
+export function createProceduralScorpion(kind: ScorpionKind): ScorpionRig {
   const spec = scorpionSpec[kind], root = new THREE.Group(); root.name = kind;
   const shell = solid(spec.shell, 0.35, { metalness: 0.08 }), tailMaterial = solid(spec.tail, 0.35, { metalness: 0.08 }), claw = solid(spec.claw, 0.4), band = solid(spec.band, 0.4), black = solid('#120e08', 0.2);
   const body = new THREE.Group(); body.position.y = 0.012; body.scale.setScalar(spec.scale); root.add(body);
@@ -274,10 +280,13 @@ export function createScorpion(kind: ScorpionKind): ScorpionRig {
 // ---------------------------------------------------------------------------------------------------------------------------------
 
 export interface LizardRig {
-  root: THREE.Group; body: THREE.Group; neck: THREE.Group; head: THREE.Group; jaw: THREE.Group; tongue: THREE.Group; tail: THREE.Group[]; legs: { hip: THREE.Group; lower: THREE.Group; front: boolean; side: 1 | -1 }[]; length: number;
+  root: THREE.Group; body: THREE.Object3D; neck: THREE.Object3D; head: THREE.Object3D; jaw: THREE.Object3D; tongue: THREE.Group; tail: THREE.Object3D[]; legs: { hip: THREE.Object3D; lower: THREE.Object3D; front: boolean; side: 1 | -1 }[]; photo?: boolean; length: number;
 }
 
-export function createLizard(kind: 'monitor' | 'agama', seed = 1): LizardRig {
+/** The grey monitor or the steppe agama: photographic once loaded, otherwise procedural. */
+export const createLizard = (kind: 'monitor' | 'agama', seed = 1): LizardRig => createPhotoLizard(kind) ?? createProceduralLizard(kind, seed);
+
+export function createProceduralLizard(kind: 'monitor' | 'agama', seed = 1): LizardRig {
   const monitor = kind === 'monitor', root = new THREE.Group(); root.name = monitor ? 'Desert monitor' : 'Steppe agama';
   // Monitor: 1.1 m, sand-grey with brown cross-bands and a pale belly. Agama: 0.28 m, grey-brown with a blue-grey throat.
   const top = monitor ? '#b4a07a' : '#9d8f74', under = monitor ? '#e0d4b4' : '#cfc3a5', mark = monitor ? '#6e5a3a' : '#5b4c3a';
@@ -339,10 +348,12 @@ export function createLizard(kind: 'monitor' | 'agama', seed = 1): LizardRig {
 // Tarantula, beetles, suslik
 // ---------------------------------------------------------------------------------------------------------------------------------
 
-export interface CrawlerRig { root: THREE.Group; body: THREE.Group; legs: THREE.Group[]; extra: THREE.Object3D[]; }
+export interface CrawlerRig { root: THREE.Group; body: THREE.Object3D; legs: THREE.Object3D[]; extra: THREE.Object3D[]; photo?: boolean }
 
 /** A tarantula (the southern Russian wolf spider): hairy brown-grey, a pale-banded body with a dark belly, long legs raised on tiptoe. */
-export function createTarantula(): CrawlerRig {
+export const createTarantula = (): CrawlerRig => createPhotoTarantula() ?? createProceduralTarantula();
+
+export function createProceduralTarantula(): CrawlerRig {
   const root = new THREE.Group(); root.name = 'Tarantula';
   const fur = solid('#7a6448', 1), pale = solid('#a58b66', 1), dark = solid('#2c2318', 0.8), eye = solid('#050505', 0.1, { metalness: 0.3 });
   const body = new THREE.Group(); body.position.y = 0.025; body.scale.setScalar(1.7); root.add(body);
@@ -359,7 +370,9 @@ export function createTarantula(): CrawlerRig {
 }
 
 /** Scarab (black, shining, with a ball of dung it rolls backward) or the long-legged darkling beetle (matt black, lifts its tail when alarmed). */
-export function createBeetle(kind: 'scarab' | 'darkling-beetle'): CrawlerRig {
+export const createBeetle = (kind: 'scarab' | 'darkling-beetle'): CrawlerRig => createPhotoBeetle(kind) ?? createProceduralBeetle(kind);
+
+export function createProceduralBeetle(kind: 'scarab' | 'darkling-beetle'): CrawlerRig {
   const scarab = kind === 'scarab', root = new THREE.Group(); root.name = scarab ? 'Scarab beetle' : 'Darkling beetle';
   const shell = solid(scarab ? '#15130f' : '#26221c', scarab ? 0.18 : 0.55, { metalness: scarab ? 0.35 : 0.1 }), dark = solid('#0c0a07', 0.4);
   const body = new THREE.Group(); body.position.y = scarab ? 0.01 : 0.017; body.scale.setScalar(scarab ? 1.7 : 1.6); root.add(body);
@@ -378,10 +391,12 @@ export function createBeetle(kind: 'scarab' | 'darkling-beetle'): CrawlerRig {
   return { root, body, legs, extra };
 }
 
-export interface SuslikRig { root: THREE.Group; body: THREE.Group; head: THREE.Group; tail: THREE.Group; arms: THREE.Group[]; feet: THREE.Group[]; jaw: THREE.Group }
+export interface SuslikRig { root: THREE.Group; body: THREE.Object3D; head: THREE.Object3D; tail: THREE.Object3D; arms: THREE.Object3D[]; feet: THREE.Object3D[]; jaw: THREE.Object3D; /** Hip height of the photographic squirrel; the procedural one stands at 0.075. */ stand?: number; photo?: boolean }
 
 /** Ground squirrel: sandy back finely flecked with pale spots, pale belly, big dark eyes, short ears, a short tail; it stands on its hind legs to look around. */
-export function createSuslik(seed = 1): SuslikRig {
+export const createSuslik = (seed = 1): SuslikRig => createPhotoDesertSuslik() ?? createProceduralSuslik(seed);
+
+export function createProceduralSuslik(seed = 1): SuslikRig {
   const root = new THREE.Group(); root.name = 'Ground squirrel';
   const fleck = canvasOf(128, (context, size) => {
     const random = generator(seed + 99);
@@ -413,9 +428,36 @@ export function createSuslik(seed = 1): SuslikRig {
 /** A burrow: a low mound of dug-out sand and gravel with a dark hole. */
 export function createBurrow(seed = 1): THREE.Group {
   const random = generator(seed * 17 + 1), group = new THREE.Group(); group.name = 'burrow';
-  const mound = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.42, 0.11, 0.38), solid('#cdb083', 1)); mound.rotation.y = random() * 6; mound.position.y = -0.01; mound.receiveShadow = true; group.add(mound);
-  const hole = new THREE.Mesh(new THREE.CircleGeometry(0.1, 14).rotateX(-Math.PI / 2), solid('#120d08', 1)); hole.position.set(0.06, 0.098, 0.02); hole.scale.set(1, 1, 0.9); hole.rotation.y = 0.3; group.add(hole);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.018, 6, 14).rotateX(Math.PI / 2), solid('#b89a6a', 1)); rim.position.copy(hole.position); rim.position.y -= 0.0; group.add(rim);
-  for (let index = 0; index < 5; index++) { const pebble = new THREE.Mesh(new THREE.DodecahedronGeometry(0.012 + random() * 0.012), solid('#9d8b72', 1)); pebble.position.set((random() - 0.5) * 0.5, 0.012, (random() - 0.5) * 0.45); group.add(pebble); }
+  // A heap of dug-out earth: an irregular mound, paler where the sun has dried it and darker where the soil is fresh, with a fan of spoil thrown out on one side.
+  const mound = new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), position = mound.getAttribute('position'), colours = new Float32Array(position.count * 3), fresh = new THREE.Color('#8f7650'), dry = new THREE.Color('#d6bd91'), mix = new THREE.Color();
+  const phase = random() * 6;
+  for (let index = 0; index < position.count; index++) {
+    const x = position.getX(index), y = position.getY(index), z = position.getZ(index), angle = Math.atan2(z, x);
+    const lump = 1 + 0.13 * Math.sin(angle * 3 + phase) + 0.07 * Math.sin(angle * 7 + phase * 2) + 0.05 * Math.sin(x * 9 + z * 7 + phase);
+    position.setXYZ(index, x * 0.52 * lump, y * 0.14 * (0.9 + 0.2 * Math.sin(angle * 2 + phase)), z * 0.46 * lump);
+    mix.copy(dry).lerp(fresh, Math.pow(Math.max(0, y), 1.6) * 0.8 + random() * 0.08); colours[index * 3] = mix.r; colours[index * 3 + 1] = mix.g; colours[index * 3 + 2] = mix.b;
+  }
+  mound.setAttribute('color', new THREE.BufferAttribute(colours, 3)); mound.computeVertexNormals();
+  const heap = new THREE.Mesh(mound, new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 1 })); heap.position.y = -0.015; heap.receiveShadow = true; heap.castShadow = true; group.add(heap);
+  const loose = solid('#cbb286', 1);
+  for (let index = 0; index < 5; index++) {
+    const spill = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.16 + random() * 0.12, 0.03 + random() * 0.02, 0.1 + random() * 0.08), loose);
+    const angle = (random() - 0.5) * 1.6 + 0.5; spill.position.set(Math.cos(angle) * (0.5 + random() * 0.18), -0.012, Math.sin(angle) * (0.4 + random() * 0.2)); spill.rotation.y = random() * 3; spill.receiveShadow = true; group.add(spill);
+  }
+  // The entrance, on the mound's slope: a dark mouth in a worn lip, with a throat that runs down into the earth.
+  const entrance = { x: -0.14, z: 0.02, top: 0.122 };
+  const mouth = new THREE.Group(); mouth.position.set(entrance.x, entrance.top, entrance.z); mouth.rotation.set(0, 0.4 + random() * 0.6, 0); group.add(mouth);
+  const lip = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.03, 7, 18).rotateX(Math.PI / 2).scale(1, 0.7, 0.85), solid('#a98d62', 1)); lip.position.y = -0.005; lip.castShadow = true; mouth.add(lip);
+  const dark = new THREE.MeshBasicMaterial({ color: '#0b0805' });
+  const throat = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.075, 0.24, 14, 1, true).translate(0, -0.12, 0), new THREE.MeshBasicMaterial({ color: '#150f09', side: THREE.BackSide })); throat.rotation.x = -0.25; mouth.add(throat);
+  const gap = new THREE.Mesh(new THREE.CircleGeometry(0.088, 16).rotateX(-Math.PI / 2).scale(1, 1, 0.8), dark); gap.position.y = 0.0; mouth.add(gap);
+  // Pebbles, dry stems, droppings and a few husks round the mound.
+  for (let index = 0; index < 7; index++) { const pebble = new THREE.Mesh(new THREE.DodecahedronGeometry(0.01 + random() * 0.016, 0), solid(random() > 0.5 ? '#9d8b72' : '#b4a487', 1)); pebble.position.set((random() - 0.5) * 0.95, 0.008, (random() - 0.5) * 0.85); pebble.scale.y = 0.6; pebble.rotation.set(random() * 3, random() * 3, 0); pebble.castShadow = true; group.add(pebble); }
+  const pellet = solid('#3f2f21', 0.9);
+  for (let index = 0; index < 9; index++) { const dropping = new THREE.Mesh(new THREE.SphereGeometry(0.0055, 5, 4).scale(1.6, 0.9, 1), pellet); const angle = random() * Math.PI * 2, radius = 0.3 + random() * 0.3; dropping.position.set(Math.cos(angle) * radius, 0.004, Math.sin(angle) * radius); dropping.rotation.y = random() * 3; group.add(dropping); }
+  const stems: THREE.BufferGeometry[] = [];
+  for (let index = 0; index < 8; index++) { const stem = new THREE.ConeGeometry(0.004, 0.1 + random() * 0.1, 4).translate(0, 0.05, 0).rotateZ((random() - 0.5) * 0.9).rotateY(random() * 6); const angle = random() * Math.PI * 2, radius = 0.35 + random() * 0.3; stem.translate(Math.cos(angle) * radius, 0, Math.sin(angle) * radius); stems.push(stem); }
+  const grass = new THREE.Mesh(mergeGeometries(stems)!, solid('#b3a062', 1)); grass.castShadow = true; group.add(grass);
+  group.userData.entrance = entrance;
   return group;
 }

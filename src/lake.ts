@@ -36,7 +36,9 @@ export function clampToBasin(x: number, z: number, margin = 0): { x: number; z: 
 /** Distance from the lake's centre to its shore in a direction: an ellipse with a wobble, so the outline is not a regular oval. */
 export function shoreRadius(angle: number): number {
   const cos = Math.cos(angle), sin = Math.sin(angle), ellipse = lake.rx * lake.rz / Math.hypot(lake.rz * cos, lake.rx * sin);
-  return ellipse * (1 + 0.07 * Math.sin(angle * 3 + 0.8) + 0.05 * Math.sin(angle * 5 + 2.1) + 0.025 * Math.sin(angle * 9 + 0.3));
+  // A bay where the river arrives: the lake reaches up the river's last stretch, so the two waters join instead of a beach lying between them.
+  const bay = 20 * Math.exp(-(((angle - 0.97) / 0.13) ** 2));
+  return ellipse * (1 + 0.07 * Math.sin(angle * 3 + 0.8) + 0.05 * Math.sin(angle * 5 + 2.1) + 0.025 * Math.sin(angle * 9 + 0.3)) + bay;
 }
 /** Metres from the shoreline: negative in the water, positive on land. */
 export function shoreDistance(x: number, z: number): number {

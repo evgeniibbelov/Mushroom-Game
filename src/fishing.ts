@@ -31,15 +31,24 @@ export const lakeFish: LakeFishInfo[] = [
 export const lakeFishInfo = Object.fromEntries(lakeFish.map(info => [info.kind, info])) as Record<LakeFishKind, LakeFishInfo>;
 export const fishName = (kind: LakeFishKind, russian: boolean) => russian ? lakeFishInfo[kind].russian : lakeFishInfo[kind].english;
 
+/** How long a fish looks when seen on the line and when lying in the basket, in metres: sizes vary with the catch but within a narrow band so every fish can be seen and none overflows the pail. */
+const sizeFactor = (cm: number) => Math.min(1, Math.max(0, (cm - 8) / 102)) ** 0.6;
+export const hangingFishLength = (cm: number) => 0.3 + 0.25 * sizeFactor(cm);
+export const basketFishLength = (cm: number) => 0.14 + 0.16 * sizeFactor(cm);
+
+/** How many of each species the lake holds in all: 72 fish. Every landed fish is gone from the water. */
+export const lakeStock: Record<LakeFishKind, number> = { bleak: 10, ruffe: 5, roach: 6, perch: 6, rudd: 5, crucian: 15, bream: 5, tench: 5, carp: 5, zander: 5, pike: 5 };
+export const lakeStockTotal = Object.values(lakeStock).reduce((sum, count) => sum + count, 0);
+
 /** One landed fish. */
 export interface FishCatch { kind: LakeFishKind; cm: number; grams: number; points: number }
 
-/** How strongly each species is drawn to a spot in the lake: 1 at a haunt's centre, fading to nothing a little beyond its radius. */
+/** How strongly each species is drawn to a spot in the lake: 1 at a haunt's centre, fading to nothing at its edge: a fish bites only inside the circle the fish map draws. */
 export function biteWeights(x: number, z: number): { kind: LakeFishKind; weight: number }[] {
   const result: { kind: LakeFishKind; weight: number }[] = [];
   for (const info of lakeFish) {
     let weight = 0;
-    for (const haunt of info.haunts) weight += Math.max(0, 1 - Math.hypot(x - (lake.x + haunt.dx), z - (lake.z + haunt.dz)) / (haunt.r * 1.25));
+    for (const haunt of info.haunts) weight += Math.max(0, 1 - Math.hypot(x - (lake.x + haunt.dx), z - (lake.z + haunt.dz)) / haunt.r);
     if (weight > 0) result.push({ kind: info.kind, weight });
   }
   return result;
@@ -48,8 +57,8 @@ export function biteWeights(x: number, z: number): { kind: LakeFishKind; weight:
 export type Tackle = 'float' | 'spinning';
 /** What takes a spinner: the predators. The float rod, baited with worm or dough, takes everything but the pike and the zander (the perch takes both). */
 const takesLure: Partial<Record<LakeFishKind, number>> = { pike: 1.2, zander: 1.2, perch: 1.0 };
-export function rollCatch(x: number, z: number, random: () => number, tackle: Tackle = 'float'): FishCatch | null {
-  const weights = biteWeights(x, z).filter(entry => tackle === 'spinning' ? takesLure[entry.kind] !== undefined : takesLure[entry.kind] === undefined || entry.kind === 'perch').map(entry => tackle === 'spinning' ? { ...entry, weight: entry.weight * takesLure[entry.kind]! } : entry), total = weights.reduce((sum, entry) => sum + entry.weight, 0);
+export function rollCatch(x: number, z: number, random: () => number, tackle: Tackle = 'float', available: (kind: LakeFishKind) => boolean = () => true): FishCatch | null {
+  const weights = biteWeights(x, z).filter(entry => available(entry.kind)).filter(entry => tackle === 'spinning' ? takesLure[entry.kind] !== undefined : takesLure[entry.kind] === undefined || entry.kind === 'perch').map(entry => tackle === 'spinning' ? { ...entry, weight: entry.weight * takesLure[entry.kind]! } : entry), total = weights.reduce((sum, entry) => sum + entry.weight, 0);
   if (total <= 0) return null;
   let pick = random() * total, kind = weights[0].kind;
   for (const entry of weights) { pick -= entry.weight; if (pick <= 0) { kind = entry.kind; break; } }
@@ -66,6 +75,7 @@ export class FishBasket {
   add(fish: FishCatch): void { this.catches.push(fish); }
   reset(): void { this.catches.length = 0; }
   get count(): number { return this.catches.length; }
+  countOf(kind: LakeFishKind): number { return this.catches.filter(fish => fish.kind === kind).length; }
   get grams(): number { return this.catches.reduce((sum, fish) => sum + fish.grams, 0); }
   get points(): number { return this.catches.reduce((sum, fish) => sum + fish.points, 0); }
   /** Per species: how many and the biggest. */
@@ -88,6 +98,8 @@ export interface RodHost {
   ripple(x: number, z: number, size: number): void;
   splash(x: number, y: number, z: number, strength: number): void;
   random(): number;
+  /** Whether any fish of the species is still left in the lake. */
+  available?(kind: LakeFishKind): boolean;
 }
 const castSeconds = 0.75, biteWindow = 1.5, landSeconds = 1.1, dropSeconds = 0.6, castMin = 3.5, castMax = 26;
 /** The spinning rod throws a lure much farther, and a strike is sudden and short. */
@@ -162,7 +174,7 @@ export class Rod {
       this.clock += delta;
       if (this.clock >= castSeconds) {
         this.state = 'waiting'; this.clock = 0; this.host.splash(this.bobber.x, lakeLevel, this.bobber.z, 0.5); this.host.ripple(this.bobber.x, this.bobber.z, 0.9);
-        this.fish = rollCatch(this.bobber.x, this.bobber.z, random, this.tackle);
+        this.fish = rollCatch(this.bobber.x, this.bobber.z, random, this.tackle, this.host.available);
         const spinning = this.tackle === 'spinning';
         this.wait = this.fish ? (spinning ? 3.5 + random() * 6 : 3 + random() * 7) : 26; this.nibble = 1 + random() * 2; this.trail = 0;
         this.say(this.fish || spinning ? (spinning ? 'Reel in slowly (hold the mouse button to reel faster)' : 'Wait for a bite') : 'Nothing seems to live here. Try elsewhere on the lake');

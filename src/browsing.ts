@@ -79,7 +79,7 @@ export function advanceBrowse(animal: AnimalInstance, ctx: BrowseContext): boole
       }
       if (!best || random() > 0.75) return undefined;
       ctx.claims.set(best.id, animal);
-      const reach = browseReach[animal.kind] ?? 1, direction = new THREE.Vector3(best.position.x - position.x, 0, best.position.z - position.z).normalize();
+      const reach = (animal.mesh.userData.muzzle as { reach: number } | undefined)?.reach ?? browseReach[animal.kind] ?? 1, direction = new THREE.Vector3(best.position.x - position.x, 0, best.position.z - position.z).normalize();
       browse.site = best.id; browse.face.copy(best.position);
       browse.target.set(best.position.x - direction.x * reach, position.y, best.position.z - direction.z * reach);
       browse.task = 'seek'; animal.wander = undefined;

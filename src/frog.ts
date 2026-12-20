@@ -4,6 +4,7 @@ import type { Tint } from './animal-models';
 import type { WaterField } from './fish';
 import type { PondProps } from './turtle';
 import type { AnimalInstance } from './wildlife';
+import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { frogCallLength, frogPulseGap, frogPulseStart } from './frog-voice';
 
 /**
@@ -175,6 +176,29 @@ function buildTemplate(): THREE.Group {
   return frog;
 }
 
+/**
+ * A scanned bullfrog (CC0 mesh from mint.gg, see ASSET_CREDITS.md) shows while the frog sits; the procedural frog, whose three-joint legs can
+ * stretch out, takes over for a crouch, a leap, a swim stroke or a croak (its vocal sacs live on the procedural body).
+ * Set `useFrogScan` to false to keep the procedural frog throughout.
+ */
+export const useFrogScan = false;
+let photo: { geometry: THREE.BufferGeometry; material: THREE.MeshStandardMaterial } | undefined;
+export async function loadFrogModel(loader: GLTFLoader): Promise<void> {
+  try {
+    const gltf = await loader.loadAsync('/assets/wildlife/american-bullfrog.glb');
+    let mesh: THREE.Mesh | undefined;
+    gltf.scene.traverse(object => { if ((object as THREE.Mesh).isMesh && !mesh) mesh = object as THREE.Mesh; });
+    if (!mesh) return;
+    const geometry = mesh.geometry.clone(); geometry.computeBoundingBox();
+    const box = geometry.boundingBox!, factor = 0.1 / (box.max.z - box.min.z), position = geometry.getAttribute('position') as THREE.BufferAttribute;
+    const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2 - 0.004 / factor;
+    for (let i = 0; i < position.count; i++) position.setXYZ(i, (position.getX(i) - cx) * factor, (position.getY(i) - box.min.y) * factor, (position.getZ(i) - cz) * factor);
+    geometry.computeBoundingSphere();
+    const material = (mesh.material as THREE.MeshStandardMaterial).clone(); material.roughness = Math.min(material.roughness, 0.6); material.metalness = 0;
+    photo = { geometry, material };
+  } catch { /* keep the procedural frog */ }
+}
+
 export function createFrog(): THREE.Group {
   shared ??= buildTemplate();
   const frog = shared.clone(true), body = frog.getObjectByName('body') as THREE.Group;
@@ -186,6 +210,10 @@ export function createFrog(): THREE.Group {
     body, hind: limbs('hip'), arms: limbs('shoulder'),
     sacs: body.children.filter(child => child instanceof THREE.Mesh && child.userData.side !== undefined),
   };
+  if (useFrogScan && photo) {
+    const scan = new THREE.Mesh(photo.geometry, photo.material); scan.name = 'photo'; scan.castShadow = true; scan.receiveShadow = true; scan.visible = false;
+    frog.add(scan); frog.userData.photo = scan;
+  }
   frog.scale.setScalar(frogScale);
   return frog;
 }
@@ -220,6 +248,13 @@ const mix = (from: number[], to: number[], k: number) => from.map((value, index)
 
 export function poseFrog(frog: THREE.Group, pose: FrogPose): void {
   const { body, hind, arms, sacs } = frog.userData as { body: THREE.Group; hind: Limb[]; arms: Limb[]; sacs: THREE.Mesh[] };
+  const scan = frog.userData.photo as THREE.Mesh | undefined;
+  if (scan) {
+    // The scan is a seated frog: it stands in only while the pose is a plain sit (possibly looking up), never while a leg is stretched or a sac is out.
+    const seated = pose.ext < 0.02 && pose.crouch < 0.15 && pose.sac < 0.02;
+    scan.visible = seated; body.visible = !seated;
+    scan.rotation.x = -pose.look * 0.16; scan.scale.set(1 + pose.throat * 0.012, 1 + pose.throat * 0.025, 1);
+  }
   const legs = mix(sitting, straight(pose.reach), smooth(pose.ext));
   for (const leg of hind) {
     leg.root.rotation.set(legs[0], pose.spread * (1 - 0.65 * smooth(pose.ext)) * leg.root.scale.x, 0); leg.mid.rotation.x = legs[1]; leg.end.rotation.x = legs[2];

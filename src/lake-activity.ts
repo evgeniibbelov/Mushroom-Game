@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { Boat } from './boat';
 import { createPier } from './pier';
 import { FishingGear } from './fishing-gear';
-import { Rod } from './fishing';
-import type { FishCatch } from './fishing';
+import { Rod, lakeStock } from './fishing';
+import type { FishBasket, FishCatch } from './fishing';
 import { lakeWaterDepth, onPier, pier, shoreDistance } from './lake';
 import type { PlayerController } from './player';
 
@@ -23,6 +23,8 @@ export class LakeActivity {
   readonly rod: Rod;
   gear: FishingGear | null = null;
   riding = false;
+  /** The basket of landed fish: what it holds is gone from the lake. */
+  basket: FishBasket | null = null;
   /** Called once for every fish brought into the boat. */
   onCatch: ((fish: FishCatch) => void) | null = null;
   private readonly host: LakeHost;
@@ -32,7 +34,7 @@ export class LakeActivity {
     const { group, colliders } = createPier(host.ground); host.scene.add(group);
     for (const box of colliders) host.collide(box);
     host.scene.add(this.boat.group);
-    this.rod = new Rod({ ripple: host.ripple, splash: host.splash, random: Math.random });
+    this.rod = new Rod({ ripple: host.ripple, splash: host.splash, random: Math.random, available: kind => !this.basket || this.basket.countOf(kind) < lakeStock[kind] });
   }
   /** The rod is drawn in the foreground scene (like the basket), which exists once the inspection controller does. */
   attach(foreground: THREE.Scene): void { this.gear = new FishingGear(foreground, this.host.scene); }

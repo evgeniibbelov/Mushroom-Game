@@ -5,7 +5,7 @@ import * as THREE from 'three';
  *
  * From the foot up: forest, shrubland, alpine meadow, bare rock, snow. Two trails spiral up from the west and join a ring trail that circles
  * the mountain just below the snow line; two lookouts stand on that ring and a short trail climbs through the snow to a third on the summit.
- * Two brooks run down the west flank into the big river.
+ * Two brooks wind down the flank in long slanting runs, crossing the trails on bridges, and join the big river.
  */
 export const mountain = { x: 180, z: -180, radius: 130, height: 380 };
 /** How much wider the mountain is than the first version (38 m radius): spawn spreads and trail distances scale with it. */
@@ -310,7 +310,9 @@ export function createMountain(natural: Natural, riverCentre: (z: number) => num
   // Brooks: each one starts at a spring in the meadow band and feels its way down the flank at a gentle grade, so it winds along the
   // mountain instead of dropping straight down. One short, steep cascade breaks the calm water, and the last stretch meets the river
   // at the level of its surface.
-  const brookSpecs = [{ angle: deg(105), pull: 1.6, springLevel: 295, targetZ: -92, phase: 2.4, fallDrop: 3, fallAfter: 219, power: 0.4, foam: 0.45, spray: 0.3, tone: 0.85 }, { angle: deg(208), pull: 1.1, springLevel: 255, targetZ: -128, phase: 0.6, fallDrop: 6, fallAfter: 160, power: 0.95, foam: 0.95, spray: 0.95, tone: 0.2 }];
+  // Each brook follows a spiral of its own, like the foot trails but steeper, so it winds down the flank in long slanting runs instead of dropping
+  // straight to the river: `foot` is where it leaves the mountain (degrees, towards the river), `grade` how steeply the water falls.
+  const brookSpecs = [{ foot: 142, dir: -1, grade: 1.2, pull: 1.6, springLevel: 236, targetZ: -92, phase: 2.4, fallDrop: 3, fallAfter: 95, power: 0.4, foam: 0.45, spray: 0.3, tone: 0.85 }, { foot: 168, dir: -1, grade: 1.2, pull: 1.1, springLevel: 214, targetZ: -128, phase: 0.6, fallDrop: 6, fallAfter: 120, power: 0.95, foam: 0.95, spray: 0.95, tone: 0.2 }];
   const nearTrail = (x: number, z: number): number => {
     let best = Infinity;
     for (const trail of trails) for (let index = 0; index < trail.samples.length; index += 2) { const sample = trail.samples[index]; const distance = Math.hypot(sample.x - x, sample.z - z); if (distance < best) best = distance; }
@@ -322,9 +324,17 @@ export function createMountain(natural: Natural, riverCentre: (z: number) => num
   const streams = brookSpecs.map(spec => {
     const targetX = riverCentre(spec.targetZ) + riverHalf(spec.targetZ, 1) - 0.2, target = { x: targetX, z: spec.targetZ };
     const riverBank = (z: number) => riverCentre(z) + riverHalf(z, 1) - 0.2;
-    const start = polar(spec.angle, radiusAt(spec.springLevel)), points: { x: number; z: number }[] = [{ x: start.x, z: start.z }];
-    const springHeight = raw(start.x, start.z);
-    let heading = Math.atan2(target.z - start.z, target.x - start.x), fall = 0, fallStartHeight = 0, fallFrom = -1, fallTo = -1;
+    // The course climbs from the foot (so it ends where the spec says) and is then read downhill, from the spring.
+    const climb = spiral(deg(spec.foot), 0.5, spec.springLevel, spec.grade, spec.dir).reverse();
+    const lead = new THREE.CatmullRomCurve3(climb, false, 'centripetal').getSpacedPoints(Math.max(8, Math.round(new THREE.CatmullRomCurve3(climb, false, 'centripetal').getLength())));
+    const points: { x: number; z: number }[] = lead.map(point => ({ x: point.x, z: point.z }));
+    const springHeight = raw(points[0].x, points[0].z);
+    let heading = Math.atan2(points[points.length - 1].z - points[points.length - 2].z, points[points.length - 1].x - points[points.length - 2].x), fall = 0, fallStartHeight = 0, fallFrom = -1, fallTo = -1;
+    for (let index = 1; index < points.length; index++) {
+      const drop = springHeight - raw(points[index].x, points[index].z);
+      if (fall === 0 && index > 6 && drop >= spec.fallAfter) { fall = 1; fallStartHeight = raw(points[index].x, points[index].z); fallFrom = index; }
+      else if (fall === 1 && fallStartHeight - raw(points[index].x, points[index].z) >= spec.fallDrop) { fall = 2; fallTo = index; }
+    }
     const ds = 1;
     for (let step = 0; step < 1400; step++) {
       const here = points[points.length - 1], height = raw(here.x, here.z);
@@ -333,15 +343,13 @@ export function createMountain(natural: Natural, riverCentre: (z: number) => num
       if (!onMountain) { let near = Infinity; for (let dz = -8; dz <= 8; dz += 2) { const z = spec.targetZ + dz, d = Math.hypot(riverBank(z) - here.x, z - here.z); if (d < near) { near = d; target.x = riverBank(z); target.z = z; } }
         // Aim a little downstream (toward -z) of the nearest bank, so the brook joins the river at a slant, as a tributary does, not square on.
         const lead = Math.min(2.5, Math.hypot(target.x - here.x, target.z - here.z) * 0.4); target.z -= lead; target.x = riverBank(target.z); }
-      if (onMountain && fall === 0 && step > 6 && springHeight - height >= spec.fallAfter) { fall = 1; fallStartHeight = height; fallFrom = points.length - 1; }
-      else if (fall === 1 && fallStartHeight - height >= spec.fallDrop) { fall = 2; fallTo = points.length - 1; }
       // Up on the bare rock the water falls faster, so the long climb to the snow does not coil into endless switchbacks.
-      const grade = fall === 1 ? 1.4 : 0.34 * (1 + 0.5 * sine(step * 0.42 + spec.phase)) * (1 + 7 * smooth(height, 100, 230));
+      const grade = 0.4;
       const pull = Math.atan2(target.z - here.z, target.x - here.x) + (onMountain ? 0 : 0.35 * sine(step * 0.3 + spec.phase));
       let best = heading, bestCost = Infinity;
       for (let k = -6; k <= 6; k++) {
         const angle = heading + k * 0.045, qx = here.x + Math.cos(angle) * ds, qz = here.z + Math.sin(angle) * ds;
-        let cost = k * k * 0.045 * 0.045 * 0.6 + angleGap(angle, pull) ** 2 * (onMountain ? spec.pull * (1 + step / 8) : 2.2);
+        let cost = k * k * 0.045 * 0.045 * 0.6 + angleGap(angle, pull) ** 2 * (onMountain ? spec.pull * (0.6 + step / 50) : 2.2);
         if (onMountain) cost += (height - raw(qx, qz) - grade * ds) ** 2 * 4;
         const gap = nearTrail(qx, qz); if (gap < 3) cost += (3 - gap) ** 2 * 0.25;
         if (!insideWorld(qx, qz, 3)) cost += 60;

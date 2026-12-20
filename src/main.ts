@@ -8,6 +8,7 @@ import { speakDialogue, stopSpeaking, unlockVoice, voiceLevel, warmUpVoices } fr
 import voiceLines from './forester-lines.json';
 import type { DialogueLine } from './forester';
 import { t, language, bearings, unit, pointsWord } from './i18n';
+import { BinocularsView, binocularsSensitivity, handSway, magnifiedFov, binocularsStartZoom } from './binoculars';
 import { element, mountUI, wireLanguageChoice, setSoundIcon, setPauseIcon, showFeedback, updateBasket, updateBerryBasket, updateFishBasket, updateHudCounts, showBerryFeedback, updateHistory, updateForestMap, updateMinimap, updateAnimalDiscoveries, showAnimalName, showLabelName, hideAnimalName , updateFishHud, showFishFeedback, updateFishingHud } from './ui';
 import { AttemptHistory } from './history';
 import { BerryBasket, berrySpecies } from './berries';
@@ -154,10 +155,10 @@ function berriesDecided(decision: 'keep' | 'discard', pick: BerryPick): void {
 	if (inspection.collection.award(pick.points) && inspection.collection.gameOver) finishWalk(t('Your score fell below zero.'));
 }
 
-type Aim = { type: 'animal'; distance: number; kind: AnimalKind } | { type: 'label'; distance: number; spot: LabelSpot } | { type: 'berries' | 'mushroom' | 'boat'; distance: number } | null;
+type Aim = { type: 'animal'; distance: number; kind: AnimalKind } | { type: 'label'; distance: number; spot: LabelSpot } | { type: 'berries' | 'mushroom' | 'boat' | 'binoculars'; distance: number } | null;
 /** The nearest thing under the finder: an animal, a berry plant or a mushroom. */
 function currentAim(): Aim {
-	if (!active || inspection.inspecting) return null;
+	if (!active || inspection.inspecting || binoView?.on) return null;
 	// In the boat the only thing to do besides fishing is to step out again, when the pier or the shore is within reach.
 	if (world.lake.riding) { berryAim = null; return world.lake.rod.busy || !world.lake.landingSpot() ? null : { type: 'boat', distance: 0 }; }
 	berryAim = world.berryTarget(player.camera);
@@ -165,6 +166,12 @@ function currentAim(): Aim {
 	const options: NonNullable<Aim>[] = [];
 	if (animal) options.push({ type: 'animal', distance: animal.distance, kind: animal.kind });
 	if (berryAim) options.push({ type: 'berries', distance: berryAim.distance });
+	const lens = world.binocularsPoint;
+	if (lens) {
+		// The binoculars on the rail are picked up when the finder passes within a hand's width of them, close by.
+		const toward = lens.clone().sub(player.camera.position), reach = toward.length(), along = toward.dot(player.camera.getWorldDirection(new THREE.Vector3()));
+		if (reach < 2.6 && along > 0 && Math.sqrt(Math.max(0, reach * reach - along * along)) < 0.3) options.push({ type: 'binoculars', distance: reach });
+	}
 	if (world.lake.canBoard(player.camera.position)) options.push({ type: 'boat', distance: world.lake.distanceTo(player.camera.position) });
 	if (inspection.target !== null) options.push({ type: 'mushroom', distance: inspection.targetDistance });
 	// Things that can be picked or are alive always come first, so a bush or tree behind them never takes their click; plants and droppings are named only when nothing else is under the finder.
@@ -178,8 +185,49 @@ function interact(): void {
 	if (!aim) return;
 	if (aim.type === 'animal') showAnimalName(aim.kind, aim.distance);
 	else if (aim.type === 'label') showLabelName(labelTitle(aim.spot.text), labelDetail(aim.spot.text), aim.distance);
+	else if (aim.type === 'binoculars') { hideAnimalName(); enterBinoculars(); }
 	else if (aim.type === 'boat') { hideAnimalName(); if (world.lake.riding) world.lake.leave(player); else world.lake.board(player, player.camera); audio.splash(0, 0.3); }
 	else { hideAnimalName(); if (aim.type === 'berries') pickBerries(); else beginInspection(); }
+}
+
+// --- Binoculars: lie on the lookout's rail; picking them up narrows the view to two circles and magnifies it. ---
+let binoView: BinocularsView, baseFov = 60, binoTime = 0, binoClock = 0, binoKey = '', binoShownAt = 0, binoMisses = 0, binoFocusAt = 0;
+function applyBinocularZoom(): void { player.camera.fov = magnifiedFov(baseFov, binoView.zoom); player.camera.updateProjectionMatrix(); }
+function setBinocularZoom(zoom: number): void {
+	const before = binoView.zoom;
+	binoView.setZoom(zoom);
+	if (binoView.zoom === before) return;
+	applyBinocularZoom();
+	if (performance.now() - binoFocusAt > 70) { binoFocusAt = performance.now(); audio.binocularsFocus(); }
+}
+function enterBinoculars(): void {
+	if (!active || binoView.on || inspection.inspecting) return;
+	player.clearInput(); hideAnimalName();
+	binoView.show(binoView.zoom);
+	applyBinocularZoom();
+	if (world.binoculars) world.binoculars.visible = false;   // they are in the walker's hands now
+	document.body.dataset.binoculars = 'on'; binoKey = ''; binoMisses = 0; binoClock = 1;
+	audio.binocularsRaise(true); audio.setBinocularBreath(true);
+	needsRender = true;
+}
+function exitBinoculars(sound = true): void {
+	if (!binoView?.on) return;
+	binoView.hide();
+	player.camera.fov = baseFov; player.camera.updateProjectionMatrix(); player.sway.set(0, 0); player.syncCamera(0);
+	if (world.binoculars) world.binoculars.visible = true;
+	delete document.body.dataset.binoculars;
+	audio.setBinocularBreath(false); if (sound) audio.binocularsRaise(false);
+	hideAnimalName(); needsRender = true;
+}
+/** Names whatever the reticle rests on: an animal or a plant, a long way off. */
+function nameThroughBinoculars(): void {
+	const animal = world.identifyAnimal(player.camera, new THREE.Vector2(), 140), label = world.labelTarget(player.camera, true);
+	let key = '', show: (() => void) | null = null;
+	if (animal && (!label || animal.distance <= label.distance)) { key = `a:${animal.kind}`; show = () => showAnimalName(animal.kind, animal.distance); }
+	else if (label) { key = `l:${label.spot.text.en}:${Math.round(label.spot.x)}:${Math.round(label.spot.z)}`; show = () => showLabelName(labelTitle(label.spot.text), labelDetail(label.spot.text), label.distance); }
+	if (!show) { if (++binoMisses >= 3 && binoKey) { binoKey = ''; hideAnimalName(); } return; }
+	binoMisses = 0;
+	if (key !== binoKey || performance.now() - binoShownAt > 3000) { binoKey = key; binoShownAt = performance.now(); show(); }
 }
 
 function finishWalk(message: string): void {
@@ -236,7 +284,7 @@ function updateUI(): void {
 	updateFishHud(fishBasket); updateFishingHud(world.lake.rod, world.lake.riding && active);
 	element('animal-scores').hidden = inspection.inspecting || mapOpen || historyOpen || foresterOpen || inspection.collection.gameOver;
 	updateAnimalDiscoveries(world, player.camera, active && !inspection.inspecting);
-	element('crosshair').hidden = !playingInput;
+	element('crosshair').hidden = !playingInput || !!binoView?.on;
 	if (!active || inspection.inspecting) hideAnimalName();
 	element('minimap').hidden = !active || inspection.inspecting;
 	if (active && !inspection.inspecting) updateMinimap(world, player.camera.position, player.heading());
@@ -246,10 +294,10 @@ function updateUI(): void {
 	const aimKey = aim ? `${aim.type}${aim.type === 'label' ? aim.spot.kind : ''}${world.lake.riding}` : '';
 	if (aim && aimKey !== lastAimType) {
 		lastAimType = aimKey;
-		element('inspect-button').querySelector('span')!.textContent = t(aim.type === 'animal' ? 'Inspect animal' : aim.type === 'label' ? (aim.spot.kind === 'dropping' ? 'Inspect droppings' : aim.spot.kind === 'track' ? 'Inspect tracks' : aim.spot.kind === 'remains' ? 'Inspect remains' : 'Inspect plant') : aim.type === 'berries' ? 'Inspect berries' : aim.type === 'boat' ? (world.lake.riding ? 'Leave the boat' : 'Board the boat') : 'Inspect mushroom');
+		element('inspect-button').querySelector('span')!.textContent = t(aim.type === 'animal' ? 'Inspect animal' : aim.type === 'label' ? (aim.spot.kind === 'dropping' ? 'Inspect droppings' : aim.spot.kind === 'track' ? 'Inspect tracks' : aim.spot.kind === 'remains' ? 'Inspect remains' : 'Inspect plant') : aim.type === 'berries' ? 'Inspect berries' : aim.type === 'boat' ? (world.lake.riding ? 'Leave the boat' : 'Board the boat') : aim.type === 'binoculars' ? 'Look through binoculars' : 'Inspect mushroom');
 	}
 	element('inspection-ui').hidden = !active || !inspection.inspecting || inspection.quick;
-	element('touch-controls').hidden = !touchDevice || !active || inspection.inspecting;
+	element('touch-controls').hidden = !touchDevice || !active || inspection.inspecting || !!binoView?.on;
 	element('run-toggle').setAttribute('aria-pressed', String(player.keys.has('ShiftLeft')));
 	element('quiet-toggle').setAttribute('aria-pressed', String(player.keys.has('KeyC')));
 	element('location-bar').hidden = inspection.inspecting && active;
@@ -480,6 +528,11 @@ addEventListener('keydown', event => {
 		if (active) pause();
 		return;
 	}
+	if (binoView?.on) {
+		// E, Q, Backspace (or Esc, which also pauses) put the binoculars down.
+		if (event.code === 'KeyE' || event.code === 'KeyQ' || event.code === 'Backspace') { exitBinoculars(); event.preventDefault(); }
+		return;
+	}
 	if (event.code === 'KeyB' && started) active ? pause(true) : resume();
 	if (event.code === 'KeyG' && started) active ? pause(true, true) : resume();
 	if (event.code === 'KeyN' && started) active ? pause(true, false, true) : resume();
@@ -495,10 +548,17 @@ document.addEventListener('mousemove', event => {
 	if (!active || document.pointerLockElement !== canvas) return;
 	// Chrome on Windows can emit one huge movement delta when the pointer lock engages; drop it instead of spinning the view.
 	if (Math.abs(event.movementX) > 600 || Math.abs(event.movementY) > 600) return;
-	if (!inspection.inspecting) player.look(event.movementX, event.movementY);
+	if (!inspection.inspecting) { const slow = binoView?.on ? binocularsSensitivity(binoView.zoom) : 1; player.look(event.movementX * slow, event.movementY * slow); }
 });
+canvas.addEventListener('contextmenu', event => { if (binoView?.on) event.preventDefault(); });
 canvas.addEventListener('pointerdown', event => {
 	if (!active) return;
+	if (binoView?.on) {
+		// Right click puts the binoculars down; a left click or a touch just drags the view.
+		if (event.pointerType === 'mouse' && event.button === 2) { exitBinoculars(); return; }
+		if (event.pointerType === 'mouse' && document.pointerLockElement !== canvas) captureMouse();
+		if (event.pointerType === 'mouse') return;
+	}
 	if (event.pointerType === 'mouse' && event.button !== 0) return;
 	if (world.lake.riding && !inspection.inspecting) {
 		if (event.pointerType === 'mouse' && document.pointerLockElement !== canvas) { captureMouse(); return; }
@@ -518,7 +578,7 @@ canvas.addEventListener('pointermove', event => {
 	if (!pointer || event.pointerId !== pointer.id) return;
 	const horizontal = event.clientX - pointer.x, vertical = event.clientY - pointer.y;
 	if (pointer.inspection) inspection.rotate(horizontal, vertical);
-	else if (touchDevice) player.look(horizontal * 1.6, vertical * 1.6);
+	else if (touchDevice) { const slow = binoView?.on ? binocularsSensitivity(binoView.zoom) : 1; player.look(horizontal * 1.6 * slow, vertical * 1.6 * slow); }
 	pointer.x = event.clientX;
 	pointer.y = event.clientY;
 });
@@ -527,7 +587,8 @@ canvas.addEventListener('pointercancel', () => { pointer = null; if (ready && wo
 canvas.addEventListener('wheel', event => {
 	if (!active) return;
 	event.preventDefault();
-	if (inspection.inspecting) inspection.changeZoom(-Math.sign(event.deltaY) * 0.06);
+	if (binoView?.on) setBinocularZoom(binoView.zoom * (event.deltaY < 0 ? 1.1 : 1 / 1.1));
+	else if (inspection.inspecting) inspection.changeZoom(-Math.sign(event.deltaY) * 0.06);
 	// Browsers turn Shift + wheel into a horizontal scroll (deltaY 0): treat it as forward/back so Shift + wheel runs instead of strafing.
 	else if (event.shiftKey && event.deltaY === 0 && event.deltaX !== 0) player.walkWithWheel(event.deltaX, event.deltaMode, 0);
 	else player.walkWithWheel(event.deltaY, event.deltaMode, event.deltaX);
@@ -590,6 +651,11 @@ async function boot(): Promise<void> {
 		]);
 		player = new PlayerController(world.physics);
 		player.ladders = world.ladders;
+		baseFov = player.camera.fov;
+		binoView = new BinocularsView(document.body);
+		binoView.zoom = binocularsStartZoom;
+		binoView.onZoom = factor => setBinocularZoom(binoView.zoom * factor);
+		binoView.onClose = () => exitBinoculars();
 		if (import.meta.env.DEV) (window as unknown as { __dbg: unknown }).__dbg = { world, player };
 		inspection = new InspectionController(world, player.camera, assets, finding => {
 			if (finding.decision === 'keep') audio.collection(finding.edible);
@@ -617,17 +683,19 @@ async function boot(): Promise<void> {
 		renderer.setAnimationLoop(() => {
 			const delta = Math.min(clock.getDelta(), 0.1);
 			pauseIfMouseLockLost();
+			if (!active && binoView?.on) exitBinoculars(false);
 			if (foresterOpen) { world.foresterMouth = voiceLevel(); world.animateForesterBody(delta); player.aimAt(world.foresterMesh.position.clone().setY(world.foresterMesh.position.y + 0.95), delta); needsRender = true; }
 			if (!active && !needsRender) return;
 			needsRender = false;
 			if (active) {
 				accumulator += delta;
 				while (accumulator >= 1 / 60) {
-					player.step(1 / 60, !inspection.inspecting);
+					player.step(1 / 60, !inspection.inspecting && !binoView.on);
 					world.physics.timestep = 1 / 60;
 					world.physics.step();
 					accumulator -= 1 / 60;
 				}
+				if (binoView.on) { binoTime += delta; handSway(binoTime, binoView.zoom, player.sway); if ((binoClock += delta) > 0.2) { binoClock = 0; nameThroughBinoculars(); } } else if (player.sway.lengthSq() > 0) player.sway.set(0, 0);
 				player.syncCamera(delta);
 				world.lake.update(delta, player.camera);
 				inspection.update(delta, player.moving);

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { shared } from './shared-geometry';
 import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createAcornGeometry, createAcornMaterial } from './acorns';
+import type { ScanRun } from './squirrel-pose';
 import { tailBend } from './squirrel-pose';
 
 /**
@@ -17,11 +18,16 @@ const sitPitch = -0.43;
 /** Metres per source unit, and the body pivot in source units (z, y): the middle of the torso, 0.083 m up when sitting. */
 const k = 0.13, pivot = { z: 0.28, y: 0.64 }, sitHeight = 0.083;
 const SEGMENTS = 8;
+/** The scan is about half the size of the old procedural squirrel (tail included), so the whole animal is scaled up to match. */
+export const squirrelScale = 1.8;
 
 // Landmarks in source units (+z forward, y up from the ground, z measured from the middle of the mesh).
 const tailPath: [number, number][] = [[-0.36, 0.30], [-0.45, 0.70], [-0.40, 1.13], [-0.30, 1.50], [-0.50, 1.62], [-0.75, 1.45], [-0.85, 1.25]];
 const neck = { z: 0.57, y: 0.96 }, hinge = { z: 0.685, y: 0.855 };
 const sigma = { body: 0.38, head: 0.2, tail: 0.14, arm: 0.07, leg: 0.08 };
+
+/** Bounding gait of the scan, in the animator's units (metres before `squirrelScale`, radians): body low enough that forepaws (stretched by `armReach`) and hind feet both land on the ground, nose slightly down. */
+const scanRun: ScanRun = { height: 0.068, pitch: 0.15, lift: 0.015, rock: 0.1, front: 1.25, frontSwing: 0.5, armReach: 2.1, climbReach: 0, digPitch: 0.3, digHeight: 0.06, digFront: 1.3, digSwing: 0.5, hind: 0.45, hindSwing: 0.5 };
 
 let source: THREE.BufferGeometry | undefined, material: THREE.MeshStandardMaterial | undefined;
 
@@ -113,8 +119,10 @@ export function dressPhotoSquirrel(animal: THREE.Group): boolean {
   const held = new THREE.Mesh(createAcornGeometry(), createAcornMaterial());
   held.scale.setScalar(0.85); held.rotation.z = Math.PI / 2; held.position.copy(head.worldToLocal(world(0, 0.84, 0.86))); held.visible = false; head.add(held);
 
+  animal.scale.setScalar(squirrelScale);
   animal.userData.squirrelBody = body; animal.userData.head = head; animal.userData.jaw = jaw; animal.userData.tail = tail; animal.userData.heldAcorn = held;
   animal.userData.legs = [...arms, ...hinds].map((bone, index) => ({ pivot: bone, phase: index * Math.PI / 2 }));
   animal.userData.sitPitch = sitPitch;
+  animal.userData.scanRun = scanRun;
   return true;
 }

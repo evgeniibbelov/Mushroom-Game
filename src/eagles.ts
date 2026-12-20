@@ -115,6 +115,10 @@ export class EagleLife {
   private beg = 0;
   private begTarget = 0;
   private readonly chickBeg: number[] = [];
+  /** Per eaglet: seconds left of the idle cheeping it is doing, and when it will next start. */
+  private readonly chickCall: number[] = [];
+  private readonly chickNextCall: number[] = [];
+  private readonly chickCallLength: number[] = [];
   private readonly nestFloor = new THREE.Vector3();
   /** Yaw the feeding adult stands at; by default facing the trunk, until a lookout is set with `faceLookout`. */
   private feedYaw: number;
@@ -130,7 +134,7 @@ export class EagleLife {
     const { trunk, trunkRadius, height, side } = field.nest;
     const outward = new THREE.Vector3(Math.cos(side), 0, Math.sin(side));
     this.nestFloor.copy(trunk).addScaledVector(outward, trunkRadius + 0.95); this.nestFloor.y = field.ground(trunk.x, trunk.z) + height;
-    this.nest = createNest(outward.clone().multiplyScalar(-(trunkRadius + 0.95)), trunkRadius);
+    this.nest = createNest();
     this.nest.group.position.copy(this.nestFloor);
     // The adult feeds standing on the outer rim, seen against the sky from the trail; the eaglets crowd round it on the nest floor.
     this.nest.perch.set(Math.cos(side) * 0.92, 0.36, Math.sin(side) * 0.92);
@@ -157,7 +161,7 @@ export class EagleLife {
       };
       this.eagles.push(eagle);
     }
-    this.nest.eaglets.forEach(() => this.chickBeg.push(0));
+    this.nest.eaglets.forEach(() => { this.chickBeg.push(0); this.chickCall.push(0); this.chickCallLength.push(1); this.chickNextCall.push(1 + this.random() * 5); });
     this.reset(new THREE.Vector3(0, 1.7, 26));
   }
 
@@ -747,22 +751,32 @@ export class EagleLife {
       const want = this.beg * (0.75 + 0.25 * Math.sin(t * 1.3 + phase));
       this.chickBeg[index] += (want - this.chickBeg[index]) * Math.min(1, delta * 6);
       const b = this.chickBeg[index];
+      // Idle cheeping: every few seconds a chick lifts its head, opens its beak in a run of little calls, quivers its wings and peeps.
+      if (this.chickCall[index] > 0) this.chickCall[index] -= delta;
+      else if (t >= this.chickNextCall[index] && this.beg < 0.3) {
+        this.chickCallLength[index] = this.chickCall[index] = 0.8 + this.random() * 1.1; this.chickNextCall[index] = t + 2.5 + this.random() * 6;
+        this.onSound?.('eaglet-peep', viewer.distanceTo(this.nestOrigin), 0.45 + this.random() * 0.25);
+      }
+      const call = this.chickCall[index] > 0 ? Math.sin(Math.PI * (1 - this.chickCall[index] / this.chickCallLength[index])) ** 0.5 : 0;
+      const pulse = call * Math.max(0, Math.sin(t * 15 + phase)), fidget = calm * (0.5 + 0.5 * Math.sin(t * 0.23 + phase * 5));
       chick.head.rotation.set(
-        -b * (0.85 + 0.2 * Math.sin(t * 7 + phase)) + calm * (0.25 + Math.sin(t * 0.6 + phase) * 0.12),
-        calm * Math.sin(t * 0.35 + phase * 2) * 0.6 + b * Math.sin(t * 3.1 + phase) * 0.25, 0,
+        -b * (0.85 + 0.2 * Math.sin(t * 7 + phase)) + calm * (0.25 + Math.sin(t * 0.6 + phase) * 0.12 - call * 0.65) + fidget * Math.sin(t * 1.9 + phase) * 0.08,
+        calm * Math.sin(t * 0.35 + phase * 2) * 0.6 + b * Math.sin(t * 3.1 + phase) * 0.25 + call * Math.sin(t * 2.3 + phase) * 0.3, 0,
       );
-      chick.head.position.y = 0.22 + b * 0.07; chick.head.position.z = 0.12 + b * 0.04;
+      chick.head.position.y = 0.22 + b * 0.07 + call * 0.04; chick.head.position.z = 0.12 + b * 0.04 + call * 0.02;
       // The chick being fed stretches up to the beak with its mouth wide, then gulps the morsel down.
       const feeder = this.eagles.find(eagle => eagle.state === 'feed' && eagle.prey), plan = feeder ? this.feedPlan(feeder) : undefined;
       const reach = plan && plan.chick === index ? smoothstep((plan.cycle - 0.55) / 0.12) * smoothstep((0.93 - plan.cycle) / 0.05) : 0, swallow = this.gulp[index] > 0 ? Math.sin((1 - this.gulp[index] / 0.9) * Math.PI) : 0;
       chick.head.rotation.x += -reach * 0.6 + swallow * (0.55 + 0.2 * Math.sin(t * 22));
       chick.head.position.y += reach * 0.05; chick.head.position.z += reach * 0.03;
-      chick.jaw.rotation.x = b * (0.65 + 0.35 * Math.sin(t * 13 + phase)) + calm * Math.max(0, Math.sin(t * 0.9 + phase * 3) - 0.92) * 4;
+      chick.jaw.rotation.x = b * (0.65 + 0.35 * Math.sin(t * 13 + phase)) + pulse * 0.55 + calm * Math.max(0, Math.sin(t * 0.9 + phase * 3) - 0.92) * 4;
       chick.jaw.rotation.x = Math.max(chick.jaw.rotation.x, reach * 0.9) * (1 - swallow * 0.8);
       const mouth = chick.head.userData.mouth as THREE.Object3D | undefined; if (mouth) mouth.visible = chick.jaw.rotation.x > 0.12;
-      chick.wings.forEach((wing, side) => { wing.rotation.z = (side ? -1 : 1) * b * (0.35 + 0.35 * Math.sin(t * 22 + phase + side)); });
-      chick.group.position.y = chick.home.y + b * 0.025 * Math.abs(Math.sin(t * 9 + phase));
-      chick.group.scale.y = chick.size * (1 + b * 0.12);
+      chick.wings.forEach((wing, side) => { wing.rotation.z = (side ? -1 : 1) * (b * (0.35 + 0.35 * Math.sin(t * 22 + phase + side)) + call * (0.12 + 0.1 * Math.sin(t * 19 + phase + side)) + fidget * Math.max(0, Math.sin(t * 0.5 + phase * 2 + side)) * 0.1); });
+      chick.group.position.y = chick.home.y + b * 0.025 * Math.abs(Math.sin(t * 9 + phase)) + call * 0.01 * Math.abs(Math.sin(t * 15 + phase));
+      // Breathing and shuffling in place even when nothing is happening.
+      chick.group.scale.y = chick.size * (1 + b * 0.12 + 0.014 * Math.sin(t * 2.4 + phase) + call * 0.05);
+      chick.group.rotation.z = fidget * Math.sin(t * 0.7 + phase * 3) * 0.04;
     });
     if (feeding) this.begTarget = 1;
     this.animateMorsel(delta);
@@ -772,7 +786,7 @@ export class EagleLife {
   /** Eaglets call now and then, and plaintively in a chorus while an adult feeds them; heard from afar even when the nest itself is not drawn. */
   private nestChatter(viewer: THREE.Vector3, delta = 0): void {
     const distance = viewer.distanceTo(this.nestOrigin), feeding = this.eagles.some(eagle => eagle.state === 'feed' || eagle.state === 'land' || eagle.state === 'approach');
-    if (this.elapsed < this.nextPeepAt) return;
+    if (this.elapsed < this.nextPeepAt || (!feeding && this.nest.group.visible)) return;   // near the nest the chicks peep on their own, one by one
     this.nextPeepAt = this.elapsed + (feeding ? 1.1 + this.random() * 0.8 : 9 + this.random() * 14);
     if (distance < 75) this.onSound?.('eaglet-peep', distance, feeding ? 1 : 0.6);
   }

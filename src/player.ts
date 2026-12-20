@@ -220,7 +220,13 @@ export class PlayerController {
     this.stepOff = { from: from.clone(), to: new THREE.Vector3(ladder.landing.x, ladder.landing.y + bodyLift + 0.02, ladder.landing.z), time: 0 };
   }
 
+  /** A small extra turn of the view (a hand's tremor); applied each frame by syncCamera, set back to zero to stop. */
+  readonly sway = new THREE.Vector2();
+  private swayShown = false;
+
   syncCamera(_delta: number): void {
+    const swaying = this.sway.lengthSq() > 0;
+    if (swaying || this.swayShown) { this.camera.rotation.set(this.pitch + this.sway.y, this.yaw + this.sway.x, 0); this.swayShown = swaying; }
     const position = this.body.translation();
     this.camera.position.set(position.x, position.y + 0.70 - this.crouchAmount * 0.6 + (this.moving ? Math.sin(this.walkingTime * 9) * 0.018 : 0), position.z);
     this.camera.updateMatrixWorld();

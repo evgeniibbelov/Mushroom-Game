@@ -405,8 +405,8 @@ export function createEaglet(size: number, seed: number): Eaglet {
   return { group, head, jaw, wings, home: new THREE.Vector3(), size, seed };
 }
 
-/** A big stick eyrie on a limb-supported platform, lined with fresh green sprigs, with four eaglets. Origin = centre of the bowl floor. */
-export function createNest(toTrunk?: THREE.Vector3, trunkRadius = 0.3): Nest {
+/** A big stick eyrie, to sit in the fork of limbs the tree itself provides, lined with fresh green sprigs, with four eaglets. Origin = centre of the bowl floor. */
+export function createNest(): Nest {
   const group = new THREE.Group(); group.name = 'Eagle nest';
   randomState = 4242;
   const stickGeo = stickGeometry();
@@ -445,11 +445,18 @@ export function createNest(toTrunk?: THREE.Vector3, trunkRadius = 0.3): Nest {
   }
   const floor = addMesh(group, new THREE.CylinderGeometry(radius * 0.8, radius * 0.7, 0.12, 24), new THREE.MeshStandardMaterial({ map: liningMap, color: '#c8c29a', roughness: 1 }));
   floor.position.y = -0.06;
-  // Droppings streaking the rim.
-  for (let index = 0; index < 9; index++) {
-    const angle = random() * Math.PI * 2, splash = addMesh(group, new THREE.SphereGeometry(1, 8, 6), matte('#ebe8e0', 0.9), false);
-    splash.position.set(Math.cos(angle) * radius * (0.92 + random() * 0.14), 0.18 + random() * 0.15, Math.sin(angle) * radius * (0.92 + random() * 0.14)); splash.scale.set(0.09 + random() * 0.12, 0.02, 0.07 + random() * 0.09);
-    splash.rotation.y = random() * 3;
+  // Droppings: small dull whitewash splashes on the rim, each with a darker core and thin streaks running outward and down the sticks.
+  const whitewash = [matte('#c9c5b4', 1), matte('#b8b49f', 1), matte('#d4d0c0', 1)], core = matte('#8f8a6e', 1);
+  for (let index = 0; index < 11; index++) {
+    const angle = random() * Math.PI * 2, reach = radius * (0.95 + random() * 0.2), size = 0.035 + random() * 0.05;
+    const splash = new THREE.Group(); splash.position.set(Math.cos(angle) * reach, 0.12 + random() * 0.2, Math.sin(angle) * reach); splash.rotation.y = -angle; group.add(splash);   // local +x points out of the nest
+    const blob = addMesh(splash, new THREE.SphereGeometry(1, 8, 6), whitewash[index % 3], false); blob.scale.set(size * 1.5, size * 0.28, size); blob.rotation.y = (random() - 0.5) * 0.8;
+    const dark = addMesh(splash, new THREE.SphereGeometry(1, 6, 5), core, false); dark.position.set(size * 0.2, 0.004, 0); dark.scale.set(size * 0.5, size * 0.15, size * 0.4);
+    for (let streak = 0, count = 2 + Math.floor(random() * 3); streak < count; streak++) {
+      const length = 0.08 + random() * 0.16, line = addMesh(splash, new THREE.SphereGeometry(1, 6, 4), whitewash[(index + streak) % 3], false);
+      line.scale.set(length, 0.006 + random() * 0.006, 0.008 + random() * 0.01);
+      line.position.set(size * 0.8 + length * 0.7, -length * 0.35, (random() - 0.5) * size * 1.6); line.rotation.z = -0.5 - random() * 0.6; line.rotation.y = (random() - 0.5) * 0.4;
+    }
   }
   // The four eaglets, two bigger and two smaller, seated round the bowl facing the middle.
   const eaglets: Eaglet[] = [];
@@ -459,22 +466,7 @@ export function createNest(toTrunk?: THREE.Vector3, trunkRadius = 0.3): Nest {
     eaglet.home.set(x, 0.02, z); eaglet.group.position.copy(eaglet.home); eaglet.group.rotation.y = Math.atan2(-x, -z) + (index % 2 ? 0.6 : -0.5);
     group.add(eaglet.group); eaglets.push(eaglet);
   });
-  if (toTrunk) addNestLimbs(group, toTrunk, trunkRadius);
   return { group, eaglets, perch: new THREE.Vector3(0, 0.14, 0), radius };
-}
-
-/** Heavy limbs wedged between the trunk and the underside of the nest, so the eyrie visibly rests on the tree. `toTrunk` points from the nest centre to the trunk axis. */
-function addNestLimbs(group: THREE.Group, toTrunk: THREE.Vector3, trunkRadius: number): void {
-  const bark = new THREE.MeshStandardMaterial({ color: '#4d3e32', roughness: 1 });
-  const toward = toTrunk.clone().setY(0).normalize(), side = new THREE.Vector3(-toward.z, 0, toward.x);
-  for (let index = 0; index < 4; index++) {
-    const lateral = (index - 1.5) * 0.7;
-    const start = toTrunk.clone().addScaledVector(toward, -trunkRadius * 0.7).addScaledVector(side, lateral * 0.12).add(new THREE.Vector3(0, -(1.2 + random() * 1.1), 0));
-    const end = new THREE.Vector3(0, -0.28, 0).addScaledVector(side, lateral * 0.85).addScaledVector(toward, 0.35 - Math.abs(lateral) * 0.25);
-    const direction = end.clone().sub(start), length = direction.length();
-    const limb = addMesh(group, new THREE.CylinderGeometry(0.055 + random() * 0.03, 0.1 + random() * 0.04, length, 7), bark);
-    limb.position.copy(start).addScaledVector(direction, 0.5); limb.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
-  }
 }
 
 // --- Frog -------------------------------------------------------------------------------------------------------------------

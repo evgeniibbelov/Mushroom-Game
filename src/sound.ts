@@ -323,6 +323,46 @@ export class ForestAudio {
     });
   }
 
+  /** Picking the binoculars up (cloth and a plastic knock) or putting them down. */
+  binocularsRaise(up: boolean): void {
+    if (!this.enabled) return;
+    if (!this.context) this.initialize();
+    this.noise(0.30, up ? 900 : 700, 0.32);
+    this.click(up ? 0.09 : 0.06, up ? 1900 : 1500, 0.28);
+  }
+  /** The focus wheel: a short dry tick. */
+  binocularsFocus(): void { if (this.enabled && this.context) this.click(0.012, 3300, 0.2); }
+  /** Quiet, slow breathing while looking through the binoculars. */
+  setBinocularBreath(on: boolean): void {
+    if (!this.context || !this.master) return;
+    const now = this.context.currentTime;
+    if (!on) { if (this.breath) { this.breath.gain.gain.setTargetAtTime(0, now, 0.2); const old = this.breath; this.breath = null; setTimeout(() => { try { old.source.stop(); old.lfo.stop(); } catch { /* already stopped */ } old.gain.disconnect(); }, 1200); } return; }
+    if (!this.enabled || this.breath) return;
+    const length = this.context.sampleRate * 2, buffer = this.context.createBuffer(1, length, this.context.sampleRate), data = buffer.getChannelData(0);
+    for (let index = 0; index < length; index++) data[index] = Math.random() * 2 - 1;
+    const source = this.context.createBufferSource(); source.buffer = buffer; source.loop = true;
+    const filter = this.context.createBiquadFilter(); filter.type = 'bandpass'; filter.frequency.value = 650; filter.Q.value = 0.6;
+    const gain = this.context.createGain(); gain.gain.value = 0.13;
+    const out = this.context.createGain(); out.gain.value = 0; out.gain.setTargetAtTime(1, now, 0.4);
+    // One breath in and out about every 4.2 s: the level swells and sinks with a slow oscillator.
+    const lfo = this.context.createOscillator(), depth = this.context.createGain(); lfo.frequency.value = 0.24; depth.gain.value = 0.11;
+    lfo.connect(depth).connect(gain.gain);
+    source.connect(filter).connect(gain).connect(out).connect(this.master);
+    source.start(); lfo.start();
+    this.breath = { source, lfo, gain: out };
+  }
+  private breath: { source: AudioBufferSourceNode; lfo: OscillatorNode; gain: GainNode } | null = null;
+  /** A very short click: a burst of high-passed noise. */
+  private click(duration: number, frequency: number, volume: number): void {
+    if (!this.context || !this.master) return;
+    const length = Math.max(1, Math.floor(this.context.sampleRate * duration)), buffer = this.context.createBuffer(1, length, this.context.sampleRate), data = buffer.getChannelData(0);
+    for (let index = 0; index < length; index++) data[index] = (Math.random() * 2 - 1) * (1 - index / length) ** 3;
+    const source = this.context.createBufferSource(); source.buffer = buffer;
+    const filter = this.context.createBiquadFilter(); filter.type = 'bandpass'; filter.frequency.value = frequency; filter.Q.value = 1.2;
+    const gain = this.context.createGain(); gain.gain.value = volume;
+    source.connect(filter).connect(gain).connect(this.master); source.start();
+  }
+
   footstep(): void { this.noise(0.12, 380, 0.6); }
   rustle(): void { this.noise(0.24, 1400, 0.28); }
   /** Fish leaping: a short wet burst that fades with distance from the walker. */

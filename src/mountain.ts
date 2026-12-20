@@ -464,6 +464,70 @@ export function createMountain(natural: Natural, riverCentre: (z: number) => num
     }
   }
   for (const pad of pads) cut(pad.x, pad.z, pad.x, pad.z, pad.height, pad.height, pad.half);
+  const bilinear = (field: Float32Array, x: number, z: number): number => {
+    const fx = (x - x0) / cell, fz = (z - z0) / cell, column = Math.floor(fx), row = Math.floor(fz);
+    if (column < 0 || row < 0 || column >= columns - 1 || row >= rows - 1) return NaN;
+    const tx = fx - column, tz = fz - row, i = row * columns + column;
+    return (field[i] * (1 - tx) + field[i + 1] * tx) * (1 - tz) + (field[i + columns] * (1 - tx) + field[i + columns + 1] * tx) * tz;
+  };
+  // Where a trail's bench has been cut into the slope under a brook, the water follows the cut ground, not the original hillside, so it
+  // never hangs in the air over the notch. The surface is then re-read downhill, the depth and bed follow it, and the river mouth stays put.
+  const trailGround = (x: number, z: number): number => {
+    const height = raw(x, z), fx = (x - x0) / cell, fz = (z - z0) / cell, column = Math.floor(fx), row = Math.floor(fz);
+    if (column < 0 || row < 0 || column >= columns - 1 || row >= rows - 1) return height;
+    const weight = bilinear(cutWeight, x, z);
+    if (weight <= 0.001) return height;
+    const tx = fx - column, tz = fz - row;
+    let sum = 0, total = 0;
+    for (const [dc, dr, w] of [[0, 0, (1 - tx) * (1 - tz)], [1, 0, tx * (1 - tz)], [0, 1, (1 - tx) * tz], [1, 1, tx * tz]] as const) {
+      const index = (row + dr) * columns + column + dc;
+      sum += cutHeight[index] * cutWeight[index] * w; total += cutWeight[index] * w;
+    }
+    return total > 0 ? height + (sum / total - height) * weight : height;
+  };
+  streams.forEach((stream, streamIndex) => {
+    const spec = brookSpecs[streamIndex], { samples } = stream, count = samples.length;
+    const lowest = (sample: BrookSample, tx: number, tz: number): number => {
+      // The ribbon is level across, so it sits no higher than ground a trail has cut away beside the centre line (the natural cross slope is left to the brook's own shelf).
+      const reachSide = sample.half + 0.1, nx = -tz, nz = tx;
+      let low = trailGround(sample.x, sample.z);
+      for (const side of [-1, 1]) { const px = sample.x + nx * side * reachSide, pz = sample.z + nz * side * reachSide, cutDown = trailGround(px, pz); if (cutDown < raw(px, pz) - 0.01) low = Math.min(low, cutDown); }
+      return low;
+    };
+    let surface = Infinity;
+    samples.forEach((sample, index) => {
+      const a = samples[Math.max(0, index - 1)], b = samples[Math.min(count - 1, index + 1)], length = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      const river = sample.x < riverCentre(sample.z) + riverHalf(sample.z, 1) + 0.6 || index >= count - 3;
+      surface = Math.min(surface - 0.004, lowest(sample, (b.x - a.x) / length, (b.z - a.z) / length) - 0.1);
+      if (!river) sample.surface = Math.min(sample.surface, surface); else surface = Math.min(surface, sample.surface);
+    });
+    // Never let the water run uphill toward the river: each sample lies at least as high as the one below it.
+    for (let index = count - 2; index >= 0; index--) samples[index].surface = Math.max(samples[index].surface, samples[index + 1].surface + 0.004);
+    // The cut ground may have eaten the drop the cascade was laid on, so choose the cascade again on the final surface: the gentlest run
+    // of the brook near the old one (clear of the river mouth) that still drops by the brook's own cascade height.
+    if (stream.fall) {
+      let from = -1, to = -1;
+      const near = stream.fall.from;
+      for (let start = Math.max(6, near - 30); start < Math.min(count - 14, near + 30); start++) for (let end = start + 3; end < Math.min(count - 12, start + 24); end++) {
+        if (samples[start].surface - samples[end].surface >= spec.fallDrop) { if (from < 0 || end - start > to - from) { from = start; to = end; } break; }
+      }
+      if (from >= 0) { stream.fall.from = from; stream.fall.to = to; const middle = samples[Math.floor((from + to) / 2)]; stream.fall.x = middle.x; stream.fall.z = middle.z; }
+      stream.fall.top = samples[stream.fall.from].surface; stream.fall.bottom = samples[stream.fall.to].surface;
+    }
+    samples.forEach((sample, index) => {
+      const a = samples[Math.max(0, index - 3)], b = samples[Math.min(count - 1, index + 3)];
+      sample.steep = smooth((a.surface - b.surface) / Math.max(0.1, b.run - a.run), 0.2, 0.5);
+    });
+    if (stream.fall) for (let index = stream.fall.from; index <= stream.fall.to; index++) samples[index].steep = Math.max(samples[index].steep, 0.5 + 0.45 * spec.foam);
+    samples.forEach((sample, index) => {
+      let depth = 0.2 + 0.42 * (1 - sample.steep);
+      if (stream.fall && index > stream.fall.to && index <= stream.fall.to + 5) depth = Math.max(depth, 0.62);
+      if (index > count - 6) depth = Math.max(depth, 0.4);
+      sample.depth = Math.min(depth, 0.06 + sample.half * 0.9);
+    });
+    for (let pass = 0; pass < 2; pass++) for (let index = 1; index < count - 1; index++) samples[index].depth = (samples[index - 1].depth + samples[index].depth * 2 + samples[index + 1].depth) / 4;
+    for (const sample of samples) sample.bed = sample.surface - sample.depth;
+  });
   // A level shelf for each brook, a hand above the water, so its banks hold the water on a hillside.
   for (const stream of streams) for (let index = 0; index < stream.samples.length - 1; index++) {
     const a = stream.samples[index], b = stream.samples[index + 1];
@@ -479,12 +543,6 @@ export function createMountain(natural: Natural, riverCentre: (z: number) => num
     }
   }
 
-  const bilinear = (field: Float32Array, x: number, z: number): number => {
-    const fx = (x - x0) / cell, fz = (z - z0) / cell, column = Math.floor(fx), row = Math.floor(fz);
-    if (column < 0 || row < 0 || column >= columns - 1 || row >= rows - 1) return NaN;
-    const tx = fx - column, tz = fz - row, i = row * columns + column;
-    return (field[i] * (1 - tx) + field[i + 1] * tx) * (1 - tz) + (field[i + columns] * (1 - tx) + field[i + columns + 1] * tx) * tz;
-  };
   const inField = (x: number, z: number) => x > x0 + 1 && x < x0 + (columns - 2) * cell && z > z0 + 1 && z < z0 + (rows - 2) * cell;
 
   /** Distance from the brook, its water surface and the depth at its centre line, blended over the cells that hold a brook. */

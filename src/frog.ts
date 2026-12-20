@@ -411,6 +411,10 @@ export class FrogLife {
     }
     return this.stones.some(stone => Math.hypot(x - stone.x, z - stone.z) < stone.radius * 0.95);
   }
+  /** Dry point clear of logs and stones. */
+  private clearOfProps(x: number, z: number): boolean {
+    return !this.stones.some(stone => Math.hypot(x - stone.x, z - stone.z) < stone.radius * 0.95) && !this.props.obstacles.some(item => item.x2 === undefined && Math.hypot(x - item.x, z - item.z) < item.radius);
+  }
   private landOk(x: number, z: number): boolean {
     if (this.depth(x, z) >= wet) return false;
     return this.options.walkable ? this.options.walkable(x, z) : true;
@@ -617,13 +621,14 @@ export class FrogLife {
       const angle = bearing + turn, x = frog.x + Math.sin(angle) * aim, z = frog.z + Math.cos(angle) * aim;
       const water = this.isWater(x, z);
       if (water && !(target.kind === 'water' && distance < length + 1)) continue;
-      if (!water && !this.landOk(x, z)) continue;
+      // Heading for the water, a frog may cross the bare strip along the shore even where it would not choose to sit.
+      if (!water && !this.landOk(x, z) && !(target.kind === 'water' && this.depth(x, z) < wet && this.clearOfProps(x, z))) continue;
       this.startJump(frog, x, z, water ? 'water' : 'land', { duration: 0.24 + aim * 0.2, height: 0.05 + aim * 0.15 });
       return;
     }
     // Boxed in by trees and bushes: leap in place toward the target and try again.
-    frog.pause = 0.1; frog.heading += (this.random() - 0.5) * 2;
-    if ((frog.swimTime += delta) > 4) { frog.swimTime = 0; this.settleDown(frog); }
+    frog.pause = 0.25;
+    if ((frog.swimTime += 0.25) > 1) { frog.swimTime = 0; this.settleDown(frog); }
   }
 
   private settleDown(frog: Frog): void {
@@ -639,7 +644,7 @@ export class FrogLife {
     frog.y = jump.y0 + (jump.y1 - jump.y0) * k + 4 * jump.height * u * (1 - u);
     const along = Math.hypot(jump.x1 - jump.x0, jump.z1 - jump.z0), rise = (jump.y1 - jump.y0) + 4 * jump.height * (1 - 2 * u);
     frog.pitch = -Math.atan2(rise, Math.max(0.2, along)) * 0.9;
-    frog.ext = u < 0.18 ? smooth(u / 0.18) : u < 0.72 ? 1 : 1 - 0.7 * smooth((u - 0.72) / 0.28);
+    frog.ext = u < 0.18 ? smooth(u / 0.18) * 0.85 : u < 0.72 ? 0.85 : 0.85 - 0.6 * smooth((u - 0.72) / 0.28);
     frog.arm = u < 0.12 ? 0 : u < 0.55 ? 1 : u < 0.75 ? 1 - 2 * smooth((u - 0.55) / 0.2) : -1 + smooth((u - 0.75) / 0.25);
     frog.crouch = 0;
     if (jump.t < 1) return;
@@ -758,7 +763,7 @@ export class FrogLife {
     const calling = call >= 0 && call < frogCallLength;
     const quiet = !swimming && !airborne;
     poseFrog(mesh, {
-      ext: frog.ext, reach: swimming ? 2.75 : 2.25, arm: frog.arm, spread: swimming ? 0.55 : 0.42, look: frog.look + (calling ? 0.35 : 0), crouch: frog.crouch + (quiet ? Math.sin(t * 1.7) * 0.03 : 0),
+      ext: frog.ext, reach: swimming ? 2.75 : airborne ? 1.85 : 2.25, arm: frog.arm, spread: swimming ? 0.55 : 0.42, look: frog.look + (calling ? 0.35 : 0), crouch: frog.crouch + (quiet ? Math.sin(t * 1.7) * 0.03 : 0),
       sac: calling ? sacLevel(call) : 0, throat: quiet ? 0.5 + 0.5 * Math.sin(t * 5.2) : 0.3,
     });
   }

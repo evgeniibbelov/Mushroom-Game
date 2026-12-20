@@ -208,7 +208,7 @@ describe('eagle models', () => {
     expect(up - down).toBeGreaterThan(0.4);
   });
   it('makes a big nest of sticks with four downy eaglets sitting inside it', () => {
-    const nest = createNest(new THREE.Vector3(-1.2, 0, 0), 0.3);
+    const nest = createNest();
     const box = new THREE.Box3().setFromObject(nest.group), size = box.getSize(new THREE.Vector3());
     expect(size.x).toBeGreaterThan(2.2);
     expect(nest.eaglets).toHaveLength(4);

@@ -77,13 +77,13 @@ export class LabelIndex {
   }
 
   /** The nearest labelled thing the ray passes through and is close enough to read; origin inside a crown does not count. */
-  aim(origin: THREE.Vector3, direction: THREE.Vector3, maxDistance = 14): LabelHit | null {
+  aim(origin: THREE.Vector3, direction: THREE.Vector3, maxDistance = 14, reachScale = 1): LabelHit | null {
     const ex = origin.x + direction.x * maxDistance, ez = origin.z + direction.z * maxDistance;
     const x0 = Math.floor((Math.min(origin.x, ex) - 3) / cell), x1 = Math.floor((Math.max(origin.x, ex) + 3) / cell);
     const z0 = Math.floor((Math.min(origin.z, ez) - 3) / cell), z1 = Math.floor((Math.max(origin.z, ez) + 3) / cell);
     let best: LabelHit | null = null;
     const consider = (spot: LabelSpot): void => {
-      const limit = Math.min(spot.reach, best ? best.distance : Infinity, maxDistance);
+      const limit = Math.min(spot.reach * reachScale, best ? best.distance : Infinity, maxDistance);
       if (Math.hypot(spot.x - origin.x, spot.z - origin.z) > limit + 6) return;
       for (const part of spot.parts) {
         const t = hitCylinder(origin, direction, spot.x, spot.z, spot.y + part.y0, spot.y + part.y1, part.r, limit);
@@ -96,7 +96,7 @@ export class LabelIndex {
       const list = this.cells.get(key(ix, iz));
       if (!list) continue;
       for (const spot of list) {
-        const limit = Math.min(spot.reach, best ? best.distance : Infinity, maxDistance);
+        const limit = Math.min(spot.reach * reachScale, best ? best.distance : Infinity, maxDistance);
         if (Math.hypot(spot.x - origin.x, spot.z - origin.z) > limit + 6) continue;
         for (const part of spot.parts) {
           const t = hitCylinder(origin, direction, spot.x, spot.z, spot.y + part.y0, spot.y + part.y1, part.r, limit);

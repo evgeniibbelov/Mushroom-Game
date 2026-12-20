@@ -23,6 +23,8 @@ export const bushSpecies: Record<BushKind, BushSpecies> = {
   blackthorn: { asset: 'shrub_04', german: 'Schlehe', english: 'Blackthorn', russian: 'Тёрн колючий', latin: 'Prunus spinosa', count: 30, radius: [1.0, 1.7], sprigs: [30, 42], scale: [6.5, 9.5], lean: [0.25, 0.95], tint: '#cfd8c3', minHideRadius: 1.0 },
   willow: { asset: 'shrub_02', german: 'Salweide', english: 'Goat willow', russian: 'Ива козья', latin: 'Salix caprea', count: 26, radius: [1.5, 2.3], sprigs: [14, 20], scale: [0.95, 1.45], lean: [0, 0.3], tint: '#cdeeb0', minHideRadius: 1.4 },
 };
+/** Leaf green of each species as seen from afar. */
+const farGreen: Record<BushKind, string> = { hazel: '#4f6e2c', blackthorn: '#475f31', willow: '#62803c' };
 export const bushKinds = Object.keys(bushSpecies) as BushKind[];
 
 export interface Sprig {
@@ -123,6 +125,9 @@ export class BushLayer {
   private readonly bushes: Bush[];
   private readonly far: THREE.InstancedMesh;
   private readonly farTint = new THREE.Color();
+  private readonly turn = new THREE.Quaternion();
+  private readonly place = new THREE.Vector3();
+  private readonly up = new THREE.Vector3(0, 1, 0);
   private readonly ground: (x: number, z: number) => number;
 
   constructor(scene: THREE.Scene, bushes: Bush[], models: Record<BushKind, BushModel>, ground: (x: number, z: number) => number) {
@@ -139,7 +144,7 @@ export class BushLayer {
       });
     }
     // Bushes beyond the detailed range are drawn as soft blobs in their own colour, so the scrub never pops in or out with distance.
-    this.far = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ roughness: 1 }), Math.max(1, bushes.length));
+    this.far = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ roughness: 1 }), Math.max(1, bushes.length * 2));
     this.far.frustumCulled = false; this.far.count = 0; this.far.setColorAt(0, new THREE.Color('#ffffff')); scene.add(this.far);
     this.cull(new THREE.Vector3(0, 0, 26), false);
   }
@@ -153,9 +158,18 @@ export class BushLayer {
     for (const bush of this.bushes) {
       const distance = Math.hypot(bush.x - position.x, bush.z - position.z) - bush.radius;
       if (distance > range) {
-        this.scale.set(bush.radius * 0.9, Math.max(0.2, bush.height * 0.5), bush.radius * 0.9);
-        this.matrix.compose(new THREE.Vector3(bush.x, this.ground(bush.x, bush.z) + bush.height * 0.4, bush.z), new THREE.Quaternion(), this.scale);
-        this.far.setMatrixAt(farCount, this.matrix); this.far.setColorAt(farCount, this.farTint.copy(bush.sprigs[0]?.color ?? this.farTint.set('#4f6b2d')).multiplyScalar(0.85)); farCount++;
+        // Each bush is two lumpy lobes in its species' own leaf green, never the pale tint the detailed model borrows from its leaf texture.
+        const h = Math.abs(Math.sin(bush.x * 12.9898 + bush.z * 78.233) * 43758.5453) % 1, h2 = Math.abs(Math.sin(bush.x * 3.7 - bush.z * 9.1) * 9631.7) % 1;
+        this.farTint.set(farGreen[bush.kind]).offsetHSL((h - 0.5) * 0.05, (h2 - 0.5) * 0.12, (h2 - 0.5) * 0.1);
+        this.turn.setFromAxisAngle(this.up, h * Math.PI);
+        const ground = this.ground(bush.x, bush.z), spread = bush.radius * (0.8 + 0.25 * h2);
+        this.scale.set(spread, Math.max(0.2, bush.height * (0.42 + 0.14 * h)), spread * (0.8 + 0.3 * h));
+        this.matrix.compose(this.place.set(bush.x, ground + bush.height * 0.38, bush.z), this.turn, this.scale);
+        this.far.setMatrixAt(farCount, this.matrix); this.far.setColorAt(farCount, this.farTint); farCount++;
+        const side = h * Math.PI * 2 + 2;
+        this.scale.set(spread * 0.6, Math.max(0.15, bush.height * 0.34), spread * 0.55);
+        this.matrix.compose(this.place.set(bush.x + Math.cos(side) * spread * 0.45, ground + bush.height * 0.28, bush.z + Math.sin(side) * spread * 0.45), this.turn, this.scale);
+        this.far.setMatrixAt(farCount, this.matrix); this.far.setColorAt(farCount, this.farTint.multiplyScalar(0.92)); farCount++;
         continue;
       }
       const share = distance < full ? 1 : distance < medium ? 0.5 : 0.22;

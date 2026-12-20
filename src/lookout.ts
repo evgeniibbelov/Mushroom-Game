@@ -66,6 +66,16 @@ export function signTexture(lines: string[]): THREE.CanvasTexture | undefined {
   return texture;
 }
 
+/** Signboard: lettering on the front face only; the back is plain wood so the text never shows mirrored. Faces +z. */
+export function signBoard(width: number, height: number, lines: string[]): THREE.Group {
+  const map = signTexture(lines), group = new THREE.Group();
+  const front = new THREE.Mesh(new THREE.PlaneGeometry(width, height), new THREE.MeshStandardMaterial({ map, color: map ? '#ffffff' : '#7a6444', roughness: 0.9 }));
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(width, height), new THREE.MeshStandardMaterial({ color: '#7a6444', roughness: 0.95 }));
+  back.rotation.y = Math.PI; back.position.z = -0.005; front.castShadow = true;
+  group.add(front, back);
+  return group;
+}
+
 export interface LookoutOptions {
   x: number; z: number; yaw: number;
   /** Height of the deck's upper face above the world origin. */
@@ -130,9 +140,8 @@ export function createLookout(options: LookoutOptions): LookoutBuilt {
   group.add(boxes.build(woodMaterial()));
 
   // A signboard on two posts beside the entrance, facing the approaching walker.
-  const map = signTexture(options.sign);
-  const board = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.5), new THREE.MeshStandardMaterial({ map, color: map ? '#ffffff' : '#7a6444', roughness: 0.9, side: THREE.DoubleSide }));
-  board.position.set(-edge - 0.05, 1.45, -edge - 0.35); board.rotation.y = Math.PI; board.rotation.z = 0; board.castShadow = true;
+  const board = signBoard(1.0, 0.5, options.sign);
+  board.position.set(-edge - 0.05, 1.45, -edge - 0.35); board.rotation.y = Math.PI;
   const posts = new Boxes();
   for (const side of [-0.42, 0.42]) posts.beam(V(-edge - 0.05 + side, -0.1, -edge - 0.36), V(-edge - 0.05 + side, 1.75, -edge - 0.36), 0.07, wood);
   group.add(posts.build(woodMaterial()), board);

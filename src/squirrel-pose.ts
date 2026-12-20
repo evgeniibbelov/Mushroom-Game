@@ -21,6 +21,9 @@ export function tailBend(pose: Pose, index: number, count: number): number {
  * Poses the whole squirrel: body pitch (running / sitting up / climbing head-up or head-down / crouching to dig), legs, head, jaw and
  * the tail joints, which sway and flick on their own so the tail is never frozen in one curl.
  */
+/** Running pose of the scanned squirrel, whose short forelegs and body height differ from the procedural one (set by `dressPhotoSquirrel`). */
+export interface ScanRun { height: number; pitch: number; lift: number; rock: number; front: number; frontSwing: number; armReach: number; climbReach: number; digPitch: number; digHeight: number; digFront: number; digSwing: number; hind: number; hindSwing: number }
+
 export function animateSquirrel(animal: AnimalInstance, elapsed: number, moving: boolean, mouth: number): void {
   const data = animal.mesh.userData;
   if (!data.squirrelBody) return; // bare test specimens carry no rig
@@ -34,26 +37,31 @@ export function animateSquirrel(animal: AnimalInstance, elapsed: number, moving:
   const pose: Pose = climbing ? 'climb' : activity === 'dig' || activity === 'grab' ? 'low' : moving ? 'run' : 'sit';
   const beat = elapsed * 12.5 + animal.phase;
 
-  const pitchTarget = pose === 'climb' ? (descending ? 1.3 : -1.3) : pose === 'sit' ? ((data.sitPitch as number | undefined) ?? -0.98) : pose === 'low' ? 0.16 : 0;
+  const scanRun = data.scanRun as ScanRun | undefined;
+  const pitchTarget = pose === 'climb' ? (descending ? 1.3 : -1.3) : pose === 'sit' ? ((data.sitPitch as number | undefined) ?? -0.98) : pose === 'low' ? (scanRun?.digPitch ?? 0.16) : pose === 'run' && scanRun ? scanRun.pitch : 0;
   const smoothed = (data.smoothed ??= { pitch: pitchTarget, height: 0.1, reach: 0, tail: tail.map((_, index) => tailBend(pose, index, tail.length)), legs: legs.map(() => 0), head: 0 }) as { pitch: number; height: number; reach: number; tail: number[]; legs: number[]; head: number };
   smoothed.pitch += (pitchTarget - smoothed.pitch) * follow(10);
-  const heightTarget = pose === 'sit' ? 0.083 : pose === 'climb' ? 0.1 : 0.1;
+  const heightTarget = pose === 'low' && scanRun ? scanRun.digHeight : pose === 'run' && scanRun ? scanRun.height : pose === 'sit' ? 0.083 : pose === 'climb' ? 0.1 : 0.1;
   smoothed.height += (heightTarget - smoothed.height) * follow(10);
-  smoothed.reach += ((pose === 'climb' ? 0.07 : 0) - smoothed.reach) * follow(10);
+  smoothed.reach += ((pose === 'climb' ? (scanRun?.climbReach ?? 0.07) : 0) - smoothed.reach) * follow(10);
   const bound = pose === 'run' ? Math.sin(beat) : 0;
-  body.rotation.x = smoothed.pitch - bound * 0.13;
-  body.position.set(0, smoothed.height + Math.max(0, bound) * 0.035, smoothed.reach);
+  body.rotation.x = smoothed.pitch - bound * (scanRun && pose === 'run' ? scanRun.rock : 0.13);
+  body.position.set(0, smoothed.height + Math.max(0, bound) * (scanRun && pose === 'run' ? scanRun.lift : 0.035), smoothed.reach);
 
   // Legs: bounding gait when running, alternating grips when climbing, tucked haunches and raised paws when sitting.
   legs.forEach((leg, index) => {
     const front = leg.pivot.userData.front as boolean;
     let target = 0;
-    if (pose === 'run') target = front ? Math.sin(beat) * 0.75 - 0.1 : Math.sin(beat + 0.9) * 0.8 + 0.1;
+    if (pose === 'run' && scanRun) target = front ? scanRun.front + Math.sin(beat) * scanRun.frontSwing : scanRun.hind + Math.sin(beat + 0.9) * scanRun.hindSwing;
+    else if (pose === 'run') target = front ? Math.sin(beat) * 0.75 - 0.1 : Math.sin(beat + 0.9) * 0.8 + 0.1;
     else if (pose === 'climb') target = (front ? -0.5 : 0.35) + Math.sin(elapsed * 9 + leg.phase * 2 + index) * 0.4 * (moving ? 1 : 0.1);
     else if (pose === 'sit') target = front ? (activity === 'eat' ? -0.85 : 0.3 + Math.sin(elapsed * 0.9 + animal.phase) * 0.04) : 0.74;
+    else if (pose === 'low' && scanRun) target = front ? scanRun.digFront + (activity === 'dig' ? Math.sin(elapsed * 17 + index * Math.PI) * scanRun.digSwing : 0) : scanRun.hind;
     else target = front ? (activity === 'dig' ? Math.sin(elapsed * 17 + index * 1.7) * 0.8 - 0.1 : -0.5) : 0.18;
     smoothed.legs[index] += (target - smoothed.legs[index]) * follow(pose === 'run' ? 30 : 14);
     leg.pivot.rotation.x = smoothed.legs[index];
+    // The scan's forearms are short; reaching for the ground while running stretches them along their length.
+    if (scanRun && front) leg.pivot.scale.z += ((pose === 'run' || pose === 'climb' || pose === 'low' ? scanRun.armReach : 1) - leg.pivot.scale.z) * follow(14);
   });
 
   // Head: held level whatever the body is doing, dipped to dig or nibble, with an occasional look to the side when idle.
@@ -73,7 +81,7 @@ export function animateSquirrel(animal: AnimalInstance, elapsed: number, moving:
   tail.forEach((joint, index) => {
     const reach = (index + 1) / tail.length;
     const wave = pose === 'run' ? Math.sin(beat - index * 0.9) * 0.16 : pose === 'climb' ? Math.sin(elapsed * 4.2 - index * 0.8) * 0.12 : Math.sin(elapsed * 1.3 + animal.phase - index * 0.7) * 0.1 * reach;
-    const target = tailBend(pose, index, tail.length) + wave * 5 / tail.length * 1.6 + flick * flicking * 0.5 * Math.sin(elapsed * 22 - index);
+    const target = (pose === 'climb' && descending && scanRun ? -1 : 1) * tailBend(pose, index, tail.length) + wave * 5 / tail.length * 1.6 + flick * flicking * 0.5 * Math.sin(elapsed * 22 - index);
     smoothed.tail[index] += (target - smoothed.tail[index]) * follow(7);
     joint.rotation.x = smoothed.tail[index];
     joint.rotation.y = Math.sin(elapsed * (pose === 'run' ? 6 : 1.7) + animal.phase * 2 - index * 0.9) * (pose === 'run' ? 0.11 : 0.1) * reach + flick * flicking * 0.35 * Math.sin(elapsed * 19 - index * 0.6);

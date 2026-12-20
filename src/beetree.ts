@@ -16,6 +16,8 @@ export interface BeeSite {
   /** Trunk height, and height of the hollow's centre above the ground. */
   height: number; hollow: number;
   trunkRadius: number;
+  /** World position of the eye that watches the hollow (the lookout platform): nothing of the tree's own crown is grown in the line of sight. */
+  view?: THREE.Vector3;
 }
 export interface BeeField { ground: (x: number, z: number) => number; /** A place in a meadow within the bees' range of the tree. */ flower: (random: () => number) => { x: number; z: number } }
 
@@ -186,7 +188,7 @@ function leafTufts(parts: TreePart[], cell = 1.2, minTriangles = 14): { geometry
 }
 
 /** A curved, tapering tube along `points`, radii `radii`; bark texture runs along its length. */
-function tube(points: THREE.Vector3[], radii: number[], sides: number): THREE.BufferGeometry {
+export function tube(points: THREE.Vector3[], radii: number[], sides: number): THREE.BufferGeometry {
   const positions: number[] = [], normals: number[] = [], uvs: number[] = [], indices: number[] = [];
   const side = new THREE.Vector3(), up = new THREE.Vector3(), along = new THREE.Vector3();
   let length = 0;
@@ -212,12 +214,14 @@ function tube(points: THREE.Vector3[], radii: number[], sides: number): THREE.Bu
  * thinner twigs, and every twig ends in a tuft of real beech leaves. All of it starts on the wood that carries it, so nothing hangs in the air,
  * and no thick limb ends bare.
  */
-function grownCrown(parts: TreePart[], trunk: { top: number; from: number; radiusAt: (y: number) => number; lean: (y: number) => { x: number; z: number } }, bark: THREE.Material, random: () => number): THREE.Group {
+export function grownCrown(parts: TreePart[], trunk: { top: number; from: number; radiusAt: (y: number) => number; lean: (y: number) => { x: number; z: number }; viewAngle?: number }, bark: THREE.Material, random: () => number, avoid?: (point: THREE.Vector3, radius: number) => boolean, shape: { limbRatio?: number; minLimb?: number } = {}): THREE.Group {
+  const { limbRatio = 0.55, minLimb = 0.2 } = shape;
   const group = new THREE.Group(), wood: THREE.BufferGeometry[] = [];
   const tufts = leafTufts(parts), placed = new Map<THREE.Material, THREE.BufferGeometry[]>();
   const rand = (low: number, high: number) => low + random() * (high - low);
   const tuft = (at: THREE.Vector3, size: number) => {
     if (!tufts.length) return;
+    if (avoid?.(at, size * 1.3)) return;
     const pick = tufts[Math.floor(random() * tufts.length)], geometry = pick.geometry.clone();
     geometry.applyMatrix4(new THREE.Matrix4().compose(at, new THREE.Quaternion().setFromEuler(new THREE.Euler((random() - 0.5) * 0.6, random() * TAU, (random() - 0.5) * 0.6)), new THREE.Vector3(size, size * rand(0.8, 1.05), size)));
     (placed.get(pick.material) ?? placed.set(pick.material, []).get(pick.material)!).push(geometry);
@@ -231,6 +235,8 @@ function grownCrown(parts: TreePart[], trunk: { top: number; from: number; radiu
       points.push(points[i - 1].clone().add(direction.clone().multiplyScalar(length / segments)));
       radii.push(radius * Math.max(0.16, 1 - 0.84 * Math.pow(i / segments, 0.9)));
     }
+    // A branch that would cross the line of sight to the hollow is not grown at all.
+    if (avoid && depth >= 1 && points.some((point, index) => avoid(point, radii[index] + 0.15))) return;
     wood.push(tube(points, radii, depth < 2 ? 8 : 5));
     const at = (t: number) => { const f = t * segments, i = Math.min(segments - 1, Math.floor(f)), k = f - i; return { point: points[i].clone().lerp(points[i + 1], k), radius: radii[i] + (radii[i + 1] - radii[i]) * k, heading: points[i + 1].clone().sub(points[i]).normalize() }; };
     if (depth >= 2) { for (const t of [0.55, 0.8, 1]) { const spot = at(t); tuft(spot.point, rand(1.35, 1.9) * (t === 1 ? 1.1 : 0.85)); } return; }
@@ -246,14 +252,17 @@ function grownCrown(parts: TreePart[], trunk: { top: number; from: number; radiu
   // Limbs leave the thinning upper trunk in a ring, climbing higher the nearer the top.
   const limbs = 7;
   for (let k = 0; k < limbs; k++) {
-    const a = (k / limbs) * TAU + random() * 0.5, start = trunk.from + (trunk.top * 0.9 - trunk.from) * k / (limbs - 1) + rand(-0.3, 0.3), l = trunk.lean(start), r = trunk.radiusAt(start) * 0.55;
+    let a = (k / limbs) * TAU + random() * 0.5;
+    // Limbs on the viewer's side swing round away from the line of sight.
+    if (avoid && trunk.viewAngle !== undefined) { const turn = Math.atan2(Math.sin(a - trunk.viewAngle), Math.cos(a - trunk.viewAngle)); if (Math.abs(turn) < 1.1) a = trunk.viewAngle + (turn < 0 ? -1.1 : 1.1); }
+    const start = trunk.from + (trunk.top * 0.9 - trunk.from) * k / (limbs - 1) + rand(-0.3, 0.3), l = trunk.lean(start), r = trunk.radiusAt(start) * limbRatio;
     const reach = rand(5.2, 7.2) * (1 - 0.35 * (k / (limbs - 1)));
     const heading = new THREE.Vector3(Math.cos(a), rand(0.5, 0.95) + 0.5 * k / limbs, Math.sin(a));
-    grow(new THREE.Vector3(Math.cos(a) * r * 0.4 + l.x, start, Math.sin(a) * r * 0.4 + l.z), heading, reach, Math.max(0.2, r), 0);
+    grow(new THREE.Vector3(Math.cos(a) * r * 0.4 + l.x, start, Math.sin(a) * r * 0.4 + l.z), heading, reach, Math.max(minLimb, r), 0);
   }
   // The leader: the trunk's own tip carries straight on up.
   const l = trunk.lean(trunk.top);
-  grow(new THREE.Vector3(l.x, trunk.top - 0.4, l.z), new THREE.Vector3(0.1, 1, 0.05), 6.5, trunk.radiusAt(trunk.top) * 0.95, 0);
+  grow(new THREE.Vector3(l.x, trunk.top - 0.4, l.z), new THREE.Vector3(0.1, 1, 0.05), 6.5, Math.max(minLimb * 0.5, trunk.radiusAt(trunk.top) * 0.95), 0);
   const mesh = new THREE.Mesh(mergeGeometries(wood, false)!, bark); mesh.castShadow = true; group.add(mesh);
   for (const [material, list] of placed) { const leaves = new THREE.Mesh(mergeGeometries(list, false)!, material); leaves.castShadow = true; group.add(leaves); }
   return group;
@@ -314,7 +323,19 @@ function buildTree(site: BeeSite, ground: (x: number, z: number) => number, rand
     mass(tip.x, tip.y + 0.4, tip.z, 1.6 + random() * 0.7);
     mass(tip.x * 0.6, tip.y + 0.9, tip.z * 0.6, 1.4 + random() * 0.6);
   }
-  if (crownParts) group.add(grownCrown(crownParts, { top, from: Math.max(top * 0.5, hollowHeight + 2.5), radiusAt: y => radiusAt(y, 0), lean }, barkMaterial, random));
+  // The cone of sight from the hollow to the watcher: it widens with distance, and no branch or leaf may stand in it.
+  let avoid: ((point: THREE.Vector3, radius: number) => boolean) | undefined, viewAngle: number | undefined;
+  if (site.view) {
+    const lh = lean(hollowHeight), from = new THREE.Vector3(Math.cos(site.facing) * radiusAt(hollowHeight, site.facing) + lh.x, hollowHeight, Math.sin(site.facing) * radiusAt(hollowHeight, site.facing) + lh.z);
+    const to = new THREE.Vector3(site.view.x - site.x, site.view.y - site.y, site.view.z - site.z), line = to.clone().sub(from), lengthSq = line.lengthSq(), length = Math.sqrt(lengthSq), near = new THREE.Vector3();
+    viewAngle = Math.atan2(line.z, line.x);
+    avoid = (point, radius) => {
+      const t = THREE.MathUtils.clamp(point.clone().sub(from).dot(line) / lengthSq, 0, 1);
+      near.copy(from).addScaledVector(line, t);
+      return point.distanceTo(near) < 0.9 + 0.12 * t * length + radius * 0.8;
+    };
+  }
+  if (crownParts) group.add(grownCrown(crownParts, { top, from: Math.max(top * 0.5, hollowHeight + 2.5), radiusAt: y => radiusAt(y, 0), lean, viewAngle }, barkMaterial, random, avoid));
   else {
     mass(0, topY + 0.9, 0, 2.0); mass(0.6, topY + 0.2, -0.4, 1.6);
     group.add(limbs);
@@ -356,9 +377,7 @@ function buildTree(site: BeeSite, ground: (x: number, z: number) => number, rand
     const drip = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), honey); drip.scale.set(size, size * 1.7, size); drip.position.set(x, y, 0.23); hollow.add(drip);
     const thread = new THREE.Mesh(new THREE.CylinderGeometry(size * 0.18, size * 0.18, 0.12, 6), honey); thread.position.set(x, y + 0.08, 0.23); hollow.add(thread);
   }
-  // Propolis and wax along the lip, and the landing board worn smooth.
-  const lipMaterial = new THREE.MeshStandardMaterial({ color: '#8a5a1c', roughness: 0.7 });
-  const board = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.03, 0.2), lipMaterial); board.position.set(0, -rimRadiusY * 0.97, rimZ + 0.06); hollow.add(board);
+  // No landing board: bees land on the bare, propolis-stained bark of the rim.
   group.add(hollow);
 
   group.updateMatrixWorld(true);

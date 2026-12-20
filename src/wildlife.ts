@@ -181,7 +181,7 @@ export const animalRules: Record<AnimalKind, { name: string; alert: number; flee
   cobra: { name: 'Zentralasiatische Kobra', alert: 5, flee: 3, safe: 14, speed: 0.8 },
   'sand-viper': { name: 'Sandrasselotter', alert: 5, flee: 3, safe: 14, speed: 0.9 },
   halys: { name: 'Halys-Grubenotter', alert: 5, flee: 3, safe: 14, speed: 0.6 },
-  squirrel: { name: 'Red squirrel', alert: 8, flee: 4.5, safe: 16, speed: 3.2 },
+  squirrel: { name: 'Red squirrel', alert: 14, flee: 7, safe: 23, speed: 3.2 },
   blackbird: { name: 'Common blackbird', alert: 8, flee: 4, safe: 16, speed: 7 },
   robin: { name: 'European robin', alert: 6.5, flee: 3.5, safe: 14, speed: 6 },
   'great-tit': { name: 'Great tit', alert: 7, flee: 4, safe: 15, speed: 7 },

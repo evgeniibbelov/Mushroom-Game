@@ -66,7 +66,7 @@ import { regionsAt } from './ambience';
 import type { Regions } from './ambience';
 import { altitude, ringRadius, brookHalfWidth, createMountain, iceAt, inMountainArea, mountain, mountainBlend, mountainScale, noise, snowLine, zoneAt, zoneLimits } from './mountain';
 import type { MountainZone } from './mountain';
-import { createBridge, createLookout, signTexture } from './lookout';
+import { createBridge, createLookout, signBoard } from './lookout';
 import { t } from './i18n';
 import { HighlandLife, highlandPopulation, isHighland } from './highland';
 import { LakesideLife, isLakeside } from './lakeside';
@@ -75,6 +75,8 @@ import { InsectLife, isInsect } from './insects';
 import { isColony } from './colony-types';
 import { AntHill, planAntTrails } from './anthill';
 import { BeeTree } from './beetree';
+import { binocularsSpot, createBinocularsModel } from './binoculars';
+import { createEyrieTree } from './eyrie-tree';
 import type { BeeSite } from './beetree';
 import type { AntSite } from './anthill';
 import { DesertLife, desertPopulation } from './desert-life';
@@ -353,6 +355,15 @@ let oasisBase: number | undefined;
 /** The flat floor of the oasis's hollow: the dunes are levelled to this, and the pond is dug below it. */
 const oasisFloor = (): number => (oasisBase ??= naturalGround(oasis.x, oasis.z) + 0.3 * duneHeight(oasis.x, oasis.z));
 export const oasisSurface = (): number => oasisFloor() - oasisDrop;
+/** The river's mouth is dug through the basin's rise so the channel always runs downhill into the lake. The mountain's brooks read the ground through this too, so they lie in the dug land. */
+function digRiverMouth(x: number, z: number, height: number): number {
+  if (z < -108 && z >= -streamExtent - 14) {
+    const dx = x - streamCenter(z), width = streamHalfWidth(z, Math.sign(dx) || 1), bed = riverSurface(z) - 0.6, away = THREE.MathUtils.smoothstep(Math.abs(dx), width * 1.1, width * 3.4);
+    const carved = bed + (height - bed) * away;
+    if (carved < height) height += (carved - height) * THREE.MathUtils.smoothstep(-z, 108, 122) * THREE.MathUtils.smoothstep(streamExtent + 14 + z, 0, 14);
+  }
+  return height;
+}
 export function groundHeight(x: number, z: number): number {
   const covered = mountainTerrain.covers(x, z);
   let height = covered ? mountainTerrain.ground(x, z) : naturalGround(x, z), dip = 0;
@@ -368,12 +379,7 @@ export function groundHeight(x: number, z: number): number {
     const dx = x - streamCenter(z), width = streamHalfWidth(z, Math.sign(dx) || 1);
     dip = 0.95 * Math.exp(-((Math.abs(dx) / (width * 0.96)) ** 2)) * THREE.MathUtils.smoothstep(streamExtent + 14 + z, 0, 14);
   }
-  if (z < -108 && z >= -streamExtent - 14) {
-    // The river's mouth is dug through the basin's rise so the channel always runs downhill into the lake.
-    const dx = x - streamCenter(z), width = streamHalfWidth(z, Math.sign(dx) || 1), bed = riverSurface(z) - 0.6, away = THREE.MathUtils.smoothstep(Math.abs(dx), width * 1.1, width * 3.4);
-    const carved = bed + (height - bed) * away;
-    if (carved < height) height += (carved - height) * THREE.MathUtils.smoothstep(-z, 108, 122) * THREE.MathUtils.smoothstep(streamExtent + 14 + z, 0, 14);
-  }
+  if (!covered) height = digRiverMouth(x, z, height);
   const field = pondField(x, z);
   if (field < 2) {
     const flatten = 1 - THREE.MathUtils.smoothstep(field, 1, 1.9);
@@ -411,7 +417,7 @@ export const trail = new THREE.CatmullRomCurve3([
 ], true, 'catmullrom', 0.4);
 const pathSamples = trail.getPoints(600);
 /** The mountain in the north-east: its ground, trails, brooks and lookouts. */
-export const mountainTerrain = createMountain(naturalGround, streamCenter, naturalRiverSurface, pathSamples, riverHalfWidth);
+export const mountainTerrain = createMountain((x, z) => digRiverMouth(x, z, naturalGround(x, z)), streamCenter, naturalRiverSurface, pathSamples, riverHalfWidth);
 
 export function thickenTreeBase(geometry: THREE.BufferGeometry): void {
   geometry.computeBoundingBox();
@@ -828,6 +834,8 @@ export class ForestWorld {
   /** Every tree, adults first then young ones: parallel arrays indexed by tree. */
   private readonly treePositions: THREE.Vector3[] = [];
   private readonly treeMatrices: THREE.Matrix4[] = [];
+  /** Trees swapped for a hand-built model (the eyrie tree): skipped when the instanced forest is drawn. */
+  private readonly replacedTrees = new Set<number>();
   private readonly treeRadii: number[] = [];
   private readonly treeModels: TreeModel[] = [];
   private adultTreeCount = 0;
@@ -1070,6 +1078,11 @@ export class ForestWorld {
         // The deck stands just clear above the highest water under it (allowing for the beavers' pool at its fullest), at both ends.
         let surface = -Infinity;
         for (let along = -length / 2; along <= length / 2; along += 0.25) { const height = waterSurface(centre.x + sx * along, centre.z + sz * along); if (height !== undefined) surface = Math.max(surface, Math.min(height, groundHeight(centre.x + sx * along, centre.z + sz * along) + 0.12)); }
+        // The drawn brook ribbon is wider than the channel and, on a steep run, higher than the ground clamp above allows: clear the real ribbon of every brook sample near the deck.
+        for (const brook of mountainTerrain.streams) for (const sample of brook.samples) {
+          const dx = sample.x - centre.x, dz = sample.z - centre.z, along = dx * sx + dz * sz, across = dx * sz - dz * sx;
+          if (Math.abs(along) < length / 2 + sample.half + 0.8 && Math.abs(across) < 0.68 + sample.half + 0.8) surface = Math.max(surface, sample.surface + 0.12);
+        }
         const pitch = THREE.MathUtils.clamp(Math.atan2(hEnd - hStart, length), -0.25, 0.25), tilt = Math.abs(Math.sin(pitch)) * length / 2;
         const level = Math.max((hEnd + hStart) / 2 + 0.1, surface + 0.2 + Math.max(0, poolRise(1) - poolRise()) + tilt);
         const bridge = createBridge({ x: centre.x, z: centre.z, yaw, level, length, width: 1.35, pitch, groundAt: groundHeight });
@@ -1166,12 +1179,11 @@ export class ForestWorld {
       const start = route.samples[0], next = route.samples[Math.min(4, route.samples.length - 1)];
       const heading = Math.atan2(next.x - start.x, next.z - start.z), side = new THREE.Vector2(Math.cos(heading), -Math.sin(heading));
       const px = start.x + side.x * 1.7, pz = start.z + side.y * 1.7, base = groundHeight(px, pz);
-      const map = signTexture([route.name === 'west trail' ? t('West trail') : t('South trail'), t('To the lookouts and the summit')]);
       const post = new THREE.Group(); post.position.set(px, base, pz); post.rotation.y = heading + Math.PI;
       const wood = new THREE.MeshStandardMaterial({ color: '#6b5436', roughness: 0.95 });
       for (const dx of [-0.5, 0.5]) { const beam = new THREE.Mesh(new THREE.BoxGeometry(0.09, 2.1, 0.09), wood); beam.position.set(dx, 0.95, 0); beam.castShadow = true; post.add(beam); }
-      const board = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.65), new THREE.MeshStandardMaterial({ map, color: map ? '#ffffff' : '#7a6444', roughness: 0.9, side: THREE.DoubleSide }));
-      board.position.set(0, 1.6, 0.06); board.castShadow = true; post.add(board);
+      const board = signBoard(1.3, 0.65, [route.name === 'west trail' ? t('West trail') : t('South trail'), t('To the lookouts and the summit')]);
+      board.position.set(0, 1.6, 0.06); post.add(board);
       const flag = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.12, 0.05), new THREE.MeshStandardMaterial({ color: '#c9402f', roughness: 0.9 }));
       flag.position.set(0, 2.02, 0.04); post.add(flag);
       this.scene.add(post);
@@ -1277,8 +1289,9 @@ export class ForestWorld {
     const youngModels = (species: string) => models.filter(model => model.species === species && model.young);
     const habitatMix = (habitat: string) => habitat === 'dense' ? 'dense' : habitat === 'sparse' ? 'sparse' : 'normal';
     const place = (model: TreeModel, x: number, z: number, scale: number, stretch: number) => {
-      // On the mountain's slopes the trunk is planted at the lowest ground under its base, so no root hangs in the air on the downhill side.
-      transform.position.set(x, (inMountainArea(x, z) ? settleOnGround(x, z, Math.min(model.baseRadius * scale, 0.9)) : groundHeight(x, z)) - 0.08, z);
+      // A trunk stands upright, so its flat base is a level disc: plant it at the lowest ground under that disc (and a little beyond),
+      // so on a slope the uphill side is buried and no cut-off trunk end hangs in the air downhill.
+      transform.position.set(x, lowestGround(x, z, model.baseRadius * scale * 1.2 + 0.1) - 0.1, z);
       transform.scale.set(scale, scale * stretch, scale);
       transform.rotation.y = random() * Math.PI * 2;
       transform.updateMatrix();
@@ -1646,9 +1659,9 @@ export class ForestWorld {
   }
 
   /** The plant or dropping under the finder, when one is near enough to read. */
-  labelTarget(camera: THREE.Camera): LabelHit | null {
+  labelTarget(camera: THREE.Camera, magnified = false): LabelHit | null {
     const origin = camera.getWorldPosition(new THREE.Vector3()), direction = camera.getWorldDirection(new THREE.Vector3());
-    const hit = this.labels.aim(origin, direction);
+    const hit = magnified ? this.labels.aim(origin, direction, 90, 4) : this.labels.aim(origin, direction);
     if (!hit) return null;
     for (let distance = 0.5; distance < hit.distance; distance += 0.5) {
       const point = origin.clone().addScaledVector(direction, distance);
@@ -1866,40 +1879,55 @@ export class ForestWorld {
   /** The insects, each at home in its own habitat: damselflies and dragonflies on stems by the river, pond and lake, butterflies and bees on the meadows' flowers, beetles on the wooded floor. */
   anthill: AntHill | null = null;
   beeTree: BeeTree | null = null;
+  /** The binoculars lying on the lookout's rail (never carried off). */
+  binoculars: THREE.Group | null = null;
+  /** The point to aim at to pick them up, in world space. */
+  get binocularsPoint(): THREE.Vector3 | null { return this.binoculars ? this.binoculars.getWorldPosition(new THREE.Vector3()) : null; }
 
   /** A big old linden with a hollow full of wild bees, in the open ground within sight of the lookout tower and well clear of the eyrie. The hollow faces the tower. */
   private buildBeeTree(): void {
     const tower = this.tower, nest = this.eagles?.nestOrigin;
     if (!tower || !nest) return;
     const centre = tower.group.position, trunkRadius = 0.85;
-    let best: { x: number; z: number; score: number; tilt: number } | null = null;
-    for (let step = 0; step < 24 * 6; step++) {
-      const angle = (step % 24) / 24 * Math.PI * 2, reach = 15 + Math.floor(step / 24) * 3;
-      const x = centre.x + Math.cos(angle) * reach, z = centre.z + Math.sin(angle) * reach;
-      const nestGap = Math.hypot(x - nest.x, z - nest.z);
-      if (nestGap < 17 || !inWorld(x, z, 8) || inDesertRect(x, z, 6) || inSavannaRect(x, z, 6) || inSteppe(x, z, 6) || waterSurface(x, z) !== undefined || streamDistance(x, z) < 5 || shoreDistance(x, z) < 5 || pathDistance(x, z) < trunkRadius + 3.5) continue;   // never on a trail, with room to walk round the trunk
-      let clear = Infinity;
-      for (let index = 0; index < this.treePositions.length; index++) {
-        const gap = Math.hypot(this.treePositions[index].x - x, this.treePositions[index].z - z) - (index < this.adultTreeCount ? this.treeRadii[index] : 0.2);
-        if (gap < clear) clear = gap;
+    let best = null as { x: number; z: number; score: number; tilt: number } | null;
+    // The watcher's eye on the platform; the tree stands within 15 m of the tower, with a clear line of sight to the hollow.
+    const eye = new THREE.Vector3(centre.x, centre.y + tower.platformHeight + 1.55, centre.z);
+    // The tree must lie across a span of rail, not behind a corner post: within ~28° of the middle of a wall (the ladder side is not used).
+    const yaw = tower.group.rotation.y, cosYaw = Math.cos(yaw), sinYaw = Math.sin(yaw);
+    for (const [room, aligned] of [[2.2, true], [1.2, true], [1.2, false]] as [number, boolean][]) {
+      for (let step = 0; step < 24 * 6; step++) {
+        const angle = (step % 24) / 24 * Math.PI * 2, reach = 9 + Math.floor(step / 24) * 1.2;
+        const x = centre.x + Math.cos(angle) * reach, z = centre.z + Math.sin(angle) * reach;
+        const nestGap = Math.hypot(x - nest.x, z - nest.z);
+        if (aligned) {
+          const lx = ((x - centre.x) * cosYaw - (z - centre.z) * sinYaw) / reach, lz = ((x - centre.x) * sinYaw + (z - centre.z) * cosYaw) / reach;
+          if (Math.max(-lz, Math.abs(lx)) < 0.88) continue;
+        }
+        if (nestGap < 9 || !inWorld(x, z, 8) || inDesertRect(x, z, 6) || inSavannaRect(x, z, 6) || inSteppe(x, z, 6) || waterSurface(x, z) !== undefined || streamDistance(x, z) < 5 || shoreDistance(x, z) < 5 || pathDistance(x, z) < trunkRadius + 3.5) continue;   // never on a trail, with room to walk round the trunk
+        let clear = Infinity;
+        for (let index = 0; index < this.treePositions.length; index++) {
+          const gap = Math.hypot(this.treePositions[index].x - x, this.treePositions[index].z - z) - (index < this.adultTreeCount ? this.treeRadii[index] : 0.2);
+          if (gap < clear) clear = gap;
+        }
+        for (const bush of this.bushes) clear = Math.min(clear, Math.hypot(bush.x - x, bush.z - z) - bush.radius);
+        if (clear < trunkRadius + room) continue;
+        // How many trees (trunk and crown) stand in the way of the tower's view of it.
+        let blockers = 0;
+        for (let index = 0; index < this.adultTreeCount; index++) {
+          const tree = this.treePositions[index], t = ((tree.x - centre.x) * (x - centre.x) + (tree.z - centre.z) * (z - centre.z)) / (reach * reach);
+          if (t < 0.04 || t > 1.02) continue;
+          if (Math.hypot(centre.x + (x - centre.x) * t - tree.x, centre.z + (z - centre.z) * t - tree.z) < this.treeRadii[index] + 3.2) blockers++;
+        }
+        const ground = groundHeight(x, z), tilt = Math.max(Math.abs(groundHeight(x + 1.5, z) - ground), Math.abs(groundHeight(x, z + 1.5) - ground));
+        if (tilt > 0.35) continue;
+        const score = -blockers * 6 - Math.abs(reach - 12) * 0.15 + Math.min(nestGap, 40) * 0.03 - tilt * 4 + Math.min(clear, 8) * 0.2;
+        if (!best || score > best.score) best = { x, z, score, tilt };
       }
-      for (const bush of this.bushes) clear = Math.min(clear, Math.hypot(bush.x - x, bush.z - z) - bush.radius);
-      if (clear < trunkRadius + 2.2) continue;
-      // How many trees stand in the way of the tower's view of it.
-      let blockers = 0;
-      for (let index = 0; index < this.adultTreeCount; index++) {
-        const tree = this.treePositions[index], t = ((tree.x - centre.x) * (x - centre.x) + (tree.z - centre.z) * (z - centre.z)) / (reach * reach);
-        if (t < 0.05 || t > 0.95) continue;
-        if (Math.hypot(centre.x + (x - centre.x) * t - tree.x, centre.z + (z - centre.z) * t - tree.z) < this.treeRadii[index] + 0.8) blockers++;
-      }
-      const ground = groundHeight(x, z), tilt = Math.max(Math.abs(groundHeight(x + 1.5, z) - ground), Math.abs(groundHeight(x, z + 1.5) - ground));
-      if (tilt > 0.35) continue;
-      const score = -blockers * 3 - Math.abs(reach - 21) * 0.15 + Math.min(nestGap, 40) * 0.05 - tilt * 4 + Math.min(clear, 8) * 0.2;
-      if (!best || score > best.score) best = { x, z, score, tilt };
+      if (best) break;
     }
     if (!best) return;
-    const ground = groundHeight(best.x, best.z), hollow = Math.min(12, Math.max(5, tower.platformHeight * 0.78)), height = Math.max(10, hollow + 3.5);
-    const site: BeeSite = { x: best.x, y: ground, z: best.z, facing: Math.atan2(centre.z - best.z, centre.x - best.x), height, hollow, trunkRadius };
+    const ground = groundHeight(best.x, best.z), hollow = Math.min(22, Math.max(5, tower.platformHeight - 0.5)), height = Math.max(10, hollow + 3.5);
+    const site: BeeSite = { x: best.x, y: ground, z: best.z, facing: Math.atan2(centre.z - best.z, centre.x - best.x), height, hollow, trunkRadius, view: eye };
     const flower = (random: () => number): { x: number; z: number } => {
       let fallback = { x: best!.x + 25, z: best!.z };
       for (let attempt = 0; attempt < 30; attempt++) {
@@ -1911,6 +1939,9 @@ export class ForestWorld {
       }
       return fallback;
     };
+    tower.group.updateMatrixWorld(true);
+    const local = tower.group.worldToLocal(new THREE.Vector3(site.x, ground, site.z)), spot = binocularsSpot(tower.floorHalf, tower.platformHeight + 1.02, { x: local.x, z: local.z });
+    const binoculars = createBinocularsModel(); binoculars.position.set(spot.x, spot.y, spot.z); binoculars.rotation.y = spot.yaw; tower.group.add(binoculars); this.binoculars = binoculars;
     this.beeTree = new BeeTree(this.scene, site, { ground: groundHeight, flower }, randomGenerator(this.runSeed + 7411), this.treeModels.find(model => model.species === 'beech' && !model.young)?.parts);
     this.physics.createCollider(RAPIER.ColliderDesc.cylinder(height / 2, trunkRadius * 1.1).setTranslation(site.x, ground + height / 2, site.z));
     this.labels.add({ x: site.x, y: ground, z: site.z, kind: 'plant', reach: 30, text: plantNames.beeTree, parts: [{ y0: 0, y1: height, r: trunkRadius * 1.5 }] });
@@ -2793,6 +2824,11 @@ export class ForestWorld {
         const rule = animalRules[animal.kind];
         const searching = animal.mood === 'alert' || (animal.mood === 'hidden' && distance < rule.alert + 16);
         animal.mesh.visible = animal.mood !== 'hidden' || searching;
+        // A bear that notices the walker rumbles once as it comes into view, so it is heard even when a brook keeps it beyond roaring range.
+        if (animal.kind === 'bear' && delta > 0) {
+          if (animal.mood === 'alert' && !animal.mesh.userData.rumbled) { animal.mesh.userData.rumbled = true; this.cry(animal, distance); }
+          else if (animal.mood === 'hidden' && distance > animalRules.bear.alert + 8) animal.mesh.userData.rumbled = false;
+        }
         const walkingNow = searching && delta > 0 && this.prowl(animal, delta, away, animal.mood === 'alert');
         if (animal.mood === 'roaring') {
           const diff = Math.atan2(Math.sin(Math.atan2(-away.x, -away.z) - animal.mesh.rotation.y), Math.cos(Math.atan2(-away.x, -away.z) - animal.mesh.rotation.y));
@@ -2920,7 +2956,7 @@ export class ForestWorld {
       for (const group of this.treeGroups) {
         let visible = 0;
         for (const index of group.indices) {
-          if (this.treePositions[index].distanceTo(cameraPosition) >= range) continue;
+          if (this.replacedTrees.has(index) || this.treePositions[index].distanceTo(cameraPosition) >= range) continue;
           for (const mesh of group.meshes) mesh.setMatrixAt(visible, this.treeMatrices[index]);
           visible++;
         }
@@ -3185,8 +3221,8 @@ export class ForestWorld {
     return true;
   }
 
-  identifyAnimal(camera: THREE.Camera, point = new THREE.Vector2()): { kind: AnimalKind; distance: number } | null {
-    const ray = new THREE.Raycaster(); ray.setFromCamera(point, camera); ray.far = 70;
+  identifyAnimal(camera: THREE.Camera, point = new THREE.Vector2(), far = 70): { kind: AnimalKind; distance: number } | null {
+    const ray = new THREE.Raycaster(); ray.setFromCamera(point, camera); ray.far = far;
     let closest: { kind: AnimalKind; distance: number } | null = null;
     for (const animal of this.wildlife) {
       if (!animal.mesh.visible) continue;
@@ -3350,6 +3386,8 @@ export class ForestWorld {
     let nearest = pathSamples[0];
     for (const point of pathSamples) if (Math.hypot(point.x - trunk.x, point.z - trunk.z) < Math.hypot(nearest.x - trunk.x, nearest.z - trunk.z)) nearest = point;
     const side = Math.atan2(nearest.z - trunk.z, nearest.x - trunk.x);
+    // The tree is redrawn whole (see createEyrieTree): its trunk is thick enough at the fork to carry the nest on three limbs.
+    const footRadius = Math.max(0.45, model.baseRadius * this.treeMatrices[best].elements[0]), eyrieForkRadius = Math.min(0.5, Math.max(0.34, footRadius * 0.5));
     const eagleFish = ['bream', 'perch', 'roach', 'tench', 'crucian', 'pike', 'rudd'] as const;
     let eagleFishCount = 0;
     this.eagles = new EagleLife(this.scene, {
@@ -3392,9 +3430,15 @@ export class ForestWorld {
         rodent.scale.setScalar(2.1);
         return rodent;
       },
-      nest: { trunk: trunk.clone(), trunkRadius: Math.max(0.12, model.baseRadius * 0.3), height: height * 0.9, side },
+      nest: { trunk: trunk.clone(), trunkRadius: eyrieForkRadius, height: height * 0.9, side },
     }, randomGenerator(this.runSeed + 1777));
     this.eagles.onSound = (sound, distance, volume) => this.onEagleSound?.(sound, distance, volume);
+    this.replacedTrees.add(best);
+    const nestOrigin = this.eagles.nestOrigin, eyrieTree = createEyrieTree(model.parts, {
+      nestHeight: height * 0.9, forkRadius: eyrieForkRadius, footRadius, nestRadius: this.eagles.nest.radius,
+      nestOffset: new THREE.Vector2(nestOrigin.x - trunk.x, nestOrigin.z - trunk.z),
+    }, randomGenerator(this.runSeed + 1778));
+    eyrieTree.position.set(trunk.x, lowestGround(trunk.x, trunk.z, footRadius * 1.2 + 0.1) - 0.1, trunk.z); this.scene.add(eyrieTree);
     this.buildTower(this.eagles.nestOrigin, side);
   }
 

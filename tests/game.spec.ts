@@ -65,7 +65,7 @@ test('shareable standalone file starts and collects mushrooms completely offline
   await inspect(page, isMobile);
   await expect(page.locator('#keep')).toBeEnabled(); await page.locator('#keep').click();
   await expect(page.locator('#score-value')).toHaveText('10');
-  await expect(page.locator('#basket-count')).toHaveText('1');
+  await expect(page.locator('#basket-count')).toHaveText(/^1 \/ \d+$/);
   await snapshot(page, info, 'standalone-offline-game');
   expect(external).toEqual([]); expect(errors).toEqual([]);
 });
@@ -327,7 +327,7 @@ test('animal discovery scores show green ticks, never duplicate, and reset indep
     const worldPath = '/src/world.ts', wildlifePath = '/src/wildlife.ts', uiPath = '/src/ui.ts', threePath = '/node_modules/.vite/deps/three.js';
     const { ForestWorld, groundHeight } = await import(worldPath), { createAnimal } = await import(wildlifePath), { updateAnimalDiscoveries } = await import(uiPath), THREE = await import(threePath);
     const world = new ForestWorld(), camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.02, 100);
-    camera.position.set(0, 1.5, 32); camera.lookAt(0, 0.5, 26);
+    camera.position.set(0, 1.5, 31); camera.lookAt(0, 0.5, 26);   // 5 m from the hares: inside their 5.5 m flee distance
     for (const x of [-1, 1]) {
       const mesh = createAnimal('hare'); mesh.position.set(x, groundHeight(x, 26), 26); world.scene.add(mesh);
       world.wildlife.push({ kind: 'hare', mesh, mood: 'idle', direction: new THREE.Vector3(0, 0, -1), phase: x, home: mesh.position.clone() });
@@ -336,7 +336,8 @@ test('animal discovery scores show green ticks, never duplicate, and reset indep
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), new THREE.MeshStandardMaterial({ color: '#78915c' })); floor.rotation.x = -Math.PI / 2; floor.position.y = -0.02; world.scene.add(floor);
     document.getElementById('menu')!.hidden = true; document.getElementById('animal-scores')!.hidden = false;
     const draw = () => { camera.updateMatrixWorld(); world.scene.updateMatrixWorld(true); renderer.render(world.scene, camera); updateAnimalDiscoveries(world, camera, true); };
-    for (let frame = 0; frame < 280; frame++) world.update(1 / 60, camera.position);
+    // Each hare gives its warning calls (about 7 s) before it bolts and is found.
+    for (let frame = 0; frame < 900 && world.discoveries.individuals.size < 2; frame++) world.update(1 / 60, camera.position);
     draw();
     Reflect.set(window, 'animalDiscoveryFixture', (reset: boolean) => {
       if (reset) world.resetWildlife();
@@ -455,7 +456,8 @@ test('squirrel visibly follows the actual tree bark and runs onto its branch', a
   expect(branch.state).toBe('branch'); expect(Math.abs(branch.bodyTilt)).toBeLessThan(0.8);
   await snapshot(page, info, 'squirrel-horizontal-on-real-branch', false);
   const perched = await page.evaluate(() => Reflect.get(window, 'squirrelBarkFixture')('perched'));
-  expect(perched.calls).toEqual([2]);
+  const warningCalls = await page.evaluate(async () => { const path = '/src/wildlife.ts'; return (await import(path)).animalWarningCalls as number; });
+  expect(perched.calls).toEqual([warningCalls]);
   await snapshot(page, info, 'squirrel-seated-on-real-branch', false);
 });
 
@@ -699,7 +701,7 @@ test('inspect in hand, zoom, cancel, keep, reset and discard', async ({ page, is
   expect(secondView.equals(firstView)).toBe(false);
   await page.locator('#cancel-inspect').click();
   await expect(page.locator('body')).toHaveAttribute('data-mode', 'walking');
-  await expect(page.locator('#basket-count')).toHaveText('0');
+  await expect(page.locator('#basket-count')).toHaveText(/^0 \/ \d+$/);
   await expect(page.locator('#feedback')).toBeHidden();
   await page.waitForTimeout(3000);
   await snapshot(page, info, 'left-on-ground');
@@ -708,7 +710,7 @@ test('inspect in hand, zoom, cancel, keep, reset and discard', async ({ page, is
   await inspect(page, isMobile);
   await expect(page.locator('#keep')).toBeEnabled();
   await page.locator('#keep').click();
-  await expect(page.locator('#basket-count')).toHaveText('1');
+  await expect(page.locator('#basket-count')).toHaveText(/^1 \/ \d+$/);
   await expect(page.locator('#score-value')).toHaveText('10');
   await expect(page.locator('#basket-weight')).toHaveText(/\d+ g/);
   await expect(page.locator('#feedback')).toContainText('Porcini');
@@ -727,14 +729,14 @@ test('inspect in hand, zoom, cancel, keep, reset and discard', async ({ page, is
   await page.locator('#close-history').click();
   await pauseWalk(page, isMobile);
   await page.locator('#reset').click();
-  await expect(page.locator('#basket-count')).toHaveText('0');
+  await expect(page.locator('#basket-count')).toHaveText(/^0 \/ \d+$/);
   await expect(page.locator('#score-value')).toHaveText('0');
   await page.locator('#menu-history').isVisible();
   await inspect(page, isMobile);
   await expect(page.locator('#discard')).toBeEnabled();
   await page.locator('#discard').click();
   await expect(page.locator('#feedback')).toContainText('Left on the forest floor');
-  await expect(page.locator('#basket-count')).toHaveText('0');
+  await expect(page.locator('#basket-count')).toHaveText(/^0 \/ \d+$/);
   await page.waitForTimeout(3500);
   await snapshot(page, info, 'discarded-on-ground');
   expect(errors).toEqual([]);

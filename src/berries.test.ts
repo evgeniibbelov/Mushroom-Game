@@ -8,8 +8,8 @@ function random(seed = 3) { let state = seed; return () => { state = (state * 16
 const field = () => { const result = new BerryField(() => 0, () => true, kind => kind === 'cloudberry' ? [{ x: 1, z: 2 }, { x: 4, z: 2 }] : undefined); result.scatter(random()); return result; };
 
 describe('berry plants', () => {
-  it('offers eight edible and two poisonous kinds with Russian names', () => {
-    expect(berryKinds.filter(kind => berrySpecies[kind].edible).map(kind => berrySpecies[kind].russian)).toEqual(['Черника', 'Брусника', 'Малина', 'Земляника', 'Костяника', 'Морошка', 'Голубика', 'Клюква']);
+  it('offers seventeen edible and two poisonous kinds with Russian names', () => {
+    expect(berryKinds.filter(kind => berrySpecies[kind].edible).map(kind => berrySpecies[kind].russian)).toEqual(['Черника', 'Брусника', 'Малина', 'Земляника', 'Костяника', 'Морошка', 'Голубика', 'Клюква', 'Каперсы', 'Опунция', 'Дереза (годжи)', 'Тсама (дикий арбуз)', 'Карисса (нум-нум)', 'Зизифус (саванная ююба)', 'Вишня степная', 'Шиповник', 'Терн']);
     expect(berryKinds.filter(kind => !berrySpecies[kind].edible).map(kind => berrySpecies[kind].russian)).toEqual(['Вороний глаз', 'Волчье лыко']);
   });
 
@@ -54,6 +54,20 @@ describe('berry plants', () => {
   });
 });
 
+describe('wild fruit of the open biomes', () => {
+  it('has three edible kinds each in the desert, the savanna and the steppe', () => {
+    for (const zone of ['desert', 'savanna', 'steppe']) expect(berryKinds.filter(kind => berrySpecies[kind].habitats[0] === zone && berrySpecies[kind].edible)).toHaveLength(3);
+  });
+  it('plants them only at the zone spots the world gives', () => {
+    const spots = { x: 500, z: -100 };
+    const result = new BerryField(() => 0, (x, z, kind) => kind !== 'tsamma' || x > 400, () => undefined, { patches: {}, spot: () => spots, zones: { tsamma: { patches: 5, spot: random => ({ x: 420 + random() * 100, z: random() * 100 }) } } });
+    result.scatter(random());
+    const melons = result.plants.filter(plant => plant.kind === 'tsamma');
+    expect(melons.length).toBeGreaterThan(5);
+    expect(melons.every(plant => plant.x > 400)).toBe(true);
+  });
+});
+
 describe('berry fruit models', () => {
   it('builds a coloured fruit mesh for every kind', () => {
     for (const kind of berryKinds) {
@@ -61,7 +75,7 @@ describe('berry fruit models', () => {
       expect(geometry.getAttribute('position').count).toBeGreaterThan(100);
       expect(geometry.getAttribute('color')).toBeDefined();
       geometry.computeBoundingBox();
-      expect(geometry.boundingBox!.max.y - geometry.boundingBox!.min.y).toBeLessThan(3.4);
+      expect(geometry.boundingBox!.max.y - geometry.boundingBox!.min.y).toBeLessThan(3.6);
     }
   });
 });

@@ -88,12 +88,32 @@ export function oasisColliders(sites: OasisSite[]): { x: number; z: number; r: n
   return [
     ...sites.filter(site => site.kind in trunk).map(site => ({ x: site.x, z: site.z, r: trunk[site.kind as keyof typeof trunk] * site.scale })),
     { x: well.x, z: well.z, r: 1.1 }, { x: trough.x, z: trough.z, r: 1.0 },
+    // The sweep's upright post and the hitching post's two uprights and rail are timber too; an animal must not stand inside them.
+    ...[{ at: well, lx: 0, lz: -1.7, r: 0.45 }, { at: hitching, lx: -1.1, lz: 0, r: 0.4 }, { at: hitching, lx: 0, lz: 0, r: 0.4 }, { at: hitching, lx: 1.1, lz: 0, r: 0.4 }].map(({ at, lx, lz, r }) => ({
+      x: at.x + lx * Math.cos(at.yaw) + lz * Math.sin(at.yaw), z: at.z - lx * Math.sin(at.yaw) + lz * Math.cos(at.yaw), r,
+    })),
   ];
 }
-/** A spot on the open bank where an animal can stand to drink, and the way it faces (toward the water). */
-export function drinkingSpot(random: () => number): { x: number; z: number; face: number } {
-  const angle = drinkAngles[0] + 0.1 + random() * (drinkAngles[1] - drinkAngles[0] - 0.2), spot = oasisPoint(angle, 1.16 + random() * 0.12);
-  return { ...spot, face: Math.atan2(oasis.x - spot.x, oasis.z - spot.z) };
+/** The trough in its own frame: x along the log (half-length 1.2 m), z across it (half-width 0.31 m); the water stands 0.6 m above the ground. */
+export function troughLocal(x: number, z: number): { x: number; z: number } {
+  const dx = x - trough.x, dz = z - trough.z, cos = Math.cos(trough.yaw), sin = Math.sin(trough.yaw);
+  return { x: dx * cos - dz * sin, z: dx * sin + dz * cos };
+}
+/** Metres from a point to the trough's outline (0 inside it). */
+export function troughDistance(x: number, z: number): number { const at = troughLocal(x, z); return Math.hypot(Math.max(0, Math.abs(at.x) - 1.2), Math.max(0, Math.abs(at.z) - 0.31)); }
+/** True over the water in the trough. */
+export function overTroughWater(x: number, z: number): boolean { const at = troughLocal(x, z); return Math.abs(at.x) < 1.1 && Math.abs(at.z) < 0.25; }
+export const troughWaterHeight = 0.6;
+
+/** A spot where an animal can stand to drink, and the way it faces (toward the water): on the open bank of the pond, or beside the trough. It steps forward from there until its muzzle is over the water. */
+export function drinkingSpot(random: () => number): { x: number; z: number; face: number; trough: boolean } {
+  if (random() < 0.4) {
+    // Alongside the trough on the side away from the well, facing across it.
+    const across = 1.9, along = (random() - 0.5) * 1.1, cos = Math.cos(trough.yaw), sin = Math.sin(trough.yaw);
+    return { x: trough.x + along * cos + across * sin, z: trough.z - along * sin + across * cos, face: trough.yaw + Math.PI, trough: true };
+  }
+  const angle = drinkAngles[0] + 0.1 + random() * (drinkAngles[1] - drinkAngles[0] - 0.2), spot = oasisPoint(angle, 1.06 + random() * 0.1);
+  return { ...spot, face: Math.atan2(oasis.x - spot.x, oasis.z - spot.z), trough: false };
 }
 
 const named = (en: string, ru: string, latin: string, detailEn: string, detailRu: string): LabelText => ({ en: latin ? `${en} (${latin})` : en, ru: latin ? `${ru} (${latin})` : ru, detailEn, detailRu });

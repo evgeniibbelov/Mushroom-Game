@@ -1,4 +1,6 @@
+import { viewerFacingOffset } from './turning';
 import * as THREE from 'three';
+import { stoneTint } from './stones';
 import { loft, st } from './animal-models';
 import type { Tint } from './animal-models';
 import type { WaterField } from './fish';
@@ -277,7 +279,7 @@ export function sacLevel(t: number): number {
 // --- Perches ---------------------------------------------------------------------------------------------------------
 
 export interface FrogPerch { name: string; x: number; z: number; y: number; heading: number; entry: { x: number; z: number }; owner?: Frog; radius: number }
-export interface FrogStone { x: number; z: number; radius: number; y: number; top: number; spin: number }
+export interface FrogStone { x: number; z: number; radius: number; y: number; top: number; spin: number; bed: number }
 export interface FrogObstacle { x: number; z: number; radius: number }
 
 /** Flat river stones set against the banks, with their tops a hand's breadth above the water. */
@@ -287,7 +289,7 @@ export function planRiverStones(field: WaterField, zs: number[]): FrogStone[] {
     const river = field.river(z), side = index % 2 ? 1 : -1, radius = 0.34 + ((index * 37) % 11) / 11 * 0.16, x = river.x + side * river.half * 0.5, level = field.surface(x, z);
     const entry = { x: x - side * (radius + 0.34), z };
     if (level === undefined || level - field.ground(x, z) < 0.22 || (field.surface(entry.x, entry.z) ?? 0) - field.ground(entry.x, entry.z) < 0.25) return;
-    stones.push({ x, z, radius, y: level + 0.16 - radius * 0.42, top: level + 0.16, spin: index * 1.3 });
+    stones.push({ x, z, radius, y: level + 0.16 - radius * 0.42, top: level + 0.16, spin: index * 1.3, bed: field.ground(x, z) });
   });
   return stones;
 }
@@ -324,8 +326,10 @@ export function createFrogStones(stones: FrogStone[]): THREE.Group {
     const geometry = new THREE.IcosahedronGeometry(stone.radius, 3), position = geometry.getAttribute('position'), colours: number[] = [], paint = new THREE.Color();
     for (let index = 0; index < position.count; index++) {
       const x = position.getX(index), y = position.getY(index), z = position.getZ(index), rough = 1 + Math.sin(x * 9.1 + z * 3.7 + stoneIndex) * 0.05 + Math.sin(y * 11 - x * 5) * 0.035;
-      position.setXYZ(index, x * rough * 1.12, y * rough * 0.42, z * rough * 0.9);
-      paint.set('#6a6e62').offsetHSL(0, 0, Math.sin(x * 13 + z * 7 + stoneIndex) * 0.035 + (y > 0 ? 0.03 : -0.05));
+      // The underside reaches down to the river bed, so a stone in deep water stands on it and never hangs above it.
+      const below = y < 0 ? Math.max(0.42 * stone.radius, stone.y - stone.bed + 0.05) / stone.radius : 0.42;
+      position.setXYZ(index, x * rough * 1.12, y * rough * (y < 0 ? below : 0.42), z * rough * 0.9);
+      paint.copy(stoneTint(stoneIndex, 21.7)).offsetHSL(0, 0, Math.sin(x * 13 + z * 7 + stoneIndex) * 0.035 + (y > 0 ? 0.03 : -0.05));
       if (y > 0.2 * stone.radius && Math.sin(x * 14 + z * 9 + stoneIndex * 2) > 0.5) paint.lerp(new THREE.Color('#5f7a3c'), 0.5);
       colours.push(paint.r, paint.g, paint.b);
     }
@@ -495,8 +499,8 @@ export class FrogLife {
     if (alert) {
       // A walker is near: croak loudly right away (each frog a moment apart) and keep looking at them.
       if (!frog.alerted) { frog.alerted = true; animal.mood = 'alert'; frog.nextCroak = this.elapsed + this.random() * 0.45; }
-      const wanted = Math.atan2(viewer.x - frog.x, viewer.z - frog.z), difference = angleDifference(wanted, frog.heading);
-      frog.heading += Math.sign(difference) * Math.min(Math.abs(difference), delta * 4.5);
+      const wanted = Math.atan2(viewer.x - frog.x, viewer.z - frog.z) + viewerFacingOffset(frog.index, frog.seed), difference = angleDifference(wanted, frog.heading);
+      frog.heading += Math.sign(difference) * Math.min(Math.abs(difference), delta * 2.4);
     } else if (frog.alerted) { frog.alerted = false; animal.mood = 'idle'; frog.nextCroak = this.elapsed + 2 + this.random() * 6; }
     frog.look += ((frog.alerted ? 1 : 0) - frog.look) * Math.min(1, delta * 6);
     if (this.elapsed >= frog.nextCroak && this.elapsed - frog.croakAt > frogCallLength) {

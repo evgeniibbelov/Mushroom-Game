@@ -1,5 +1,5 @@
 /** Synthesised voices of the desert: camels, scorpions, ground squirrels and monitor lizards. All return mono samples in -1..1. */
-export type DesertSound = 'dromedary-groan' | 'bactrian-bleat' | 'camel-calf' | 'camel-snort' | 'scorpion-rattle' | 'suslik-whistle' | 'monitor-hiss';
+export type DesertSound = 'dromedary-groan' | 'bactrian-bleat' | 'camel-calf' | 'camel-snort' | 'camel-drink' | 'scorpion-rattle' | 'suslik-whistle' | 'monitor-hiss';
 
 function generator(seed: number): () => number {
   let state = (seed * 2654435761 + 12345) >>> 0 || 1;
@@ -66,6 +66,24 @@ export function synthCamelSnort(rate: number, seed: number, seconds = 2): Float3
   return normalise(out, 0.7);
 }
 
+/** A camel drinking: long wet pulls, each ending in a gulp, with bubbles of air bursting at the lips. */
+export function synthCamelDrink(rate: number, seed: number, seconds = 2): Float32Array {
+  const random = generator(seed * 557 + 9), length = Math.floor(rate * seconds), out = new Float32Array(length), water = band(rate, 1500, 0.7), body = band(rate, 170, 1.6);
+  let at = 0.04 + random() * 0.05;
+  while (at < Math.min(seconds - 0.25, 1.65)) {
+    // One pull: a short wash of water, a bubble that bursts, then the swallow in the throat.
+    const pull = Math.floor(rate * at), bubbleFrom = 380 + random() * 220, bubbleTo = bubbleFrom * (1.7 + random() * 0.8), gulp = 0.055 + random() * 0.04;
+    for (let n = 0; n < rate * 0.2 && pull + n < length; n++) {
+      const t = n / rate, noise = random() * 2 - 1, wash = Math.min(1, t / 0.02) * Math.exp(-t / 0.07);
+      const sweep = bubbleFrom + (bubbleTo - bubbleFrom) * Math.min(1, t / 0.07), burst = t < 0.09 ? Math.sin(t * sweep * 6.283) * Math.exp(-t / 0.028) : 0;
+      const swallow = t > gulp ? body(noise) * Math.exp(-(t - gulp) / 0.045) * 2.2 : 0;
+      out[pull + n] += water(noise) * wash * 0.55 + burst * 0.9 + swallow;
+    }
+    at += 0.2 + random() * 0.16;
+  }
+  return normalise(out, 0.7);
+}
+
 /**
  * A scorpion's warning: a dry, scratchy rustle, claws and legs scraping on sand and the tail's plates rubbing, in pulses that
  * follow the three tail swings. Louder and deeper for a big scorpion (`size` 0..1).
@@ -110,6 +128,6 @@ export function synthMonitorHiss(rate: number, seed: number, seconds = 2): Float
 }
 
 export const desertSynth: Record<DesertSound, (rate: number, seed: number, seconds: number) => Float32Array> = {
-  'dromedary-groan': synthDromedaryGroan, 'bactrian-bleat': synthBactrianBleat, 'camel-calf': synthCamelCalf, 'camel-snort': synthCamelSnort,
+  'dromedary-groan': synthDromedaryGroan, 'bactrian-bleat': synthBactrianBleat, 'camel-calf': synthCamelCalf, 'camel-snort': synthCamelSnort, 'camel-drink': synthCamelDrink,
   'scorpion-rattle': (rate, seed, seconds) => synthScorpionRattle(rate, seed, seconds, 1), 'suslik-whistle': synthSuslikWhistle, 'monitor-hiss': synthMonitorHiss,
 };

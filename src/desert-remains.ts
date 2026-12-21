@@ -52,8 +52,39 @@ export async function loadDesertRemains(loader: GLTFLoader): Promise<void> {
     if (!mesh) return;
     // Sun-bleached: a touch paler and drier than the museum bone of the scan.
     const material = (mesh.material as THREE.MeshStandardMaterial).clone(); material.color.multiply(new THREE.Color('#f4efe4')); material.roughness = 1; material.metalness = 0;
-    sources[key] = { geometry: mesh.geometry.clone(), material };
+    const geometry = dropUnusedVertices(mesh.geometry.clone()); if (key === 'snake-skeleton') lowerSnakeHead(geometry);
+    sources[key] = { geometry, material };
   }));
+}
+
+/** Some scans (the camel skeleton) carry stray vertices no triangle uses; they stretch the bounds, so a bone laid on its side would hover above the sand by their reach. */
+function dropUnusedVertices(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  const index = geometry.getIndex(); if (!index) return geometry;
+  const remap = new Int32Array(geometry.getAttribute('position').count).fill(-1); let used = 0;
+  for (let i = 0; i < index.count; i++) { const old = index.getX(i); if (remap[old] < 0) remap[old] = used++; }
+  if (used === remap.length) return geometry;
+  const out = new THREE.BufferGeometry();
+  for (const name of Object.keys(geometry.attributes)) {
+    const attribute = geometry.getAttribute(name), size = attribute.itemSize, array = new Float32Array(used * size), target = new THREE.BufferAttribute(array, size, attribute.normalized);
+    for (let old = 0; old < remap.length; old++) if (remap[old] >= 0) for (let c = 0; c < size; c++) target.setComponent(remap[old], c, attribute.getComponent(old, c));
+    out.setAttribute(name, target);
+  }
+  const indices = new Uint32Array(index.count); for (let i = 0; i < index.count; i++) indices[i] = remap[index.getX(i)];
+  out.setIndex(new THREE.BufferAttribute(indices, 1)); geometry.dispose();
+  return out;
+}
+
+/** The scan stands the snake's neck and head up out of its coil like a cobra; a dead snake's bones lie on the sand, so the neck is let down onto the ground and the head carried with it unchanged. */
+function lowerSnakeHead(geometry: THREE.BufferGeometry): void {
+  const source = geometry.getAttribute('position'), position = new Float32Array(source.count * 3), ground = geometry.boundingBox ?? (geometry.computeBoundingBox(), geometry.boundingBox!);
+  const floor = ground.min.y, coil = floor + 0.33, headBottom = floor + 1.25; // coil ring top; underside of the jaw
+  for (let i = 0; i < source.count; i++) {
+    const y = source.getY(i); let lowered = y;
+    if (y > headBottom) lowered = floor + (y - headBottom);
+    else if (y > coil) lowered = coil + (floor - coil) * (y - coil) / (headBottom - coil);
+    position.set([source.getX(i), lowered, source.getZ(i)], i * 3);
+  }
+  geometry.setAttribute('position', new THREE.BufferAttribute(position, 3)); geometry.computeVertexNormals(); geometry.computeBoundingBox();
 }
 
 /** Drops the bone scans; `loadDesertRemains` brings them back. */
@@ -61,14 +92,14 @@ export function unloadDesertRemains(): void {
   for (const key of Object.keys(sources) as Mesh[]) { disposeSource(sources[key]); delete sources[key]; }
 }
 
-interface Piece { mesh: Mesh; size: number; /** Roll about the long axis, in turns of a quarter circle; lying bones are laid down by this. */ lie: 'side' | 'flat' | 'upright'; sink: number }
+interface Piece { mesh: Mesh; size: number; /** Roll about the long axis, in turns of a quarter circle; lying bones are laid down by this. */ lie: 'side' | 'flat' | 'upright' | 'ground'; sink: number }
 const pieces: Partial<Record<RemainVariant, Piece>> = {
   'camel-skeleton': { mesh: 'skeleton', size: 2.5, lie: 'side', sink: 0.12 }, 'camel-skull': { mesh: 'skull', size: 0.62, lie: 'upright', sink: 0.06 }, 'camel-legs': { mesh: 'leg-bones', size: 1.1, lie: 'flat', sink: 0.03 },
-  suslik: { mesh: 'small-skeleton', size: 0.3, lie: 'side', sink: 0.01 }, snake: { mesh: 'snake-skeleton', size: 0.6, lie: 'upright', sink: 0.0 }, 'monitor-skull': { mesh: 'reptile-skull', size: 0.14, lie: 'upright', sink: 0.005 },
+  suslik: { mesh: 'small-skeleton', size: 0.3, lie: 'side', sink: 0.01 }, snake: { mesh: 'snake-skeleton', size: 0.6, lie: 'ground', sink: 0.0 }, 'monitor-skull': { mesh: 'reptile-skull', size: 0.14, lie: 'upright', sink: 0.005 },
 };
 
 /** Builds the remains at the sites that carry a variant; bones that have not loaded (or tests) simply leave nothing. */
-export function buildDesertRemains(parent: THREE.Object3D, sites: readonly DesertSite[]): THREE.Group {
+export function buildDesertRemains(parent: THREE.Object3D, sites: readonly DesertSite[], ground?: (x: number, z: number) => number): THREE.Group {
   const group = new THREE.Group(); group.name = 'desert-remains';
   const box = new THREE.Box3(), size = new THREE.Vector3();
   const dry = new THREE.MeshStandardMaterial({ color: '#cdbd92', roughness: 1 });
@@ -83,9 +114,18 @@ export function buildDesertRemains(parent: THREE.Object3D, sites: readonly Deser
       const k = piece.size * site.scale / Math.max(size.x, size.y, size.z), inner = new THREE.Group();
       mesh.scale.setScalar(k); inner.add(mesh);
       // Laid on the sand: the standing skeleton on its side, a skull on its cheek, a bone flat.
-      if (piece.lie === 'side') inner.rotation.z = (index % 2 ? 1 : -1) * (Math.PI / 2 - 0.15); else if (piece.lie === 'flat') inner.rotation.x = Math.PI / 2; else inner.rotation.set((index % 3 - 1) * 0.35, 0, (index % 2 ? 1 : -1) * 0.3);
+      if (piece.lie === 'side') inner.rotation.z = (index % 2 ? 1 : -1) * (Math.PI / 2 - 0.15); else if (piece.lie === 'flat') inner.rotation.x = Math.PI / 2; else if (piece.lie === 'ground') inner.rotation.set(0, 0, 0); else inner.rotation.set((index % 3 - 1) * 0.35, 0, (index % 2 ? 1 : -1) * 0.3);
       thing.add(inner); thing.rotation.y = site.yaw; thing.updateMatrixWorld(true);
-      box.setFromObject(thing); thing.position.set(site.x, site.y - box.min.y - piece.sink * site.scale, site.z);
+      box.setFromObject(thing, true);
+      // Rest on the highest sand under the bones, so no end hangs in the air on a slope; the low side is half buried, as drifting sand leaves it.
+      let level = site.y - box.min.y;
+      if (ground) {
+        const position = source.geometry.getAttribute('position'), step = Math.max(1, Math.floor(position.count / 400)), need: number[] = [], point = new THREE.Vector3();
+        mesh.updateWorldMatrix(true, false);
+        for (let v = 0; v < position.count; v += step) { point.fromBufferAttribute(position, v).applyMatrix4(mesh.matrixWorld); need.push(ground(site.x + point.x, site.z + point.z) - point.y); }
+        need.sort((a, b) => a - b); level = Math.max(level, need[Math.floor((need.length - 1) * 0.92)]);
+      }
+      thing.position.set(site.x, level - piece.sink * site.scale, site.z);
     } else {
       // The dry shell of a scorpion, or of some beetles, belly up.
       const count = variant === 'beetles' ? 3 : 1;

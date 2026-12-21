@@ -1,6 +1,6 @@
 /** Synthesised voices of the mountain animals: the argali's nasal, trembling bleat and the lynx's hiss and growl. Mono samples in -1..1. */
-export type HighlandSound = 'argali-bleat' | 'lynx-hiss';
-export const highlandSounds: HighlandSound[] = ['argali-bleat', 'lynx-hiss'];
+export type HighlandSound = 'argali-bleat' | 'lynx-hiss' | 'snow-leopard-growl';
+export const highlandSounds: HighlandSound[] = ['argali-bleat', 'lynx-hiss', 'snow-leopard-growl'];
 
 function generator(seed: number): () => number {
   let state = (seed * 2654435761) >>> 0 || 1;
@@ -55,4 +55,23 @@ export function synthLynxHiss(rate: number, seed: number, seconds = 1.6): Float3
     out[index] = (hiss * (0.7 + spit) + growl * 0.22 * Math.sin(Math.PI * t) ** 1.2) * envelope;
   }
   return finish(out, rate, 0.8);
+}
+
+/** A snow leopard's threat: a deep, rolling growl whose pulse quickens, broken by a ripping snarl, with a hoarse breath beneath (big cats of the mountains cannot roar, so it is a throaty rumble). */
+export function synthSnowLeopardGrowl(rate: number, seed: number, seconds = 2): Float32Array {
+  const random = generator(seed * 83 + 17), out = new Float32Array(Math.floor(rate * seconds));
+  const length = 1.5 + random() * 0.3, last = Math.min(out.length, Math.floor(length * rate)), base = 62 + random() * 10;
+  let phase = 0, low = 0, breath = 0;
+  for (let index = 0; index < last; index++) {
+    const t = index / last, time = index / rate, noise = random() * 2 - 1;
+    // The rumble's pulse (a purr-like roll) speeds up toward the snarl in the middle and falls away.
+    const roll = 0.55 + 0.45 * Math.sin(2 * Math.PI * (18 + 14 * Math.sin(Math.PI * t)) * time);
+    phase += 2 * Math.PI * base * (1 + 0.18 * Math.sin(Math.PI * t) + 0.03 * Math.sin(time * 31)) / rate;
+    let voiced = 0; for (let harmonic = 1; harmonic <= 16; harmonic++) voiced += Math.sin(phase * harmonic + harmonic) * Math.exp(-(((base * harmonic - 420) / 380) ** 2) * 0.5 - harmonic * 0.05) / harmonic ** 0.5;
+    low += (noise - low) * 0.12; breath += (noise - breath) * 0.5;
+    const snarl = Math.exp(-(((t - 0.5) / 0.14) ** 2)), grit = (breath - low) * (0.45 + 1.3 * snarl);
+    const envelope = Math.min(1, t / 0.07) * (t < 0.78 ? 1 : 1 - (t - 0.78) / 0.22);
+    out[index] = (voiced * roll * (0.8 + 0.6 * snarl) + grit * 0.6) * envelope;
+  }
+  return finish(out, rate, 0.9);
 }

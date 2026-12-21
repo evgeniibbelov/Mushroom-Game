@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { disposeSource } from './dispose';
 import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { termiteField } from './savanna';
+import { paintNest, planNest, populateNest } from './termite-interior';
 
 /**
  * The termite field: a patch of bare red ground with a dozen cathedral mounds (a scanned CC0 mesh, see ASSET_CREDITS.md) and, round each of them,
@@ -15,6 +16,47 @@ export interface MoundSite { x: number; z: number; y: number; scale: number; yaw
 export interface Trail { points: THREE.Vector3[]; length: number; mound: number }
 
 const mound: { geometry?: THREE.BufferGeometry; material?: THREE.MeshStandardMaterial } = {};
+
+/** How each mound is weathered: grey (0..1 toward grey), lightness, and ochre shift. Red-brown young mounds through ochre and grey-brown to pale grey old ones. */
+export const moundTones: readonly [number, number, number][] = [[0.04, 0.95, 0], [0.12, 1.2, 0.8], [0.5, 1.02, 0], [0.7, 1.4, 0.1], [0.3, 0.88, 0.25], [0.2, 1.1, 0.5], [0.6, 1.18, 0.15]];
+const noiseGlsl = `
+float h31(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+float vnoise(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h31(i), h31(i + vec3(1,0,0)), f.x), mix(h31(i + vec3(0,1,0)), h31(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x), mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y), f.z); }
+/** Surface relief of a Macrotermes wall in the mound's own space: clay pellets, horizontal ridges and nodules, rain grooves running down, hairline cracks. */
+float moundHeightField(vec3 p, out float damp, out float crack){
+  float a = atan(p.z, p.x), h = p.y;
+  float pellets = smoothstep(0.35, 0.75, vnoise(p * 70.0)) * 0.55 + vnoise(p * 150.0) * 0.25;
+  float ridges = pow(abs(sin(h * 46.0 + vnoise(p * 5.0) * 4.0)), 3.0) * 0.5 + smoothstep(0.62, 0.8, vnoise(vec3(a * 6.0, h * 22.0, 1.0))) * 0.6;
+  float groovePos = a * 26.0 + vnoise(vec3(a * 4.0, h * 2.5, 3.0)) * 5.0 + sin(h * 3.0) * 1.5;
+  float groove = (1.0 - smoothstep(0.0, 0.22, abs(sin(groovePos)))) * smoothstep(-0.5, 0.5, h) * (0.4 + 0.6 * vnoise(vec3(a * 5.0, h * 1.2, 7.0)));
+  float c = abs(vnoise(p * vec3(9.0, 5.0, 9.0) + 11.0) - 0.5) + abs(vnoise(p * 17.0 + 4.0) - 0.5) * 0.5;
+  crack = (1.0 - smoothstep(0.0, 0.035, c)) * smoothstep(0.35, 0.7, vnoise(p * 3.0));
+  damp = smoothstep(0.45, 0.8, vnoise(p * vec3(2.5, 1.5, 2.5) + 2.0)) * (1.0 - smoothstep(-0.2, 0.8, h)) + groove * 0.35;
+  return pellets + ridges - groove * 1.3 - crack * 1.0;
+}`;
+const flatTexture = (() => { let texture: THREE.DataTexture | undefined; return () => texture ??= new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1); })();
+/** A weathered clay surface for one mound: the scanned colour tinted per mound, with procedural pellet, ridge, groove and crack relief (in the mound's own space, so it follows the wall). */
+export function makeMoundMaterial(tone: readonly [number, number, number]): THREE.MeshStandardMaterial {
+  const base = mound.material!, material = base.clone();
+  const flat = flatTexture(); flat.needsUpdate = true; material.bumpMap = flat; material.bumpScale = 0;
+  material.customProgramCacheKey = () => 'termite-mound-weathered';
+  material.onBeforeCompile = shader => {
+    shader.uniforms.uTone = { value: new THREE.Vector3(tone[0], tone[1], tone[2]) };
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vObj;\nuniform vec3 uTone;\n${noiseGlsl}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        { float damp, crack; float hf = moundHeightField(vObj, damp, crack); float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+          vec3 c = mix(diffuseColor.rgb, vec3(lum), uTone.x) * uTone.y; c = mix(c, c * vec3(1.12, 1.0, 0.74), uTone.z);
+          float top = smoothstep(0.1, 0.9, vObj.y); c = mix(c, vec3(dot(c, vec3(0.33))) * 1.12, top * 0.3);
+          c *= mix(1.0, 0.62, damp) * (0.84 + 0.2 * clamp(hf, 0.0, 1.5)) * (1.0 - 0.4 * crack);
+          diffuseColor.rgb = c; }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        { float damp2, crack2; float hh = moundHeightField(vObj, damp2, crack2); normal = perturbNormalArb( - vViewPosition, normal, vec2( dFdx( hh ), dFdy( hh ) ) * 0.05, faceDirection ); }`);
+  };
+  return material;
+}
 const worker: { geometry?: THREE.BufferGeometry; material?: THREE.MeshStandardMaterial } = {};
 /** Height of the mound mesh per unit of scale, and the depth of its base below its origin. */
 export const moundHeight = 1.89, moundBase = 0.94, moundRadius = 0.36;
@@ -110,7 +152,7 @@ export class TermiteColony {
     // The mounds.
     if (mound.geometry && mound.material) {
       for (const site of sites) {
-        const mesh = new THREE.Mesh(mound.geometry, mound.material);
+        const mesh = new THREE.Mesh(mound.geometry, makeMoundMaterial(moundTones[Math.floor(this.random() * moundTones.length)]));
         mesh.scale.setScalar(site.scale); mesh.position.set(site.x, site.y + moundBase * site.scale - 0.05 * site.scale, site.z); mesh.rotation.y = site.yaw;
         mesh.castShadow = true; mesh.receiveShadow = true; mesh.name = 'Termite mound'; this.group.add(mesh);
       }
@@ -179,49 +221,6 @@ export class TermiteColony {
 
 // --- The dissected mound ---------------------------------------------------------------------------------------------
 
-interface Tunnel { points: [number, number][] }
-/** Tunnels of the cross-section in panel coordinates (0..1 across and up): the central shaft, the ventilation shafts, the passages to the combs and the queen. */
-const tunnels: Tunnel[] = [
-  { points: [[0.5, 0.02], [0.5, 0.3], [0.5, 0.6], [0.5, 0.88]] },
-  { points: [[0.34, 0.02], [0.36, 0.2], [0.42, 0.34], [0.5, 0.42]] },
-  { points: [[0.66, 0.02], [0.64, 0.2], [0.58, 0.34], [0.5, 0.42]] },
-  { points: [[0.5, 0.5], [0.38, 0.55], [0.3, 0.62], [0.28, 0.74]] },
-  { points: [[0.5, 0.5], [0.62, 0.56], [0.7, 0.64], [0.72, 0.76]] },
-  { points: [[0.5, 0.18], [0.4, 0.14], [0.24, 0.12], [0.1, 0.1]] },
-  { points: [[0.5, 0.18], [0.6, 0.14], [0.76, 0.12], [0.9, 0.1]] },
-];
-
-function sectionTexture(width: number, height: number): THREE.CanvasTexture {
-  const size = 1024, canvas = document.createElement('canvas'); canvas.width = size; canvas.height = Math.round(size * height / width);
-  const context = canvas.getContext('2d')!, w = canvas.width, h = canvas.height, X = (u: number) => u * w, Y = (v: number) => (1 - v) * h, random = generator(77);
-  context.fillStyle = '#8c4a30'; context.fillRect(0, 0, w, h);
-  // Clay: mottled with grains.
-  for (let i = 0; i < 9000; i++) { context.fillStyle = `rgba(${random() < 0.5 ? '70,34,22' : '176,112,78'},${0.08 + random() * 0.14})`; context.beginPath(); context.arc(random() * w, random() * h, 1 + random() * 3, 0, Math.PI * 2); context.fill(); }
-  // Fungus gardens: dark sponge-like combs on shelves, studded with pale fungus knobs.
-  const garden = (u: number, v: number, rx: number, ry: number) => {
-    context.fillStyle = '#3d2a1d'; context.beginPath(); context.ellipse(X(u), Y(v), rx * w, ry * h, 0, 0, Math.PI * 2); context.fill();
-    for (let i = 0; i < 70; i++) { const a = random() * Math.PI * 2, r = Math.sqrt(random()); context.fillStyle = random() < 0.45 ? '#cdbda0' : '#5a4332'; context.beginPath(); context.arc(X(u) + Math.cos(a) * r * rx * w * 0.9, Y(v) + Math.sin(a) * r * ry * h * 0.9, 2 + random() * 4, 0, Math.PI * 2); context.fill(); }
-  };
-  for (const [u, v, rx, ry] of [[0.3, 0.46, 0.09, 0.05], [0.7, 0.44, 0.09, 0.05], [0.34, 0.74, 0.07, 0.04], [0.66, 0.72, 0.07, 0.04], [0.25, 0.28, 0.07, 0.04], [0.76, 0.3, 0.07, 0.04]] as const) garden(u, v, rx, ry);
-  // Brood chambers: pale eggs and larvae in layered cells.
-  for (const [u, v] of [[0.4, 0.24], [0.6, 0.26], [0.44, 0.58], [0.56, 0.62]] as const) {
-    context.fillStyle = '#5a3c28'; context.beginPath(); context.ellipse(X(u), Y(v), 0.055 * w, 0.032 * h, 0, 0, Math.PI * 2); context.fill();
-    for (let i = 0; i < 28; i++) { context.fillStyle = '#f0e8d6'; context.beginPath(); context.ellipse(X(u) + (random() - 0.5) * 0.09 * w, Y(v) + (random() - 0.5) * 0.045 * h, 3.5 + random() * 2, 2.5 + random(), random() * 3, 0, Math.PI * 2); context.fill(); }
-  }
-  // The royal cell: a vaulted chamber low in the centre.
-  context.fillStyle = '#4a2a1a'; context.beginPath(); context.ellipse(X(0.5), Y(0.1), 0.1 * w, 0.055 * h, 0, 0, Math.PI * 2); context.fill();
-  context.strokeStyle = '#2b1a10'; context.lineWidth = 5; context.stroke();
-  // Tunnels, thin and dark, with a lighter rim.
-  context.lineCap = 'round'; context.lineJoin = 'round';
-  for (const tunnel of tunnels) {
-    for (const pass of [[14, '#b07a54'], [9, '#2a1a10']] as const) {
-      context.strokeStyle = pass[1]; context.lineWidth = pass[0] * (w / 1024) * 0.8; context.beginPath();
-      tunnel.points.forEach(([u, v], i) => { if (i) context.lineTo(X(u), Y(v)); else context.moveTo(X(u), Y(v)); }); context.stroke();
-    }
-  }
-  const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 4; return texture;
-}
-
 export interface Dissection {
   group: THREE.Group;
   update(delta: number, viewer: THREE.Vector3): void;
@@ -240,15 +239,29 @@ export function buildDissection(parent: THREE.Object3D, site: MoundSite, yaw: nu
   const scale = site.scale, geometry = mound.geometry;
   const plane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0.0); // keeps z <= 0 in group space (the cut face looks toward +z)
   group.updateMatrixWorld(true); plane.applyMatrix4(group.matrixWorld);
-  const shell = mound.material.clone(); shell.clippingPlanes = [plane]; shell.clipShadows = true;
+  const shell = makeMoundMaterial(moundTones[1]); shell.clippingPlanes = [plane]; shell.clipShadows = true;
   const half = new THREE.Mesh(geometry, shell); half.scale.setScalar(scale); half.position.set(0, moundBase * scale - 0.05 * scale, 0); half.castShadow = true; half.receiveShadow = true;
   group.add(half);
-  // Silhouette of the cut: for each height, the widest reach of the mesh near the centre plane.
-  const position = geometry.getAttribute('position') as THREE.BufferAttribute, bins = 48, lo = new Float32Array(bins).fill(Infinity), hi = new Float32Array(bins).fill(-Infinity);
+  // Silhouette of the cut: slice the mesh with the plane z = 0 and, for each height, take the solid stretch that holds the centre (gaps between towers stay open).
+  const position = geometry.getAttribute('position') as THREE.BufferAttribute, index = geometry.index, bins = 48, lo = new Float32Array(bins).fill(Infinity), hi = new Float32Array(bins).fill(-Infinity);
   let minY = Infinity, maxY = -Infinity; for (let i = 0; i < position.count; i++) { minY = Math.min(minY, position.getY(i)); maxY = Math.max(maxY, position.getY(i)); }
-  for (let i = 0; i < position.count; i++) {
-    if (Math.abs(position.getZ(i)) > 0.05) continue;
-    const bin = Math.min(bins - 1, Math.floor((position.getY(i) - minY) / (maxY - minY) * bins)); lo[bin] = Math.min(lo[bin], position.getX(i)); hi[bin] = Math.max(hi[bin], position.getX(i));
+  const segments: number[] = [], triangles = index ? index.count / 3 : position.count / 3;
+  for (let t = 0; t < triangles; t++) {
+    const ids = [0, 1, 2].map(k => index ? index.getX(t * 3 + k) : t * 3 + k), cuts: number[] = [];
+    for (let k = 0; k < 3; k++) {
+      const i = ids[k], j = ids[(k + 1) % 3], za = position.getZ(i), zb = position.getZ(j);
+      if ((za < 0) === (zb < 0) || za === zb) continue;
+      const f = za / (za - zb); cuts.push(position.getX(i) + (position.getX(j) - position.getX(i)) * f, position.getY(i) + (position.getY(j) - position.getY(i)) * f);
+    }
+    if (cuts.length === 4) segments.push(cuts[0], cuts[1], cuts[2], cuts[3]);
+  }
+  for (let bin = 0; bin < bins; bin++) {
+    const y = minY + (bin + 0.5) / bins * (maxY - minY), crossings: number[] = [];
+    for (let k = 0; k < segments.length; k += 4) { const y1 = segments[k + 1], y2 = segments[k + 3]; if ((y1 <= y) !== (y2 <= y)) crossings.push(segments[k] + (segments[k + 2] - segments[k]) * (y - y1) / (y2 - y1)); }
+    crossings.sort((p, q) => p - q);
+    let best = -1, bestGap = Infinity;
+    for (let k = 0; k + 1 < crossings.length; k += 2) { const gap = crossings[k] <= 0 && crossings[k + 1] >= 0 ? 0 : Math.min(Math.abs(crossings[k]), Math.abs(crossings[k + 1])); if (gap < bestGap) { bestGap = gap; best = k; } }
+    if (best >= 0) { lo[bin] = crossings[best]; hi[bin] = crossings[best + 1]; }
   }
   const left: THREE.Vector2[] = [], right: THREE.Vector2[] = [];
   let lastLo = -0.45, lastHi = 0.45;
@@ -258,54 +271,37 @@ export function buildDissection(parent: THREE.Object3D, site: MoundSite, yaw: nu
     left.push(new THREE.Vector2(lastLo, y)); right.push(new THREE.Vector2(lastHi, y));
   }
   // The silhouette must come to a point at the top and sit on the ground.
-  const outline = [new THREE.Vector2(left[0].x, minY), ...left, new THREE.Vector2((left[bins - 1].x + right[bins - 1].x) / 2, maxY), ...right.reverse(), new THREE.Vector2(right[0].x, minY)];
+  const outline = [new THREE.Vector2(left[0].x, minY), ...left, new THREE.Vector2((left[bins - 1].x + right[bins - 1].x) / 2, maxY), ...[...right].reverse(), new THREE.Vector2(right[0].x, minY)];
   const shape = new THREE.Shape(outline), cap = new THREE.ShapeGeometry(shape);
   const widthSpan = Math.max(...outline.map(p => p.x)) - Math.min(...outline.map(p => p.x)), heightSpan = maxY - minY, minX = Math.min(...outline.map(p => p.x));
   const uv = cap.getAttribute('uv') as THREE.BufferAttribute, pos = cap.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) - minX) / widthSpan, (pos.getY(i) - minY) / heightSpan);
-  const texture = sectionTexture(widthSpan, heightSpan);
+  // The nest inside: laid out on the cut face in panel units (x across, y up, same scale), so circles stay round and nothing is mirrored.
+  const aspect = widthSpan / heightSpan;
+  const bounds = (y: number): [number, number] => {
+    const f = Math.min(bins - 1, Math.max(0, y * bins - 0.5)), i = Math.floor(f), k = f - i, j = Math.min(bins - 1, i + 1);
+    let l = left[i].x + (left[j].x - left[i].x) * k, h = right[i].x + (right[j].x - right[i].x) * k;
+    if (y > 1 - 0.5 / bins) { const t = (y - (1 - 0.5 / bins)) / (0.5 / bins), m = (l + h) / 2; l += (m - l) * t; h += (m - h) * t; }
+    return [(l - minX) / heightSpan, (h - minX) / heightSpan];
+  };
+  const nest = planNest(generator(site.x * 7 + site.z * 13 + 77), aspect, bounds);
+  const texture = new THREE.CanvasTexture(paintNest(nest, 2560, generator(77))); texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 8;
   const panel = new THREE.Mesh(cap, new THREE.MeshStandardMaterial({ map: texture, roughness: 1, side: THREE.DoubleSide }));
   panel.scale.setScalar(scale); panel.position.set(0, moundBase * scale - 0.05 * scale, 0.0); panel.receiveShadow = true; group.add(panel);
-  // Queen and king in the royal cell, eggs, and workers on the tunnels; all in front of the panel, in panel coordinates mapped to the group.
-  const toWorld = (u: number, v: number): THREE.Vector3 => new THREE.Vector3((minX + u * widthSpan) * scale, (minY + v * heightSpan) * scale + moundBase * scale - 0.05 * scale, 0.035);
-  const pale = new THREE.MeshStandardMaterial({ color: '#efe6cf', roughness: 0.55 }), dark = new THREE.MeshStandardMaterial({ color: '#6d4a2a', roughness: 0.7 });
-  const queen = new THREE.Group(), abdomen = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), pale); abdomen.scale.set(0.2, 0.09, 0.09); abdomen.position.x = -0.09;
-  const thorax = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), dark), head = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), new THREE.MeshStandardMaterial({ color: '#c58f5e', roughness: 0.6 }));
-  thorax.position.x = 0.09; head.position.x = 0.15; queen.add(abdomen, thorax, head);
-  for (let band = 0; band < 6; band++) { const stripe = new THREE.Mesh(new THREE.TorusGeometry(0.075 - Math.abs(band - 2.5) * 0.006, 0.006, 6, 18), dark); stripe.rotation.y = Math.PI / 2; stripe.position.x = -0.22 + band * 0.07; queen.add(stripe); }
-  queen.scale.setScalar(0.62 * scale / 1.5); queen.position.copy(toWorld(0.47, 0.1)); queen.position.y += 0.02; queen.rotation.z = 0.05; group.add(queen);
-  const king = new THREE.Group(), kb = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8).scale(1.8, 0.8, 0.8), pale), kh = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), new THREE.MeshStandardMaterial({ color: '#c58f5e' })); kh.position.x = 0.1; king.add(kb, kh);
-  king.scale.setScalar(0.5 * scale / 1.5); king.position.copy(toWorld(0.56, 0.12)); king.position.z += 0.01; king.rotation.y = 0.4; group.add(king);
-  // Eggs round the queen: she lays one every few seconds; the workers carry them off to the nursery.
-  const eggs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.012, 8, 6).scale(1.5, 1, 1), pale, 40); eggs.frustumCulled = false; group.add(eggs);
-  const eggMatrix = new THREE.Matrix4(); for (let i = 0; i < 40; i++) { const a = i * 2.4, r = 0.03 + (i % 7) * 0.012; eggMatrix.makeTranslation(toWorld(0.5, 0.1).x + Math.cos(a) * r * scale * 3, toWorld(0.5, 0.1).y - 0.04 * scale + Math.abs(Math.sin(a)) * 0.01 * scale, 0.035 + Math.sin(a) * 0.005); eggs.setMatrixAt(i, eggMatrix); }
-  // Workers on the tunnels.
-  const crawlers = new THREE.InstancedMesh(worker.geometry, worker.material, 120); crawlers.frustumCulled = false; group.add(crawlers);
-  const lanes: { tunnel: Tunnel; u: number; dir: number; speed: number; phase: number }[] = [];
-  for (let i = 0; i < 120; i++) lanes.push({ tunnel: tunnels[i % tunnels.length], u: (i * 0.37) % 1, dir: i % 2 ? 1 : -1, speed: 0.05 + (i % 5) * 0.012, phase: i });
-  const at = (tunnel: Tunnel, u: number): { u: number; v: number; du: number; dv: number } => {
-    const count = tunnel.points.length - 1, s = Math.min(count - 1e-6, u * count), i = Math.floor(s), f = s - i, a = tunnel.points[i], b = tunnel.points[i + 1];
-    return { u: a[0] + (b[0] - a[0]) * f, v: a[1] + (b[1] - a[1]) * f, du: b[0] - a[0], dv: b[1] - a[1] };
-  };
-  const matrix = new THREE.Matrix4(), quaternion = new THREE.Quaternion(), size = new THREE.Vector3(), backward = new THREE.Vector3(0, 0, 1), direction = new THREE.Vector3(), basis = new THREE.Matrix4();
+  const unit = heightSpan * scale, ox = minX * scale, oy = minY * scale + moundBase * scale - 0.05 * scale;
+  const contents = populateNest(nest, (x, y, z) => new THREE.Vector3(ox + x * unit, oy + y * unit, z), unit, { geometry: worker.geometry, material: worker.material }, 4001);
+  group.add(contents.group);
   let clock = 0;
+  const local = new THREE.Vector3();
   const update = (delta: number, viewer: THREE.Vector3): void => {
     delta = Math.min(delta, 0.05);
-    const world = group.getWorldPosition(new THREE.Vector3());
-    if (Math.hypot(viewer.x - world.x, viewer.z - world.z) > 40) return;
-    clock += delta;
-    lanes.forEach((lane, index) => {
-      lane.u += lane.dir * lane.speed * delta; if (lane.u > 1) { lane.u = 1; lane.dir = -1; } else if (lane.u < 0) { lane.u = 0; lane.dir = 1; }
-      const p = at(lane.tunnel, lane.u), point = toWorld(p.u, p.v);
-      // Walk along the panel: the termite's head points along the tunnel (panel x, y → world x, y); its belly faces the panel.
-      direction.set(p.du * widthSpan, p.dv * heightSpan, 0).multiplyScalar(lane.dir).normalize();
-      const side = new THREE.Vector3().crossVectors(backward, direction).normalize(); basis.makeBasis(side, backward, direction); quaternion.setFromRotationMatrix(basis);
-      size.setScalar(0.07 * (0.9 + (index % 3) * 0.1)); point.z += 0.012 + Math.sin(clock * 5 + lane.phase) * 0.0015;
-      matrix.compose(point, quaternion, size); crawlers.setMatrixAt(index, matrix);
-    });
-    crawlers.instanceMatrix.needsUpdate = true;
-    // The queen's abdomen swells and relaxes slowly.
-    abdomen.scale.set(0.2 + Math.sin(clock * 0.8) * 0.006, 0.09 + Math.sin(clock * 0.8) * 0.004, 0.09);
+    local.copy(viewer); group.worldToLocal(local);
+    const distance = Math.hypot(local.x, local.y - 1.2, local.z);
+    // The termites lie in the cut plane: seen from behind or edge-on they would hang in mid-air, so they are only drawn to a viewer facing the cut.
+    const facing = local.z > 0.5 * distance && distance < 45;
+    contents.group.visible = facing;
+    if (!facing) return;
+    clock += delta; contents.update(delta, clock);
   };
   const stand = new THREE.Vector3(0, 0, 0).add(new THREE.Vector3(0, 0, 3.2 + scale * 1.2).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw)).add(new THREE.Vector3(site.x, site.y, site.z));
   const focus = new THREE.Vector3(site.x, site.y + scale * 0.9, site.z);

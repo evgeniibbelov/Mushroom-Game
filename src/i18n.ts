@@ -56,7 +56,7 @@ const russian: Record<string, string> = {
   'Mushroom points, count and weight - open basket (B)': 'Очки за грибы, количество и вес — открыть корзину (B)',
   'Points for mushrooms and berries': 'Очки за грибы и ягоды',
   'Mushrooms kept / edible mushrooms in the forest, and weight - open basket (B)': 'Собрано съедобных грибов / всего съедобных в лесу и вес — открыть корзину (B)',
-  'Berries kept / edible berries in the forest - berry basket (G)': 'Собрано съедобных ягод / всего съедобных в лесу — корзина для ягод (G)',
+  'Berries and fruit kept / edible berries and fruit - berry basket (G)': 'Собрано съедобных ягод и плодов / всего съедобных ягод и плодов — корзина для ягод (G)',
   'Mushroom score': 'Очки за грибы',
   '0 g': '0 г', 'points': 'очков', 'mushrooms': 'грибов', 'weight': 'вес',
   'Mute forest sound': 'Выключить звуки леса', 'Enable forest sound': 'Включить звуки леса', 'Forest sound': 'Звуки леса',
@@ -64,7 +64,7 @@ const russian: Record<string, string> = {
   'Attempt history': 'История попыток',
   'Forest map': 'Карта леса', 'Animal map': 'Карта животных', 'Animal map (M)': 'Карта животных (M)', 'Mushroom map': 'Карта грибов', 'Forest map (M)': 'Карта леса (M)',
   'Basket exceeds 2 kg': 'В корзине больше 2 кг',
-  'Inspect mushroom': 'Осмотреть гриб', 'Inspect animal': 'Осмотреть животное', 'Inspect berries': 'Осмотреть ягоды', 'Inspect plant': 'Осмотреть растение', 'Inspect droppings': 'Осмотреть помёт',
+  'Inspect mushroom': 'Осмотреть гриб', 'Inspect animal': 'Осмотреть животное', 'Inspect berries': 'Осмотреть ягоды', 'Inspect plant': 'Осмотреть растение', 'Inspect': 'Осмотреть', 'Inspect droppings': 'Осмотреть помёт',
   'Fernwood trail': 'Тропа Фернвуд', 'Sunlit clearing': 'Солнечная поляна', '08:42 AM': '08:42',
   'FINES': 'ШТРАФЫ',
   // Inspection

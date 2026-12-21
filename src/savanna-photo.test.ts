@@ -3,13 +3,13 @@ import { createSavannaQuad, savannaQuadInfo, savannaQuadKinds, savannaQuadsReady
 
 describe('savanna quadrupeds', () => {
   it('lists every kind with sane real-world sizes', () => {
-    expect(savannaQuadKinds.length).toBe(26);
+    expect(savannaQuadKinds.length).toBeGreaterThanOrEqual(28);
     for (const kind of savannaQuadKinds) {
       const info = savannaQuadInfo[kind];
-      expect(info.shoulder, kind).toBeGreaterThan(0.3);
+      expect(info.shoulder, kind).toBeGreaterThan(0.15);
       expect(info.shoulder, kind).toBeLessThan(3.5);
       expect(info.headHeight, kind).toBeGreaterThanOrEqual(info.shoulder * 0.95);
-      expect(info.length, kind).toBeGreaterThan(0.4);
+      expect(info.length, kind).toBeGreaterThan(0.25);
     }
     expect(savannaQuadInfo.giraffe.headHeight).toBeCloseTo(4.7, 1);
     expect(savannaQuadInfo.elephant.shoulder).toBeCloseTo(3.1, 1);

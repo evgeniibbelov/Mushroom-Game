@@ -14,6 +14,8 @@ export interface HareRig {
   legs: { hip: THREE.Object3D; lower: THREE.Object3D; foot: THREE.Object3D; front: boolean }[];
   /** Rest position of the body bone. */
   restY: number;
+  /** How far the neck should lift to keep the head up while the body stretches level (set by `poseHare`, added to the head pitch by `animateAnimal`). */
+  neckLift?: number;
 }
 
 /** Seconds in one bound at a gait of 1 (a flat-out run is about 2.1). */
@@ -23,12 +25,12 @@ type Key = [u: number, pitch: number, drop: number, fh: number, fk: number, fw: 
 // u, body pitch (negative = nose up), body drop (m), foreleg shoulder/elbow/wrist, hind hip/knee/heel, neck.
 const keys: Key[] = [
   [0.00,  0.10, -0.02, -0.50,  0.25,  0.20,  0.10,  0.25, -0.10,  0.05],
-  [0.14, -0.02, -0.04,  0.15,  0.10,  0.15, -0.20,  0.35, -0.15, -0.02],
-  [0.30, -0.18, -0.02, -0.10,  0.00,  0.10,  0.60, -0.55,  0.75, -0.08],
-  [0.42, -0.26,  0.00, -0.75,  0.20,  0.10,  1.30, -1.05,  1.80, -0.12],
-  [0.58, -0.12,  0.00, -0.85,  0.35,  0.20,  1.25, -0.95,  1.95, -0.02],
-  [0.76,  0.04,  0.00, -0.80,  0.30,  0.20,  0.60, -0.20,  0.60,  0.05],
-  [0.90,  0.12,  0.00, -0.70,  0.10,  0.10,  0.05,  0.30, -0.10,  0.08],
+  [0.14,  0.00, -0.04,  0.15,  0.10,  0.15, -0.20,  0.35, -0.15, -0.02],
+  [0.30,  0.30, -0.02, -0.10,  0.00,  0.10,  0.60, -0.55,  0.75, -0.08],
+  [0.42,  0.65,  0.00, -0.75,  0.20,  0.10,  1.30, -1.05,  1.80, -0.12],
+  [0.58,  0.75,  0.00, -0.85,  0.35,  0.20,  1.25, -0.95,  1.95, -0.02],
+  [0.76,  0.45,  0.00, -0.80,  0.30,  0.20,  0.60, -0.20,  0.60,  0.05],
+  [0.90,  0.20,  0.00, -0.70,  0.10,  0.10,  0.05,  0.30, -0.10,  0.08],
   [1.00,  0.10, -0.02, -0.50,  0.25,  0.20,  0.10,  0.25, -0.10,  0.05],
 ];
 
@@ -54,6 +56,7 @@ export function poseHare(rig: HareRig, u: number, amount: number): void {
   const v = (channel: number, shift = 0): number => sample((u + shift + 1) % 1, channel) * amount;
   rig.body.rotation.x = v(1); rig.body.position.y = rig.restY + v(2);
   rig.tail.rotation.x = -v(1) * 0.6;
+  rig.neckLift = -v(1) * 0.75;
   rig.legs.forEach((leg, index) => {
     // The two sides of a bound are almost, not quite, in step.
     const shift = index % 2 ? 0.03 : 0;

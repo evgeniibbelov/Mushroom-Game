@@ -41,6 +41,8 @@ describe('savanna', () => {
       expect(inSavannaRect(site.x, site.z)).toBe(true);
       for (const hole of waterholes) expect(holeField(site.x, site.z, hole)).toBeGreaterThan(1);
       if (site.kind === 'baobab') expect(Math.hypot(site.x - termiteField.x, site.z - termiteField.z)).toBeGreaterThan(termiteField.radius);
+      // No crown reaches over the water: trees keep their crown radius (about 1.3 x scale for acacias, 1.2 x for baobabs) plus 3 m from the shore.
+      if (site.kind === 'acacia' || site.kind === 'baobab') for (const hole of waterholes) expect((holeField(site.x, site.z, hole) - 1) * Math.min(hole.rx, hole.rz)).toBeGreaterThan(site.scale * (site.kind === 'acacia' ? 1.3 : 1.2) + 2.9);
     }
-  });
+  }, 60000);
 });

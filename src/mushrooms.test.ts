@@ -98,9 +98,9 @@ describe('mushroom decisions', () => {
     expect(game.gameOver).toBe(false);
   });
 
-  it('has fifteen edible and nine poisonous game species with Russian and scientific names', () => {
-    expect(Object.values(species).filter(item => item.edible)).toHaveLength(15);
-    expect(Object.values(species).filter(item => !item.edible)).toHaveLength(9);
+  it('has sixteen edible and thirteen inedible game species with Russian and scientific names', () => {
+    expect(Object.values(species).filter(item => item.edible)).toHaveLength(16);
+    expect(Object.values(species).filter(item => !item.edible)).toHaveLength(13);
     for (const kind of Object.keys(species) as MushroomKind[]) {
       expect(russianNames[kind]).toBeTruthy();
       expect(scientificNames[kind]).toBeTruthy();

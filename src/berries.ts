@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildDryFruitMarks, buildDryPlant, dryKinds, drySpecies } from './dry-berries';
+import type { DryKind } from './dry-berries';
 
-export type BerryKind = 'blueberry' | 'lingonberry' | 'raspberry' | 'strawberry' | 'stonebramble' | 'cloudberry' | 'bogbilberry' | 'cranberry' | 'baneberry' | 'daphne';
+export type BerryKind = 'blueberry' | 'lingonberry' | 'raspberry' | 'strawberry' | 'stonebramble' | 'cloudberry' | 'bogbilberry' | 'cranberry' | 'baneberry' | 'daphne' | DryKind;
 export type LeafStyle = 'oval' | 'lance' | 'serrate' | 'lobed';
 export type BerryShape = 'round' | 'drupelets' | 'strawberry';
 
@@ -37,6 +39,11 @@ export interface BerrySpecies {
   spacing?: number;
   roughness: number;
   habitats: readonly string[];
+  /** Round fruit: height over width (default 0.9), a waxy bloom over the skin, lengthwise stripes, and small extras such as a stalk stub or sepals. */
+  stretch?: number;
+  bloom?: { color: string; amount: number };
+  stripes?: { count: number; color: string; amount: number };
+  marks?: readonly ('stalk' | 'crown' | 'scar' | 'calyx' | 'sepals' | 'glochids')[];
 }
 
 export const berrySpecies: Record<BerryKind, BerrySpecies> = {
@@ -50,8 +57,11 @@ export const berrySpecies: Record<BerryKind, BerrySpecies> = {
   cranberry: { english: 'Small cranberry', russian: 'Клюква', latin: 'Vaccinium oxycoccos', edible: true, berry: '#b3152a', leaf: '#3a6a38', texture: 'cranberry-leaf', leafStyle: 'oval', shape: 'round', patches: 28, plants: [2, 3], berries: [4, 8], plantScale: 2, size: 0.0058, grams: 0.9, reach: 0.22, centre: 0.03, roughness: 0.25, habitats: ['bog'] },
   baneberry: { english: 'Herb Paris (baneberry)', russian: 'Вороний глаз', latin: 'Paris quadrifolia', edible: false, berry: '#16121f', leaf: '#4c8a3b', leafStyle: 'oval', shape: 'round', upright: true, patches: 5, plants: [3, 5], berries: [3, 4], size: 0.0075, grams: 1.2, reach: 0.22, centre: 0.18, roughness: 0.45, habitats: ['woodland', 'dense'] },
   daphne: { english: 'Mezereon', russian: 'Волчье лыко', latin: 'Daphne mezereum', edible: false, berry: '#d11a2a', leaf: '#6fa04c', leafStyle: 'lance', shape: 'round', patches: 5, plants: [2, 4], berries: [10, 16], size: 0.0045, grams: 0.5, reach: 0.32, centre: 0.4, roughness: 0.3, habitats: ['woodland', 'dense'] },
+  ...drySpecies,
 };
 export const berryKinds = Object.keys(berrySpecies) as BerryKind[];
+/** Kinds of the open biomes (desert, savanna, steppe), which grow where the world's zones say rather than in the forest's habitats. */
+export const zoneKinds: readonly BerryKind[] = dryKinds;
 export const bogKinds: readonly BerryKind[] = ['cloudberry', 'bogbilberry', 'cranberry'];
 
 /** Berries taken by one pick. */
@@ -138,7 +148,7 @@ function leafGeometry(style: LeafStyle, ratio: number, fold: number): THREE.Buff
   return geometry;
 }
 
-class PlantBuilder {
+export class PlantBuilder {
   readonly stems: THREE.BufferGeometry[] = [];
   readonly leaves: THREE.BufferGeometry[] = [];
   readonly slots: { position: THREE.Vector3; rotation: THREE.Quaternion }[] = [];
@@ -200,7 +210,9 @@ export function buildPlantTemplate(kind: BerryKind): PlantTemplate {
   const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
   const around = (index: number, count: number) => (index / count) * Math.PI * 2 + (random() - 0.5) * 0.5;
   const hang = () => hangingTilt(random);
-  if (kind === 'blueberry') {
+  if (zoneKinds.includes(kind)) {
+    buildDryPlant(kind as DryKind, plant, random);
+  } else if (kind === 'blueberry') {
     // Many upright, green, angular twigs 25-40 cm tall, with alternate light-green leaves and nodding berries in the leaf axils.
     for (let stem = 0; stem < 9; stem++) {
       const angle = around(stem, 9), lean = 0.05 + random() * 0.12, height = 0.26 + random() * 0.14;
@@ -373,12 +385,16 @@ export function buildBerryGeometry(kind: BerryKind): THREE.BufferGeometry {
   };
   if (species.shape === 'round') {
     const sphere = new THREE.SphereGeometry(1, 16, 12).toNonIndexed();
-    sphere.scale(1, kind === 'lingonberry' ? 0.93 : 0.9, 1);
+    const stretch = species.stretch ?? (kind === 'lingonberry' ? 0.93 : 0.9);
+    sphere.scale(1, stretch, 1);
     const colors: number[] = [], position = sphere.getAttribute('position');
-    const bloom = new THREE.Color(kind === 'bogbilberry' ? '#8995b5' : kind === 'blueberry' ? '#95a1c4' : '#ffffff');
-    const bloomAmount = kind === 'blueberry' ? 0.4 : kind === 'bogbilberry' ? 0.5 : kind === 'lingonberry' ? 0.04 : 0;
+    const bloom = new THREE.Color(species.bloom?.color ?? (kind === 'bogbilberry' ? '#8995b5' : kind === 'blueberry' ? '#95a1c4' : '#ffffff'));
+    const bloomAmount = species.bloom?.amount ?? (kind === 'blueberry' ? 0.4 : kind === 'bogbilberry' ? 0.5 : kind === 'lingonberry' ? 0.04 : 0);
+    const stripe = species.stripes ? new THREE.Color(species.stripes.color) : null;
     for (let index = 0; index < position.count; index++) {
-      const y = position.getY(index), color = base.clone().lerp(bloom, bloomAmount * (0.55 + 0.45 * Math.abs(y)));
+      const y = position.getY(index) / stretch, color = base.clone().lerp(bloom, bloomAmount * (0.55 + 0.45 * Math.abs(y)));
+      // Dark lengthwise bands that pinch together at both poles, as on a striped melon.
+      if (stripe && species.stripes) color.lerp(stripe, THREE.MathUtils.smoothstep(Math.abs(Math.sin(Math.atan2(position.getX(index), position.getZ(index)) * species.stripes.count / 2)), 0.45, 0.9) * species.stripes.amount * (1 - y * y * 0.6));
       const shade = 0.92 + 0.12 * y;
       colors.push(color.r * shade, color.g * shade, color.b * shade);
     }
@@ -400,6 +416,8 @@ export function buildBerryGeometry(kind: BerryKind): THREE.BufferGeometry {
       calyx('#7aa050', 0.8, 0.0, 4, -0.1);
     } else if (kind === 'daphne') {
       parts.push(tint(new THREE.CylinderGeometry(0.2, 0.2, 0.2, 5).toNonIndexed().translate(0, 0.95, 0), new THREE.Color('#5a4a30')));
+    } else if (species.marks) {
+      parts.push(...buildDryFruitMarks(species, random));
     }
   } else if (species.shape === 'drupelets') {
     const raspberry = kind === 'raspberry', cloud = kind === 'cloudberry';
@@ -461,6 +479,8 @@ export interface BerryExtra {
   /** Patches round the lake: plants may grow there whatever the habitat, at spots the world picks along the shore. */
   lake?: { patches: Partial<Record<BerryKind, number>>; spot: (random: () => number) => { x: number; z: number } };
   trail?: { kind: BerryKind; patches: number; spot: (random: () => number) => { x: number; z: number } };
+  /** Kinds that grow only at spots the world picks (the desert's, the savanna's and the steppe's wild fruit), with the number of patches of each. */
+  zones?: Partial<Record<BerryKind, { patches: number; spot: (random: () => number) => { x: number; z: number } }>>;
 }
 
 export class BerryField {
@@ -485,7 +505,7 @@ export class BerryField {
     for (const kind of berryKinds) {
       const species = berrySpecies[kind], template = buildPlantTemplate(kind);
       this.templates.set(kind, template);
-      const plants = (species.patches + (extra?.patches[kind] ?? 0) + (extra?.lake?.patches[kind] ?? 0) + (extra?.trail?.kind === kind ? extra.trail.patches : 0)) * species.plants[1];
+      const plants = ((extra?.zones?.[kind]?.patches ?? species.patches) + (extra?.patches[kind] ?? 0) + (extra?.lake?.patches[kind] ?? 0) + (extra?.trail?.kind === kind ? extra.trail.patches : 0)) * species.plants[1];
       this.capacity.set(kind, plants);
       const map = species.texture ? loadLeafTexture(species.texture) : undefined;
       const leafMaterial = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: species.texture ? 0.62 : 0.85, side: THREE.DoubleSide });
@@ -529,6 +549,23 @@ export class BerryField {
       }
       let patches = 0;
       const spacing = species.spacing ?? 6;
+      const zone = this.extra?.zones?.[kind];
+      if (zone) {
+        // Wild fruit of the open biomes: patches at spots of the world's choosing, whatever the forest habitat there.
+        for (let attempt = 0, placed = 0; attempt < 3000 && placed < zone.patches; attempt++) {
+          const { x, z } = zone.spot(random);
+          if (!this.allowed(x, z, kind, true) || this.plants.some(other => other.kind === kind && Math.hypot(other.x - x, other.z - z) < spacing)) continue;
+          placed++;
+          const count = species.plants[0] + Math.floor(random() * (species.plants[1] - species.plants[0] + 1));
+          for (let member = 0; member < count; member++) {
+            const angle = random() * Math.PI * 2, distance = member === 0 ? 0 : 0.5 + Math.sqrt(random()) * 1.6;
+            const px = x + Math.cos(angle) * distance, pz = z + Math.sin(angle) * distance;
+            if (!this.allowed(px, pz, kind, true) || this.plants.some(other => Math.hypot(other.x - px, other.z - pz) < 0.6)) continue;
+            this.plants.push(this.plant(kind, px, pz, random, template));
+          }
+        }
+        continue;
+      }
       for (let attempt = 0; attempt < 900 && patches < species.patches; attempt++) {
         const x = (random() - 0.5) * 200, z = (random() - 0.5) * 200;
         if (!this.allowed(x, z, kind)) continue;

@@ -103,7 +103,8 @@ describe('frogs', () => {
     run(life, 0.6, walker, spy.result);
     expect(frog.animal.mood).toBe('alert'); expect(spy.calls.some(call => call.loud)).toBe(true);
     run(life, 2, walker, spy.result);
-    expect(Math.abs(Math.atan2(Math.sin(frog.heading - Math.atan2(5, 0)), Math.cos(frog.heading - Math.atan2(5, 0))))).toBeLessThan(0.25);
+    // Each frog looks a little to one side of the walker (a fixed offset of up to about 45 degrees), not all at exactly the same spot.
+    expect(Math.abs(Math.atan2(Math.sin(frog.heading - Math.atan2(5, 0)), Math.cos(frog.heading - Math.atan2(5, 0))))).toBeLessThan(0.85);
     expect(spy.fled).toHaveLength(0); expect(frog.state === 'sit' || frog.state === 'rest').toBe(true);
     expect(sacLevel(0.5)).toBeGreaterThan(0.3);
     run(life, 3, new THREE.Vector3(frog.x + 30, 1.7, frog.z), spy.result);

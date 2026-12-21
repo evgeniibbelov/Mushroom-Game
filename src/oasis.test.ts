@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { desert, desertAmount } from './desert';
-import { drinkingSpot, oasis, oasisColliders, oasisCounts, oasisDepth, oasisDrop, oasisField, oasisFlat, oasisPoint, planOasis, trough, well } from './oasis';
+import { drinkingSpot, oasis, oasisColliders, oasisCounts, oasisDepth, oasisDrop, oasisField, oasisFlat, oasisPoint, planOasis, trough, troughDistance, well } from './oasis';
 
 const random = (seed: number) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 
@@ -32,6 +32,8 @@ describe('the oasis', () => {
     const sites = planOasis(() => 0, random(5)), solid = oasisColliders(sites), next = random(9);
     for (let index = 0; index < 40; index++) {
       const spot = drinkingSpot(next);
+      // A spot beside the trough stands clear of it, a body's length from the log; the rest lie on the pond's own bank.
+      if (spot.trough) { expect(troughDistance(spot.x, spot.z)).toBeGreaterThan(1.3); expect(troughDistance(spot.x, spot.z)).toBeLessThan(2); continue; }
       expect(oasisField(spot.x, spot.z)).toBeGreaterThan(1.04); expect(oasisField(spot.x, spot.z)).toBeLessThan(1.5);
       expect(solid.some(item => Math.hypot(spot.x - item.x, spot.z - item.z) < item.r + 0.5)).toBe(false);
       expect(sites.some(site => site.kind === 'reed' && Math.hypot(site.x - spot.x, site.z - spot.z) < 1)).toBe(false);

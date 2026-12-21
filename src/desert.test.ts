@@ -65,6 +65,18 @@ describe('desert animals', () => {
     expect(events.sounds.some(sound => ['bactrian-bleat', 'dromedary-groan', 'camel-calf', 'camel-snort'].includes(sound))).toBe(true);
     expect(events.cries).toBe(0); expect(events.stung).toHaveLength(0);
   });
+  it('camels walk into the water, lower their heads, gulp and snort, and throw up drops', () => {
+    // A bank with water to the east of x = 200 and a bed that deepens away from it, and a drinking spot on the bank facing it.
+    const bank = { ...field, ground: (x: number) => x > 200 ? Math.max(-0.9, -(x - 200) * 0.5) : 0, walkable: () => true, wade: () => true, water: (x: number) => x > 200 ? -0.3 : undefined, drink: () => ({ x: 197, z: 0, face: Math.PI / 2 }) };
+    const life = new DesertLife(new THREE.Scene(), bank, randomGenerator(5)), { hooks, events } = quiet(), camel = life.camels[0], drops: boolean[] = [];
+    hooks.drink = (_x, surface, _z, _strength, snort) => { expect(surface).toBe(-0.3); drops.push(snort); };
+    life.camels.filter(other => other.group === camel.group).forEach(other => { other.x = 190; other.z = 0; });
+    camel.target = { x: 197, z: 0 }; camel.drinkFace = Math.PI / 2; camel.state = 'walk'; camel.timer = 60;
+    const viewer = new THREE.Vector3(80, 1.7, 80);
+    for (let step = 0; step < 60 * 50; step++) life.update(1 / 60, viewer, hooks);
+    expect(events.sounds).toContain('camel-drink'); expect(events.sounds).toContain('camel-snort');
+    expect(drops.some(snort => !snort)).toBe(true); expect(drops.some(snort => snort)).toBe(true);
+  });
   for (const kind of ['scorpion-large', 'scorpion', 'scorpion-small'] as const) {
     it(`${kind} stings after three tail swings if the walker stays in range, and calms if the walker leaves`, () => {
       const range = scorpionRanges[kind];

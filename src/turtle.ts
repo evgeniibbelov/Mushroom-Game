@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { stoneTint } from './stones';
 import { loft, st } from './animal-models';
 import type { WaterField } from './fish';
 import type { AnimalInstance } from './wildlife';
@@ -93,7 +94,7 @@ export function createTurtle(): THREE.Group {
 export interface Perch { x: number; z: number; y: number; heading: number; entry: { x: number; z: number }; owner?: Turtle; name: string }
 export interface Obstacle { x: number; z: number; radius: number; x2?: number; z2?: number }
 export interface LogShape { curve: THREE.CatmullRomCurve3; radiusAt(t: number): number; branches: { curve: THREE.CatmullRomCurve3; radius: number }[] }
-export interface Stone { x: number; z: number; y: number; radius: number; spin: number }
+export interface Stone { x: number; z: number; y: number; radius: number; spin: number; bed: number }
 export interface PondProps { logs: LogShape[]; stones: Stone[]; perches: Perch[]; obstacles: Obstacle[]; log: LogShape; stone: Stone }
 
 /** Where the pond furniture sits, as fractions of the pond's half-axes from its centre (kept out of the shallows). */
@@ -126,7 +127,7 @@ function planLog(field: WaterField, level: number, spec: typeof logSpecs[number]
 export function planPondProps(field: WaterField): PondProps {
   const { pond } = field, level = field.surface(pond.x, pond.z) ?? 0;
   const logs = logSpecs.map(spec => planLog(field, level, spec));
-  const stones: Stone[] = stoneSpecs.map(spec => ({ x: pond.x + spec.fx * pond.rx, z: pond.z + spec.fz * pond.rz, y: level - 0.14 * spec.radius / 0.8, radius: spec.radius, spin: spec.spin }));
+  const stones: Stone[] = stoneSpecs.map(spec => ({ x: pond.x + spec.fx * pond.rx, z: pond.z + spec.fz * pond.rz, y: level - 0.14 * spec.radius / 0.8, radius: spec.radius, spin: spec.spin, bed: field.ground(pond.x + spec.fx * pond.rx, pond.z + spec.fz * pond.rz) }));
   const perches: Perch[] = [];
   // Spots sit on clear stretches of trunk, well away from where the branches leave it (at 0.3 and 0.66).
   logs.forEach((log, logIndex) => [0.46, 0.88].forEach((t, index) => {
@@ -206,8 +207,10 @@ export function createPondProps(props: PondProps): THREE.Group {
   for (let index = 0; index < sp.count; index++) {
     const x = sp.getX(index), y = sp.getY(index), z = sp.getZ(index);
     const rough = 1 + Math.sin(x * 5.3 + z * 2.1) * 0.06 + Math.sin(y * 7.7 - x * 3.3) * 0.045 + Math.sin(z * 11 + y * 4) * 0.025;
-    sp.setXYZ(index, x * rough * 1.1, y * rough * 0.45, z * rough * 0.88);
-    colour.set('#585a52').offsetHSL(0, 0, Math.sin(x * 9 + z * 6) * 0.03 + (y > 0 ? 0.02 : -0.05)); if (y > 0.25 * stone.radius && Math.sin(x * 12 + z * 8) > 0.55) colour.lerp(new THREE.Color('#58703a'), 0.45);
+    // The underside reaches down to the pond bed, so the stone never hangs above it.
+    const below = y < 0 ? Math.max(0.45 * stone.radius, stone.y - stone.bed + 0.05) / stone.radius : 0.45;
+    sp.setXYZ(index, x * rough * 1.1, y * rough * (y < 0 ? below : 0.45), z * rough * 0.88);
+    colour.copy(stoneTint(props.stones.indexOf(stone), 33.1)).offsetHSL(0, 0, Math.sin(x * 9 + z * 6) * 0.03 + (y > 0 ? 0.02 : -0.05)); if (y > 0.25 * stone.radius && Math.sin(x * 12 + z * 8) > 0.55) colour.lerp(new THREE.Color('#58703a'), 0.45);
     paint.push(colour.r, colour.g, colour.b);
   }
   stone3.setAttribute('color', new THREE.Float32BufferAttribute(paint, 3)); stone3.computeVertexNormals();

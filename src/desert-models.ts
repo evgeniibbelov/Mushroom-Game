@@ -444,13 +444,33 @@ export function createBurrow(seed = 1): THREE.Group {
     const spill = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.16 + random() * 0.12, 0.03 + random() * 0.02, 0.1 + random() * 0.08), loose);
     const angle = (random() - 0.5) * 1.6 + 0.5; spill.position.set(Math.cos(angle) * (0.5 + random() * 0.18), -0.012, Math.sin(angle) * (0.4 + random() * 0.2)); spill.rotation.y = random() * 3; spill.receiveShadow = true; group.add(spill);
   }
-  // The entrance, on the mound's slope: a dark mouth in a worn lip, with a throat that runs down into the earth.
-  const entrance = { x: -0.14, z: 0.02, top: 0.122 };
-  const mouth = new THREE.Group(); mouth.position.set(entrance.x, entrance.top, entrance.z); mouth.rotation.set(0, 0.4 + random() * 0.6, 0); group.add(mouth);
-  const lip = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.03, 7, 18).rotateX(Math.PI / 2).scale(1, 0.7, 0.85), solid('#a98d62', 1)); lip.position.y = -0.005; lip.castShadow = true; mouth.add(lip);
-  const dark = new THREE.MeshBasicMaterial({ color: '#0b0805' });
-  const throat = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.075, 0.24, 14, 1, true).translate(0, -0.12, 0), new THREE.MeshBasicMaterial({ color: '#150f09', side: THREE.BackSide })); throat.rotation.x = -0.25; mouth.add(throat);
-  const gap = new THREE.Mesh(new THREE.CircleGeometry(0.088, 16).rotateX(-Math.PI / 2).scale(1, 1, 0.8), dark); gap.position.y = 0.0; mouth.add(gap);
+  // The entrance, dug into the mound's slope: a ragged oval mouth with crumbled soil round the lip and a dark throat that fades to black.
+  const entrance = { x: -0.14, z: 0.02, top: 0.122 }, slope = new THREE.Vector3(0, 1, 0);
+  { heap.updateMatrixWorld(true); const hit = new THREE.Raycaster(new THREE.Vector3(entrance.x, 1, entrance.z), new THREE.Vector3(0, -1, 0)).intersectObject(heap)[0]; if (hit) { entrance.top = hit.point.y + 0.008; slope.copy(hit.face!.normal); } }
+  const mouth = new THREE.Group(); mouth.position.set(entrance.x, entrance.top, entrance.z); mouth.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), slope).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.4 + random() * 0.6)); group.add(mouth);
+  const outline = (radiusX: number, radiusZ: number, wobble: number): THREE.Vector2[] => Array.from({ length: 22 }, (_, i) => { const a = i / 22 * Math.PI * 2, r = 1 + wobble * (Math.sin(a * 3 + phase) * 0.6 + Math.sin(a * 5 + phase * 2) * 0.4); return new THREE.Vector2(Math.cos(a) * radiusX * r, Math.sin(a) * radiusZ * r); });
+  // Trodden earth round the hole.
+  const ringShape = new THREE.Shape(outline(0.17, 0.13, 0.15)); ringShape.holes.push(new THREE.Path(outline(0.09, 0.064, 0.1)));
+  const trodden = new THREE.Mesh(new THREE.ShapeGeometry(ringShape).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#8d7650', roughness: 1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); trodden.position.set(0.01, -0.0, 0); mouth.add(trodden);
+  // Throat: an irregular tube sinking into the earth; the vertex colours run from dusty brown at the lip to pitch black.
+  const rings = 6, sides = 22, ringPoints: number[] = [], ringColours: number[] = [], throatIndex: number[] = [];
+  for (let ring = 0; ring <= rings; ring++) {
+    const depth = ring / rings, shrink = 1 - depth * 0.45, shape = outline(0.092 * shrink, 0.066 * shrink, 0.1), tone = new THREE.Color('#6a5438').lerp(new THREE.Color('#020100'), Math.min(1, depth * 1.6));
+    for (const point of shape) { ringPoints.push(point.x - depth * 0.05, -depth * 0.2, point.y); ringColours.push(tone.r, tone.g, tone.b); }
+  }
+  for (let ring = 0; ring < rings; ring++) for (let i = 0; i < sides; i++) { const a = ring * sides + i, b = ring * sides + (i + 1) % sides, c = a + sides, d = b + sides; throatIndex.push(a, c, b, b, c, d); }
+  const throatGeometry = new THREE.BufferGeometry(); throatGeometry.setAttribute('position', new THREE.Float32BufferAttribute(ringPoints, 3)); throatGeometry.setAttribute('color', new THREE.Float32BufferAttribute(ringColours, 3)); throatGeometry.setIndex(throatIndex); throatGeometry.computeVertexNormals();
+  mouth.add(new THREE.Mesh(throatGeometry, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+  const hole = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(outline(0.088, 0.062, 0.1))).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#030201' })); hole.position.set(-0.004, -0.012, 0); mouth.add(hole);
+  // Crumbled clods heaped round the lip, thickest on the downhill side where the animal pushes the spoil out.
+  const clodTones = [solid('#a58c64', 1), solid('#bba37a', 1), solid('#8f7852', 1)];
+  for (let index = 0; index < 26; index++) {
+    const a = index / 26 * Math.PI * 2 + (random() - 0.5) * 0.25, front = 0.5 + 0.5 * Math.cos(a), size = 0.007 + random() * 0.011 * (0.5 + front);
+    const clod = new THREE.Mesh(new THREE.DodecahedronGeometry(size, 0), clodTones[index % 3]); clod.scale.set(1 + random() * 0.5, 0.55 + random() * 0.3, 0.9 + random() * 0.4);
+    clod.position.set(Math.cos(a) * (0.1 + random() * 0.025) * 1.05, -0.004 + size * 0.2, Math.sin(a) * (0.072 + random() * 0.02)); clod.rotation.set(random() * 3, random() * 3, random() * 3); clod.castShadow = true; clod.receiveShadow = true; mouth.add(clod);
+  }
+  // A couple of dry roots or stems frayed across the hole's upper edge.
+  for (let index = 0; index < 2; index++) { const root = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.002, 0.09, 4).rotateZ(Math.PI / 2 + (random() - 0.5) * 0.6), solid('#7b6544', 1)); root.position.set(-0.09 - random() * 0.03, 0.0, (index ? 1 : -1) * 0.04); mouth.add(root); }
   // Pebbles, dry stems, droppings and a few husks round the mound.
   for (let index = 0; index < 7; index++) { const pebble = new THREE.Mesh(new THREE.DodecahedronGeometry(0.01 + random() * 0.016, 0), solid(random() > 0.5 ? '#9d8b72' : '#b4a487', 1)); pebble.position.set((random() - 0.5) * 0.95, 0.008, (random() - 0.5) * 0.85); pebble.scale.y = 0.6; pebble.rotation.set(random() * 3, random() * 3, 0); pebble.castShadow = true; group.add(pebble); }
   const pellet = solid('#3f2f21', 0.9);

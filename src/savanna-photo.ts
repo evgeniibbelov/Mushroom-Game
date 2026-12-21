@@ -11,7 +11,7 @@ import type { Quadruped } from './highland-models';
  * Source space: +z forward, +y up, ground at y = 0 under the feet; every mesh is normalised to ~1.9 units on its largest axis, so
  * each kind carries its own metres-per-unit scale.
  */
-export type SavannaQuad = 'giraffe' | 'giraffe-calf' | 'zebra' | 'zebra-foal' | 'wildebeest' | 'gazelle' | 'impala' | 'kudu' | 'topi' | 'waterbuck' | 'warthog' | 'warthog-piglet' | 'elephant' | 'elephant-calf' | 'rhino' | 'buffalo' | 'hippo' | 'lion' | 'lioness' | 'lion-cub' | 'hyena' | 'leopard' | 'cheetah' | 'jackal' | 'baboon' | 'vervet';
+export type SavannaQuad = 'giraffe' | 'giraffe-calf' | 'zebra' | 'zebra-foal' | 'wildebeest' | 'gazelle' | 'impala' | 'kudu' | 'topi' | 'waterbuck' | 'warthog' | 'warthog-piglet' | 'elephant' | 'elephant-calf' | 'rhino' | 'buffalo' | 'hippo' | 'hippo-calf' | 'lion' | 'lioness' | 'lion-cub' | 'hyena' | 'leopard' | 'cheetah' | 'jackal' | 'baboon' | 'vervet' | 'baboon-infant' | 'vervet-infant';
 
 export type Mesh = 'giraffe' | 'baby-giraffe' | 'plains-zebra' | 'zebra-foal' | 'blue-wildebeest' | 'thomsons-gazelle' | 'impala-antelope' | 'greater-kudu' | 'topi-antelope' | 'waterbuck' | 'warthog' | 'african-elephant' | 'baby-elephant' | 'white-rhinoceros' | 'cape-buffalo' | 'hippopotamus' | 'african-lion' | 'african-lioness' | 'spotted-hyena' | 'leopard' | 'cheetah' | 'black-backed-jackal' | 'olive-baboon';
 
@@ -208,13 +208,14 @@ const kinds: Record<SavannaQuad, Kind> = {
   warthog: { mesh: 'warthog', metres: 0.75, by: 'back' }, 'warthog-piglet': { mesh: 'warthog', metres: 0.4, by: 'back' },
   elephant: { mesh: 'african-elephant', metres: 3.1, by: 'back' }, 'elephant-calf': { mesh: 'baby-elephant', metres: 1.1, by: 'back' },
   rhino: { mesh: 'white-rhinoceros', metres: 1.7, by: 'back' }, buffalo: { mesh: 'cape-buffalo', metres: 1.5, by: 'back' },
-  hippo: { mesh: 'hippopotamus', metres: 1.45, by: 'back' },
+  hippo: { mesh: 'hippopotamus', metres: 1.45, by: 'back' }, 'hippo-calf': { mesh: 'hippopotamus', metres: 0.72, by: 'back', tint: '#e8dde2' },
   lion: { mesh: 'african-lion', metres: 1.15, by: 'back' }, lioness: { mesh: 'african-lioness', metres: 1.0, by: 'back' },
   // The scanned cub and vervet are sitting, so they cannot walk: the cub is a small lioness, the vervet a small olive baboon.
   'lion-cub': { mesh: 'african-lioness', metres: 0.45, by: 'back', tint: '#f0d6a8' },
   hyena: { mesh: 'spotted-hyena', metres: 0.8, by: 'back' }, leopard: { mesh: 'leopard', metres: 0.7, by: 'back' },
   cheetah: { mesh: 'cheetah', metres: 0.85, by: 'back' }, jackal: { mesh: 'black-backed-jackal', metres: 0.45, by: 'back' },
   baboon: { mesh: 'olive-baboon', metres: 0.6, by: 'back' }, vervet: { mesh: 'olive-baboon', metres: 0.4, by: 'back', tint: '#d2dcd2' },
+  'baboon-infant': { mesh: 'olive-baboon', metres: 0.28, by: 'back', tint: '#e6d8c0' }, 'vervet-infant': { mesh: 'olive-baboon', metres: 0.19, by: 'back', tint: '#e2eadc' },
 };
 export const savannaQuadKinds = Object.keys(kinds) as readonly SavannaQuad[];
 

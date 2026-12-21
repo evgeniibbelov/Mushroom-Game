@@ -17,6 +17,12 @@ interface FallingMushroom { id: number; body: RAPIER.RigidBody; time: number }
 const reachSeconds = 1.2, releaseSeconds = 0.75;
 const approachStart = new THREE.Vector3(0.34, -0.42, -0.42);
 // Thickness of the stem where it is gripped, by cap family.
+const up = new THREE.Vector3(0, 1, 0);
+/** Stands a world mushroom up: along the ground normal it sprouts from (a trunk, stump or log), turned by its yaw about its own axis. */
+function orientMushroom(mesh: THREE.Object3D, specimen: { yaw: number; normal?: { x: number; y: number; z: number } }): void {
+  mesh.quaternion.setFromAxisAngle(up, specimen.yaw);
+  if (specimen.normal) mesh.quaternion.premultiply(new THREE.Quaternion().setFromUnitVectors(up, new THREE.Vector3(specimen.normal.x, specimen.normal.y, specimen.normal.z).normalize()));
+}
 const stemRadius = { bolete: 0.032, funnel: 0.014, russula: 0.034, frond: 0.03, puffball: 0.03 };
 const baseHeldScale = 0.55;
 
@@ -71,7 +77,7 @@ export class InspectionController {
     for (const specimen of this.collection.specimens) {
       const mesh = createMushroom(specimen.kind, specimen.young);
       mesh.scale.setScalar(0.7 * specimen.scale);
-      mesh.rotation.y = specimen.yaw;
+      orientMushroom(mesh, specimen);
       mesh.position.copy(specimen.position);
       mesh.userData.specimenId = specimen.id;
       this.meshes.set(specimen.id, mesh);
@@ -145,7 +151,8 @@ export class InspectionController {
     const species = berrySpecies[pick.kind];
     this.heldDisplay.clear();
     const geometry = buildBerryGeometry(pick.kind), material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: species.roughness });
-    const scale = Math.max(species.size * 2.6, 0.0125) * (species.shape === 'drupelets' ? 0.5 : species.shape === 'strawberry' ? 0.72 : 0.92);
+    // Big fruit (melons, prickly pears) are shown smaller than twice life size so four still fit on the palm.
+    const scale = Math.min(Math.max(species.size * 2.6, 0.0125) * (species.shape === 'drupelets' ? 0.5 : species.shape === 'strawberry' ? 0.72 : 0.92), 0.032 / (species.stretch ?? 1) ** 0.5);
     const gap = Math.max(0.02, scale * 2.3);
     // Palm axes in the hand's frame: x runs across the palm (up and down on screen), y along it towards the fingers.
     const offsets = [[-gap * 0.4, -gap * 0.55], [gap * 0.4, -gap * 0.5], [-gap * 0.05, gap * 0.6], [gap * 0.5, gap * 0.55]];
@@ -461,7 +468,7 @@ export class InspectionController {
     for (const specimen of this.collection.specimens) {
       const mesh = this.meshes.get(specimen.id)!;
       mesh.position.copy(specimen.position);
-      mesh.rotation.set(0, specimen.yaw, 0);
+      orientMushroom(mesh, specimen);
       mesh.visible = true;
     }
     this.addBasketContents();

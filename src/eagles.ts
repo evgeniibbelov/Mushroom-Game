@@ -31,7 +31,9 @@ export interface EagleField {
   /** Free radius (metres, capped around 8) of open ground around a point: below zero means unusable (water, trunk). */
   clearance(x: number, z: number): number;
   /** A fresh rat model (group, head toward +z, feet on y = 0, optionally `userData.jaw`). */
-  makeRat(): THREE.Group;
+  makeRat(site?: { x: number; z: number }): THREE.Group;
+  /** An eagle has just seized a land quarry at a spot (the desert takes a real ground squirrel off its feeding ground there). */
+  seized?(kind: PreyKind, x: number, z: number): void;
   /** How plentiful each land quarry is at a spot (0 = none there): frogs by water, snakes and rodents on dry ground, no frogs in the desert. */
   preyWeights?(x: number, z: number): Record<LandPrey, number>;
   /** A big lake the eagles may fish: surface height (undefined on land), the water's depth, a fish model of about a metre long scale-free, and its splash and ripples. */
@@ -429,6 +431,7 @@ export class EagleLife {
     // The victim is caught where it stands: it moves from the ground into the closing talons.
     this.place(eagle); eagle.rig.group.updateMatrixWorld(true); prey.group.updateMatrixWorld(true);
     eagle.rig.carry.attach(prey.group);
+    this.field.seized?.(prey.kind, prey.x, prey.z);
     prey.state = 'held'; prey.heldFor = 0; prey.fleeing = false; prey.vigor = 1; prey.screamAt = 0; prey.speed = 0;
     if (prey.kind === 'fish') {
       const level = this.ground(prey.x, prey.z), lake = this.field.lake;
@@ -467,7 +470,7 @@ export class EagleLife {
       size: { height: 0.1, length: 0.25 }, site: { ...site }, velocity: new THREE.Vector2(),
     };
     if (kind === 'rat') {
-      const rat = this.field.makeRat(); group.add(rat);
+      const rat = this.field.makeRat(site); group.add(rat);
       const box = new THREE.Box3().setFromObject(rat);
       prey.size = { height: box.max.y - box.min.y, length: box.max.z - box.min.z };
       prey.rat = { jaw: rat.userData.jaw as THREE.Object3D | undefined, body: rat };

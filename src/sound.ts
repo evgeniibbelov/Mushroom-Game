@@ -10,7 +10,7 @@ import { synthLakesideCall } from './lakeside-voice';
 import type { LakesideCall } from './lakeside-voice';
 import { synthBabble, synthFallNoise, riverBabble, brookBabble } from './water-voice';
 import type { WaterLevels } from './water-voice';
-import { synthArgaliBleat, synthLynxHiss } from './highland-voice';
+import { synthArgaliBleat, synthLynxHiss, synthSnowLeopardGrowl } from './highland-voice';
 import type { HighlandSound } from './highland-voice';
 import { desertSynth, synthMonitorHiss, synthSuslikWhistle } from './desert-voice';
 import type { DesertSound } from './desert-voice';
@@ -21,6 +21,7 @@ export const animalRecordings = {
   saiga: '/assets/audio/saiga.mp3',
   'saiga-calf': '/assets/audio/saiga-calf.mp3',
   'little-suslik': '/assets/audio/steppe-suslik.mp3',
+  'steppe-marmot': '/assets/audio/steppe-suslik.mp3',
   bustard: '/assets/audio/bustard.mp3',
   hare: '/assets/audio/hare.mp3',
   'red-deer': '/assets/audio/red-deer.ogg',
@@ -441,7 +442,7 @@ export class ForestAudio {
     let clips = this.highlandBuffers.get(sound);
     if (!clips) {
       clips = [1, 2, 3].map(seed => {
-        const samples = sound === 'argali-bleat' ? synthArgaliBleat(context.sampleRate, seed) : synthLynxHiss(context.sampleRate, seed), buffer = context.createBuffer(1, samples.length, context.sampleRate);
+        const samples = sound === 'argali-bleat' ? synthArgaliBleat(context.sampleRate, seed) : sound === 'snow-leopard-growl' ? synthSnowLeopardGrowl(context.sampleRate, seed) : synthLynxHiss(context.sampleRate, seed), buffer = context.createBuffer(1, samples.length, context.sampleRate);
         buffer.copyToChannel(samples as Float32Array<ArrayBuffer>, 0); return buffer;
       });
       this.highlandBuffers.set(sound, clips);
@@ -449,7 +450,7 @@ export class ForestAudio {
     const source = context.createBufferSource(), gain = context.createGain();
     source.buffer = clips[Math.floor(Math.random() * clips.length)];
     source.playbackRate.value = (0.95 + Math.random() * 0.1) * pitch;
-    gain.gain.value = (sound === 'argali-bleat' ? 1.0 : 0.9) * Math.max(0.1, (1 - distance / reach) ** 1.2) * 1.3;
+    gain.gain.value = (sound === 'argali-bleat' ? 1.0 : sound === 'snow-leopard-growl' ? 1.5 : 0.9) * Math.max(0.1, (1 - distance / reach) ** 1.2) * 1.3;
     source.connect(gain).connect(this.animalMaster);
     this.animalSources.add(source);
     source.onended = () => { this.animalSources.delete(source); source.disconnect(); gain.disconnect(); };
@@ -459,7 +460,7 @@ export class ForestAudio {
   private desertBuffers = new Map<DesertSound, AudioBuffer[]>();
   /** Camel groans and bleats, the scorpion's rustle, the ground squirrel's whistle and the monitor's hiss, synthesised on first use. `pitch` raises young voices, `volume` scales loudness. */
   desertSound(sound: DesertSound, distance: number, pitch = 1, volume = 1): void {
-    const reach = sound === 'scorpion-rattle' ? 30 + 20 * volume : 90;
+    const reach = sound === 'scorpion-rattle' ? 30 + 20 * volume : sound === 'camel-drink' ? 38 : 90;
     if (!this.enabled || !this.playing || !this.context || !this.animalMaster || distance > reach) return;
     const context = this.context;
     let clips = this.desertBuffers.get(sound);

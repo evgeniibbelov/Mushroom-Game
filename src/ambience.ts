@@ -51,7 +51,7 @@ export const ambientVoices: Record<keyof Pick<Regions, 'forest' | 'lake' | 'bog'
   forest: { every: 9, voices: call('blackbird', 'robin', 'great-tit', 'jay', 'woodpecker', 'blackbird', 'robin', 'squirrel') },
   lake: { every: 10, voices: call('grey-heron', 'great-egret', 'mallard-drake', 'mallard-duck', 'mute-swan', 'frog', 'frog', 'robin') },
   bog: { every: 7, voices: call('frog', 'frog', 'frog', 'great-tit') },
-  steppe: { every: 11, voices: call('saiga', 'little-suslik', 'bustard', 'little-suslik', 'hare') },
+  steppe: { every: 11, voices: call('saiga', 'little-suslik', 'bustard', 'steppe-marmot', 'little-suslik', 'hare') },
   desert: { every: 14, voices: [{ kind: 'desert', sound: 'suslik-whistle' }, { kind: 'desert', sound: 'bactrian-bleat' }, { kind: 'desert', sound: 'dromedary-groan' }, { kind: 'desert', sound: 'suslik-whistle' }] },
   savanna: { every: 12, voices: call('elephant', 'hyena', 'baboon', 'impala', 'guinea-fowl', 'lion', 'impala', 'ostrich') },
   mountain: { every: 16, voices: [{ kind: 'highland', sound: 'argali-bleat' }, ...call('jay', 'great-tit'), { kind: 'eagle' }] },

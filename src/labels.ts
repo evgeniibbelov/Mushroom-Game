@@ -5,7 +5,7 @@ import { language } from './i18n';
  * Things the walker can name by looking at them: plants that are not picked, and droppings. Each is a few upright cylinders
  * (a trunk and a crown, a bush, a tuft) tested against the view ray; picked things (mushrooms, berries) and animals keep their own aim.
  */
-export interface LabelText { en: string; ru: string; detailEn?: string; detailRu?: string }
+export interface LabelText { en: string; ru: string; detailEn?: string; detailRu?: string; /** Not a plant (a termite mound, an ant hill): the aim prompt says just "Inspect". */ generic?: boolean }
 export interface LabelPart { y0: number; y1: number; r: number }
 export interface LabelSpot {
   x: number; y: number; z: number;
@@ -14,6 +14,8 @@ export interface LabelSpot {
   reach: number;
   kind: 'plant' | 'dropping' | 'track' | 'remains';
   text: LabelText;
+  /** Metres by which this spot beats a nearer one when both are hit: lets a creature inside a hollow be named although the tree around it is hit first. */
+  bias?: number;
 }
 export interface LabelHit { spot: LabelSpot; distance: number }
 
@@ -81,14 +83,14 @@ export class LabelIndex {
     const ex = origin.x + direction.x * maxDistance, ez = origin.z + direction.z * maxDistance;
     const x0 = Math.floor((Math.min(origin.x, ex) - 3) / cell), x1 = Math.floor((Math.max(origin.x, ex) + 3) / cell);
     const z0 = Math.floor((Math.min(origin.z, ez) - 3) / cell), z1 = Math.floor((Math.max(origin.z, ez) + 3) / cell);
-    let best: LabelHit | null = null;
+    let best: LabelHit | null = null, bestScore = Infinity;
     const consider = (spot: LabelSpot): void => {
-      const limit = Math.min(spot.reach * reachScale, best ? best.distance : Infinity, maxDistance);
+      const limit = Math.min(spot.reach * reachScale, best ? bestScore + (spot.bias ?? 0) : Infinity, maxDistance);
       if (Math.hypot(spot.x - origin.x, spot.z - origin.z) > limit + 6) return;
       for (const part of spot.parts) {
         const t = hitCylinder(origin, direction, spot.x, spot.z, spot.y + part.y0, spot.y + part.y1, part.r, limit);
-        if (t === null || t < 0.05 || (best && t >= best.distance)) continue;
-        best = { spot, distance: t };
+        if (t === null || t < 0.05 || (best && t - (spot.bias ?? 0) >= bestScore)) continue;
+        best = { spot, distance: t }; bestScore = t - (spot.bias ?? 0);
       }
     };
     for (const spot of this.moving) consider(spot);
@@ -96,12 +98,12 @@ export class LabelIndex {
       const list = this.cells.get(key(ix, iz));
       if (!list) continue;
       for (const spot of list) {
-        const limit = Math.min(spot.reach * reachScale, best ? best.distance : Infinity, maxDistance);
+        const limit = Math.min(spot.reach * reachScale, best ? bestScore + (spot.bias ?? 0) : Infinity, maxDistance);
         if (Math.hypot(spot.x - origin.x, spot.z - origin.z) > limit + 6) continue;
         for (const part of spot.parts) {
           const t = hitCylinder(origin, direction, spot.x, spot.z, spot.y + part.y0, spot.y + part.y1, part.r, limit);
-          if (t === null || t < 0.05 || (best && t >= best.distance)) continue;
-          best = { spot, distance: t };
+          if (t === null || t < 0.05 || (best && t - (spot.bias ?? 0) >= bestScore)) continue;
+          best = { spot, distance: t }; bestScore = t - (spot.bias ?? 0);
         }
       }
     }

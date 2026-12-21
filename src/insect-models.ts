@@ -109,6 +109,28 @@ function wingPaint(spec: InsectSpec, pair: 0 | 1, face: 'top' | 'under'): Painte
         for (let i = 0; i < 6; i++) disc(ctx, w * (0.2 + i * 0.13), h * 0.88, 5, 4, '#e0832a'); break;
       case 'banded-demoiselle':
         fill('#1a2a62'); ctx.fillStyle = 'rgba(70,120,230,0.55)'; ctx.fillRect(w * 0.1, 0, w * 0.8, h); veins(ctx, w, h, '#0c1236', 5, 0.8); break;
+      case 'eastern-clouded-yellow':
+        fill(top ? '#efd548' : '#d6d070'); veins(ctx, w, h, top ? '#c9b032' : '#9a9a42', 6, 1.2);
+        if (top) { ctx.fillStyle = '#1c1810'; ctx.fillRect(w * 0.88, 0, w * 0.12, h); ctx.fillRect(0, 0, w, h * 0.06); if (fore) disc(ctx, w * 0.62, h * 0.42, 4, 4, '#2a2214'); else disc(ctx, w * 0.5, h * 0.45, 4, 4, '#e08a2a'); }
+        else disc(ctx, w * 0.55, h * 0.45, 3, 3, '#f4f0e0'); break;
+      case 'russian-marbled-white':
+        fill(top ? '#f4f1e8' : '#e6e2c6'); ctx.fillStyle = '#17140f';
+        if (top) { for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) if ((i + j) % 2 === 0) ctx.fillRect(w * (0.08 + i * 0.14), h * (0.04 + j * 0.24), w * 0.11, h * 0.17); ctx.fillRect(w * 0.94, 0, w * 0.06, h); }
+        else { for (let i = 0; i < 5; i++) disc(ctx, w * (0.25 + i * 0.14), h * 0.78, 4, 4, '#4a3a22'); ctx.fillStyle = '#7a6a48'; ctx.fillRect(w * 0.9, 0, w * 0.1, h); }
+        break;
+      case 'scarce-swallowtail':
+        fill(top ? '#f2ecb8' : '#efe6a0'); ctx.fillStyle = '#17140f';
+        for (let i = 0; i < 6; i++) ctx.fillRect(w * (0.1 + i * 0.13), 0, w * 0.045, h * (fore ? 0.95 : 0.75));
+        ctx.fillRect(w * 0.9, 0, w * 0.1, h); ctx.fillRect(0, 0, w, h * 0.05);
+        if (top && !fore) { for (let i = 0; i < 4; i++) disc(ctx, w * (0.3 + i * 0.14), h * 0.9, 7, 6, '#3a63c4'); disc(ctx, w * 0.78, h * 0.92, 7, 6, '#d2381c'); }
+        break;
+      case 'small-heath':
+        fill(top ? '#d9a050' : fore ? '#d9a050' : '#a89a7a'); ctx.fillStyle = top ? '#7a5a30' : '#6a5a3a'; ctx.fillRect(w * 0.93, 0, w * 0.07, h);
+        if (fore) disc(ctx, w * 0.8, h * 0.3, 4, 4, '#17120e'); if (fore || !top) disc(ctx, w * 0.8, h * 0.3, 1.6, 1.6, '#f4f0e0');
+        if (!top && !fore) { ctx.fillStyle = '#e6dcc0'; ctx.fillRect(w * 0.5, 0, w * 0.12, h); } break;
+      case 'six-spot-burnet':
+        if (fore) { fill('#16202c'); for (const [x, y] of [[0.3, 0.3], [0.3, 0.62], [0.5, 0.26], [0.5, 0.56], [0.7, 0.24], [0.7, 0.5]]) disc(ctx, w * x, h * y, 6, 5, '#d0201a'); }
+        else { fill('#cc2a20'); ctx.fillStyle = '#16202c'; ctx.fillRect(w * 0.86, 0, w * 0.14, h); } break;
       default:
         // Dragonflies, bees, flies: glassy wing with a network of dark veins and a pterostigma.
         ctx.clearRect(0, 0, w, h); ctx.fillStyle = spec.group === 'bee' || spec.group === 'hoverfly' ? 'rgba(220,230,235,0.5)' : 'rgba(225,235,240,0.36)'; ctx.fillRect(0, 0, w, h);
@@ -180,7 +202,7 @@ function butterfly(spec: InsectSpec): InsectRig {
   for (const side of [1, -1]) ball(root, [side * L * 0.07, L * 0.02, L * 0.47], [L * 0.05, L * 0.055, L * 0.05], material('#14110e', 0.3));
   addAntennae(rig, root, [L * 0.03, L * 0.04, L * 0.5], L * 0.75, 0.28, dark, L * 0.03);
   addLegs(rig, root, L * 0.4, L * 0.12, [L * 0.2, L * 0.12, 0], L * 0.012, dark, 1.0);
-  const swallow = spec.kind === 'swallowtail';
+  const swallow = spec.kind === 'swallowtail' || spec.kind === 'scarce-swallowtail';
   const fore: [number, number][] = [[0, 0.1], [0.3, 0.32], [0.75, 0.55], [1.12, 0.5], [1.3, 0.36], [1.28, 0.08], [1.12, -0.25], [0.78, -0.4], [0.35, -0.28], [0, -0.12]];
   const hind: [number, number][] = swallow ? [[0, 0.05], [0.35, 0.0], [0.8, -0.12], [1.0, -0.45], [0.9, -0.9], [0.8, -1.0], [0.72, -0.6], [0.45, -0.58], [0, -0.35]] : [[0, 0.05], [0.35, 0.0], [0.85, -0.1], [1.0, -0.4], [0.82, -0.72], [0.45, -0.7], [0, -0.38]];
   const scaled = (pts: [number, number][], k: number) => pts.map(([x, z]) => [x * L * k, z * L * k] as [number, number]);
@@ -222,7 +244,7 @@ function dragonfly(spec: InsectSpec): InsectRig {
 // --- Beetles, ladybirds, bugs ------------------------------------------------------------------------------------------
 
 function beetle(spec: InsectSpec): InsectRig {
-  const L = spec.length, stag = spec.kind === 'stag-beetle', long = spec.kind === 'spotted-longhorn', metal = spec.kind === 'rose-chafer' || spec.kind === 'forest-dung-beetle' || spec.kind === 'violet-ground-beetle';
+  const L = spec.length, stag = spec.kind === 'stag-beetle', long = spec.kind === 'spotted-longhorn', metal = spec.kind === 'rose-chafer' || spec.kind === 'forest-dung-beetle' || spec.kind === 'violet-ground-beetle' || spec.kind === 'spanish-fly' || spec.kind === 'hungarian-ground-beetle';
   const height = L * (long ? 0.22 : 0.28), rig = newRig(L, height), root = rig.root;
   const shell = material(spec.body, metal ? 0.25 : 0.5, metal ? 0.6 : 0.05), black = material(spec.kind === 'cockchafer' || stag || spec.kind === 'rose-chafer' ? '#1a120d' : spec.accent === '#17140f' ? '#17140f' : '#14120f', 0.35, 0.15);
   const elytraMat = material(stag ? '#5a2a14' : spec.kind === 'cockchafer' ? '#8a4a22' : spec.kind === 'rose-chafer' ? '#5fae3a' : spec.kind === 'violet-ground-beetle' ? '#2a2060' : spec.kind === 'spotted-longhorn' ? '#e8c63a' : spec.body, metal ? 0.22 : 0.45, metal ? 0.65 : 0.05);
@@ -290,9 +312,11 @@ function ladybird(spec: InsectSpec): InsectRig {
 }
 
 function firebug(spec: InsectSpec): InsectRig {
-  const L = spec.length, rig = newRig(L, L * 0.14), root = rig.root, red = material('#d4261a', 0.45), black = material('#17140f', 0.4);
+  const L = spec.length, rig = newRig(L, L * 0.14), root = rig.root, red = material(spec.body, 0.45), black = material('#17140f', 0.4);
   ball(root, [0, 0, L * 0.05], [L * 0.2, L * 0.1, L * 0.45], red);
   ball(root, [0, L * 0.02, L * 0.3], [L * 0.18, L * 0.08, L * 0.15], red);
+  // The shield bug's black stripes run the length of its red back.
+  if (spec.kind === 'striped-shield-bug') for (const x of [-0.12, -0.06, 0, 0.06, 0.12]) ball(root, [x * L, L * 0.1 * Math.sqrt(1 - (x / 0.2) ** 2) + L * 0.004, L * 0.1], [L * 0.022, L * 0.012, L * 0.5], black);
   ball(root, [0, L * 0.1, -L * 0.1], [L * 0.08, L * 0.02, L * 0.12], black);
   for (const side of [1, -1]) { ball(root, [side * L * 0.07, L * 0.09, -L * 0.28], [L * 0.04, L * 0.02, L * 0.04], black); ball(root, [side * L * 0.09, L * 0.1, L * 0.1], [L * 0.04, L * 0.02, L * 0.06], black); }
   ball(root, [0, L * 0.03, L * 0.5], [L * 0.1, L * 0.07, L * 0.08], black);
@@ -306,7 +330,7 @@ function firebug(spec: InsectSpec): InsectRig {
 
 function bee(spec: InsectSpec): InsectRig {
   const hover = spec.group === 'hoverfly', L = spec.length, rig = newRig(L, L * 0.35), root = rig.root;
-  const black = material('#16120e', 1), yellow = material(hover ? '#d9731c' : '#e8b81c', 0.9), white = material('#f2ede0', 1);
+  const black = material('#16120e', 1), yellow = material(spec.accent, 0.9), white = material(spec.mark, 1);
   ball(root, [0, 0, L * 0.2], hover ? [L * 0.1, L * 0.1, L * 0.16] : [L * 0.2, L * 0.19, L * 0.22], hover ? material('#4a3a22', 0.7) : black);
   if (!hover) ball(root, [0, L * 0.04, L * 0.3], [L * 0.21, L * 0.19, L * 0.07], yellow);
   const abdomen = group(root, 0, 0, -L * 0.1); rig.abdomen = abdomen;
@@ -329,10 +353,12 @@ function cricket(spec: InsectSpec): InsectRig {
   ball(root, [0, L * 0.05, -L * 0.04], [L * 0.045, L * 0.015, L * 0.55], brown); // brown stripe along the back
   const head = group(root, 0, -L * 0.02, L * 0.36); ball(head, [0, 0, 0], [L * 0.06, L * 0.085, L * 0.08], green);
   for (const side of [1, -1]) ball(head, [side * L * 0.05, L * 0.04, L * 0.03], [L * 0.025, L * 0.03, L * 0.03], material('#2a1a12', 0.2));
-  addAntennae(rig, head, [L * 0.02, L * 0.05, L * 0.06], L * 2.6, 0.18, dark);
+  const feelers = spec.kind === 'italian-locust' ? 0.6 : spec.kind === 'field-cricket' ? 1.5 : spec.kind === 'predatory-bush-cricket' ? 3.2 : 2.6;
+  addAntennae(rig, head, [L * 0.02, L * 0.05, L * 0.06], L * feelers, 0.18, dark);
   // The wings lie folded along the back as long narrow wing cases, extending past the abdomen.
   const cases: [number, number][] = [[0, 0.06], [0.5, 0.09], [1.0, 0.06], [1.15, 0.0], [1.0, -0.06], [0.5, -0.09], [0, -0.06]];
-  for (const side of [1, -1] as const) { const pivot = group(root, side * L * 0.03, L * 0.065, L * 0.06), mesh = new THREE.Mesh(wingGeometry(cases.map(([x, z]) => [x * L * 0.7, z * L * 0.7] as [number, number]), 1), new THREE.MeshStandardMaterial({ color: spec.body, roughness: 0.7, side: THREE.DoubleSide })); mesh.rotation.y = Math.PI / 2 * 0 + (side > 0 ? 0 : 0); mesh.rotation.x = 0; mesh.rotation.z = 0; mesh.scale.set(1, 1, 1); pivot.rotation.set(0, 0, 0); mesh.rotation.y = Math.PI / 2; mesh.position.z = 0; pivot.add(mesh); pivot.position.x = side * L * 0.035; rig.elytra.push({ pivot, side }); }
+  const wingless = spec.kind === 'predatory-bush-cricket';
+  for (const side of wingless ? [] : [1, -1] as const) { const pivot = group(root, side * L * 0.03, L * 0.065, L * 0.06), mesh = new THREE.Mesh(wingGeometry(cases.map(([x, z]) => [x * L * 0.7, z * L * 0.7] as [number, number]), 1), new THREE.MeshStandardMaterial({ color: spec.body, roughness: 0.7, side: THREE.DoubleSide })); mesh.rotation.y = Math.PI / 2 * 0 + (side > 0 ? 0 : 0); mesh.rotation.x = 0; mesh.rotation.z = 0; mesh.scale.set(1, 1, 1); pivot.rotation.set(0, 0, 0); mesh.rotation.y = Math.PI / 2; mesh.position.z = 0; pivot.add(mesh); pivot.position.x = side * L * 0.035; rig.elytra.push({ pivot, side }); }
   // Short front and middle legs and long jumping hind legs with the big femur folded back.
   addLegs(rig, root, L * 0.12, L * 0.1, [L * 0.25, L * 0.1], L * 0.018, green, 1.2);
   for (const side of [1, -1] as const) {
@@ -341,7 +367,7 @@ function cricket(spec: InsectSpec): InsectRig {
     rig.jumpLegs.push(hip); rig.legs.push({ hip, knee, side, index: 2, hind: true });
   }
   const flight: [number, number][] = [[0, 0.05], [0.5, 0.1], [1, 0.05], [1, -0.08], [0.5, -0.1], [0, -0.05]];
-  addWings(rig, root, { spec: { ...spec, kind: 'bumblebee', group: 'bee', mark: '#6a4a2a' }, pair: 1, points: flight.map(([x, z]) => [x * L * 0.8, z * L * 0.8] as [number, number]), translucent: true, at: [L * 0.05, L * 0.08, L * 0.05], open: { roll: 0.1, yaw: 0.2 }, folded: { roll: 0, yaw: 0 } }, rig.flightWings);
+  if (!wingless) addWings(rig, root, { spec: { ...spec, kind: 'bumblebee', group: 'bee', mark: '#6a4a2a' }, pair: 1, points: flight.map(([x, z]) => [x * L * 0.8, z * L * 0.8] as [number, number]), translucent: true, at: [L * 0.05, L * 0.08, L * 0.05], open: { roll: 0.1, yaw: 0.2 }, folded: { roll: 0, yaw: 0 } }, rig.flightWings);
   for (const w of rig.flightWings) w.pivot.visible = false;
   return rig;
 }

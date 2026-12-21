@@ -53,9 +53,10 @@ const heartGeometry = new THREE.SphereGeometry(0.011, 8, 6).scale(1, 0.5, 1);
 
 /** Which kind of site each group rests on. */
 const siteOf = (spec: InsectSpec): Site =>
-  spec.group === 'butterfly' || spec.group === 'bee' || spec.group === 'hoverfly' || spec.kind === 'rose-chafer' || spec.kind === 'spotted-longhorn' ? 'flower'
+  spec.group === 'butterfly' || spec.group === 'bee' || spec.group === 'hoverfly' || spec.kind === 'rose-chafer' || spec.kind === 'spotted-longhorn' || spec.kind === 'spanish-fly' ? 'flower'
+  : spec.kind === 'field-cricket' || spec.kind === 'predatory-bush-cricket' ? 'ground'
   : spec.group === 'dragonfly' || spec.group === 'damselfly' || spec.group === 'ladybird' || spec.group === 'grasshopper' ? 'stem' : 'ground';
-const basksOpen = (kind: InsectKind) => kind === 'peacock-butterfly' || kind === 'red-admiral' || kind === 'small-tortoiseshell' || kind === 'common-blue' || kind === 'swallowtail';
+const basksOpen = (kind: InsectKind) => kind === 'peacock-butterfly' || kind === 'red-admiral' || kind === 'small-tortoiseshell' || kind === 'common-blue' || kind === 'swallowtail' || kind === 'scarce-swallowtail' || kind === 'russian-marbled-white' || kind === 'six-spot-burnet';
 
 /**
  * The insects of the meadows, the water's edge and the forest floor, always on the move. Butterflies and bees flit from flower to flower and sit;
@@ -194,20 +195,23 @@ export class InsectLife {
     const { random } = this, group = c.spec.group, canFly = c.spec.flight.speed > 0;
     c.prop.visible = c.prop.visible && c.site !== 'ground';
     switch (group) {
-      case 'butterfly': this.fly(c, 'meadow'); break;
-      case 'bee': this.fly(c, 'meadow'); break;
-      case 'hoverfly': if (random() < 0.6) this.hoverHere(c, 1.5 + random() * 2.5); else this.fly(c, 'meadow'); break;
+      case 'butterfly': this.fly(c, this.open(c)); break;
+      case 'bee': this.fly(c, this.open(c)); break;
+      case 'hoverfly': if (random() < 0.6) this.hoverHere(c, 1.5 + random() * 2.5); else this.fly(c, this.open(c)); break;
       case 'dragonfly': case 'damselfly': if (random() < (group === 'dragonfly' ? 0.45 : 0.15)) this.hoverHere(c, 1 + random() * 2); else this.fly(c, 'water'); break;
       case 'ladybird': if (random() < 0.7) this.fly(c, c.spec.habitat); else { c.timer = 3 + random() * 6; } break;
-      case 'grasshopper': if (random() < 0.8) this.leap(c); else this.fly(c, 'meadow'); break;
+      case 'grasshopper': if (random() < 0.8 || !canFly) this.leap(c); else this.fly(c, this.open(c)); break;
       case 'bug': this.crawl(c); break;
       default:
         // Beetles: mostly crawl; flower visitors and the larger fliers sometimes take off.
-        if (c.site === 'flower') this.fly(c, 'meadow');
+        if (c.site === 'flower') this.fly(c, this.open(c));
         else if (canFly && random() < 0.18) this.fly(c, c.spec.habitat);
         else this.crawl(c);
     }
   }
+
+  /** The open ground an insect flits over: the steppe's own species stay on the steppe, the rest on the meadows. */
+  private open(c: Insect): InsectHabitat { return c.spec.habitat === 'steppe' ? 'steppe' : 'meadow'; }
 
   private crawl(c: Insect): void {
     const { random } = this, near = this.field.spot(c.spec.habitat, random, c, 1.4);
@@ -222,9 +226,9 @@ export class InsectLife {
   }
 
   private leap(c: Insect): void {
-    const { random } = this, spot = this.field.spot('meadow', random, c, 2.8);
+    const { random } = this, spot = this.field.spot(this.open(c), random, c, 2.8);
     if (!spot || !this.walkable(c, spot.x, spot.z)) { c.timer = 2; return; }
-    const floor = this.floorAt(c.x, c.z), stem = random() < 0.5 ? 0.02 : this.stemHeight(c);
+    const floor = this.floorAt(c.x, c.z), stem = c.site === 'ground' ? 0 : random() < 0.5 ? 0.02 : this.stemHeight(c);
     c.flight = { from: new THREE.Vector3(c.x, c.y, c.z), to: new THREE.Vector3(spot.x, this.floorAt(spot.x, spot.z) + stem, spot.z), t: 0, duration: 0.55, arch: 0.45 + random() * 0.4, dart: true, site: 'stem', stem };
     c.prop.visible = false; c.state = 'jump'; c.heading = Math.atan2(spot.x - c.x, spot.z - c.z); void floor;
   }

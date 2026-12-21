@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { blend, color, loft, smooth, st } from './animal-models';
 import type { Tint, V3 } from './animal-models';
 
@@ -353,53 +354,133 @@ export interface Nest {
   radius: number;
 }
 
-function stickGeometry(): THREE.CylinderGeometry { const geometry = new THREE.CylinderGeometry(0.5, 0.5, 1, 5, 1); geometry.rotateZ(Math.PI / 2); return geometry; }
+/** A gnawed-looking stick along x, unit length and unit diameter: tapering, with a slight kink, in a few variants. */
+function stickGeometry(bend = 0, taper = 0.55): THREE.BufferGeometry {
+  const geometry = new THREE.CylinderGeometry(0.5 * taper, 0.5, 1, 6, 6);
+  geometry.rotateZ(Math.PI / 2);
+  const position = geometry.getAttribute('position');
+  for (let index = 0; index < position.count; index++) {
+    const x = position.getX(index), curve = (0.25 - x * x) * bend;
+    position.setY(index, position.getY(index) + curve); position.setZ(index, position.getZ(index) + Math.sin(x * 6 + bend * 9) * 0.04 * Math.abs(bend) * 3);
+  }
+  geometry.computeVertexNormals();
+  return geometry;
+}
 
-/** Eaglet about five weeks old: white down turning grey, dark feather quills coming through on the wings. */
+let barkMap: THREE.CanvasTexture | undefined, matMap: THREE.CanvasTexture | undefined;
+/** Grey-brown weathered bark with long dark cracks, for the sticks. */
+function barkTexture(): THREE.CanvasTexture | undefined {
+  if (barkMap || !hasCanvas()) return barkMap;
+  const canvas = document.createElement('canvas'); canvas.width = 128; canvas.height = 64;
+  const context = canvas.getContext('2d')!; context.fillStyle = '#9a8a74'; context.fillRect(0, 0, 128, 64);
+  for (let index = 0; index < 140; index++) {
+    context.strokeStyle = random() < 0.55 ? `rgba(40,30,22,${0.15 + random() * 0.3})` : `rgba(225,210,180,${0.1 + random() * 0.2})`; context.lineWidth = 0.6 + random() * 1.6;
+    const x = random() * 128, y = random() * 64; context.beginPath(); context.moveTo(x, y); context.lineTo(x + 10 + random() * 36, y + (random() - 0.5) * 3); context.stroke();
+  }
+  barkMap = new THREE.CanvasTexture(canvas); barkMap.colorSpace = THREE.SRGBColorSpace; barkMap.wrapS = barkMap.wrapT = THREE.RepeatWrapping; barkMap.repeat.set(2, 1);
+  return barkMap;
+}
+/** A tangle of fine twigs, bark and dead grass: the compacted body of the nest that the big sticks sit on. */
+function matTexture(): THREE.CanvasTexture | undefined {
+  if (matMap || !hasCanvas()) return matMap;
+  const canvas = document.createElement('canvas'); canvas.width = canvas.height = 256;
+  const context = canvas.getContext('2d')!; context.fillStyle = '#3d3226'; context.fillRect(0, 0, 256, 256);
+  for (let index = 0; index < 1600; index++) {
+    context.strokeStyle = ['#5a4a38', '#2c231a', '#7a6850', '#4a3d2e', '#8c7b60'][Math.floor(random() * 5)]; context.globalAlpha = 0.45 + random() * 0.5; context.lineWidth = 0.7 + random() * 1.8;
+    const x = random() * 256, y = random() * 256, angle = random() * Math.PI, length = 8 + random() * 34;
+    context.beginPath(); context.moveTo(x, y); context.lineTo(x + Math.cos(angle) * length, y + Math.sin(angle) * length); context.stroke();
+  }
+  matMap = new THREE.CanvasTexture(canvas); matMap.colorSpace = THREE.SRGBColorSpace; matMap.wrapS = matMap.wrapT = THREE.RepeatWrapping; matMap.repeat.set(4, 2);
+  return matMap;
+}
+
+/** Soft down: short tapering wisps standing off a lofted surface along its normals, merged into one mesh so a downy chick has a fuzzy outline. */
+function fuzz(parent: THREE.Object3D, surface: THREE.BufferGeometry, count: number, length: number, hex: string, transform?: THREE.Matrix4): void {
+  const position = surface.getAttribute('position'), normal = surface.getAttribute('normal'), parts: THREE.BufferGeometry[] = [];
+  const up = new THREE.Vector3(0, 1, 0), at = new THREE.Vector3(), out = new THREE.Vector3(), quaternion = new THREE.Quaternion(), matrix = new THREE.Matrix4(), unit = new THREE.Vector3(1, 1, 1);
+  for (let index = 0; index < count; index++) {
+    const vertex = Math.floor(random() * position.count);
+    at.fromBufferAttribute(position, vertex); out.fromBufferAttribute(normal, vertex);
+    out.x += (random() - 0.5) * 0.9; out.y += (random() - 0.5) * 0.9 + 0.15; out.z += (random() - 0.5) * 0.9; out.normalize();
+    const size = length * (0.6 + random() * 0.8), cone = new THREE.ConeGeometry(size * 0.3, size, 4, 1, true);
+    cone.translate(0, size / 2 - size * 0.15, 0);
+    quaternion.setFromUnitVectors(up, out); matrix.compose(at, quaternion, unit); cone.applyMatrix4(matrix);
+    parts.push(cone);
+  }
+  const merged = mergeGeometries(parts); parts.forEach(part => part.dispose());
+  if (!merged) return;
+  if (transform) merged.applyMatrix4(transform);
+  const mesh = new THREE.Mesh(merged, new THREE.MeshStandardMaterial({ color: hex, roughness: 1, side: THREE.DoubleSide })); mesh.castShadow = false; mesh.receiveShadow = true; parent.add(mesh);
+}
+
+/** Eaglet about five weeks old: thick creamy-white down going grey, big hooked beak and yellow feet, dark brown flight feathers pushing out of their sheaths. */
 export function createEaglet(size: number, seed: number): Eaglet {
   const group = new THREE.Group(); group.name = 'Eaglet';
+  randomState = 91 + seed * 17;
   const down = downy();
   const body = new THREE.Group(); group.add(body);
-  const bodyTint: Tint = (t, n, out) => { out.set('#e5e1d6'); blend(out, color('#b9b2a2'), smooth(n.y, 0.2, 0.9) * 0.5); blend(out, color('#8c7b66'), smooth(t, 0.55, 0.0) * smooth(n.y, 0.3, 0.8) * 0.0); };
-  addMesh(body, loft([st(0, 0.1, -0.1, 0.05, 0.05), st(0, 0.12, -0.02, 0.095, 0.1), st(0, 0.15, 0.06, 0.085, 0.1), st(0, 0.19, 0.11, 0.06, 0.07)], { radial: 14, steps: 5, capStart: 0.8, capEnd: 0.6, color: '#e2ded3', belly: '#eeeae0', tint: bodyTint }), down);
+  const bodyTint: Tint = (t, n, out) => { out.set('#e9e4d6'); blend(out, color('#bdb29c'), smooth(n.y, 0.1, 0.9) * 0.55); blend(out, color('#6a5440'), smooth(t, 0.1, 0.0) * 0.5); blend(out, color('#f3efe4'), smooth(-n.y, 0.1, 0.8) * 0.5); };
+  // Plump, hunched body: broad back, round belly.
+  const trunk = loft([st(0, 0.1, -0.13, 0.05, 0.055), st(0, 0.125, -0.05, 0.11, 0.115), st(0, 0.14, 0.04, 0.115, 0.125), st(0, 0.165, 0.1, 0.085, 0.098), st(0, 0.19, 0.125, 0.06, 0.07)], { radial: 18, steps: 6, capStart: 0.8, capEnd: 0.6, color: '#e2ddcf', belly: '#f0ece1', tint: bodyTint });
+  addMesh(body, trunk, down);
+  fuzz(body, trunk, 1500, 0.017, '#f2eee3');
+  fuzz(body, trunk, 500, 0.014, '#c4baa5');
   const head = new THREE.Group(); head.position.set(0, 0.22, 0.12); body.add(head);
-  addMesh(head, loft([st(0, -0.015, -0.03, 0.04, 0.04), st(0, 0.0, 0.01, 0.052, 0.05), st(0, 0.0, 0.05, 0.04, 0.04)], { radial: 14, steps: 4, capStart: 0.8, capEnd: 0.5, color: '#ddd8cc', belly: '#ece8de', tint: (t, n, out) => { blend(out, color('#8a7a68'), smooth(t, 0.55, 0.9) * smooth(-n.y, 0.0, 0.5) * 0.45); } }), down);
+  const skull = loft([st(0, -0.02, -0.045, 0.05, 0.05), st(0, 0.0, 0.0, 0.062, 0.058), st(0, 0.002, 0.045, 0.048, 0.046), st(0, -0.004, 0.065, 0.032, 0.034)], { radial: 16, steps: 5, capStart: 0.8, capEnd: 0.4, color: '#e6e1d4', belly: '#f1ede2', tint: (t, n, out) => { blend(out, color('#8a7a68'), smooth(t, 0.6, 0.95) * smooth(-n.y, 0.0, 0.5) * 0.4); } });
+  addMesh(head, skull, down);
+  fuzz(head, skull, 450, 0.012, '#f5f1e8');
+  const eyeMat = matte('#2a1a0e', 0.1), pupil = matte('#050302', 0.05);
   for (const side of [-1, 1]) {
-    const eye = addMesh(head, new THREE.SphereGeometry(1, 12, 10), matte('#150e09', 0.15), false); eye.position.set(side * 0.042, 0.008, 0.032); eye.scale.setScalar(0.011);
-    const eyeBrow = addMesh(head, new THREE.SphereGeometry(1, 8, 6), matte('#6d5a47', 0.9), false); eyeBrow.position.set(side * 0.04, 0.02, 0.034); eyeBrow.scale.set(0.012, 0.006, 0.015);
+    // A dark smudge round the eye, a heavy brow, a dark iris with a bright glint: the severe look of a young raptor.
+    const patch = addMesh(head, new THREE.SphereGeometry(1, 10, 8), matte('#4d3d2e', 1), false); patch.position.set(side * 0.047, 0.008, 0.033); patch.scale.set(0.012, 0.02, 0.024);
+    const eye = addMesh(head, new THREE.SphereGeometry(1, 14, 12), eyeMat, false); eye.position.set(side * 0.053, 0.009, 0.036); eye.scale.setScalar(0.0115);
+    const dot = addMesh(head, new THREE.SphereGeometry(1, 8, 6), pupil, false); dot.position.set(side * 0.0615, 0.009, 0.039); dot.scale.setScalar(0.0055);
+    const glint = addMesh(head, new THREE.SphereGeometry(1, 6, 5), matte('#ffffff', 0.1), false); glint.position.set(side * 0.062, 0.0135, 0.0425); glint.scale.setScalar(0.0018);
+    const brow = addMesh(head, new THREE.SphereGeometry(1, 10, 6), matte('#e7e1d2', 1), false); brow.position.set(side * 0.047, 0.026, 0.04); brow.scale.set(0.014, 0.007, 0.024); brow.rotation.z = -side * 0.4;
   }
-  const horn = matte('#8d8a80', 0.4);
-  addMesh(head, loft([st(0, -0.004, 0.05, 0.0245, 0.025), st(0, -0.01, 0.076, 0.02, 0.026), st(0, -0.028, 0.098, 0.011, 0.018), st(0, -0.05, 0.106, 0.0035, 0.007)], { radial: 10, steps: 5, capStart: 0.3, capEnd: 0.4 }), horn);
-  addMesh(head, loft([st(0, 0.0, 0.048, 0.0265, 0.027), st(0, -0.002, 0.066, 0.0225, 0.0265)], { radial: 10, steps: 2 }), matte('#e1c75a', 0.5));
+  const horn = matte('#4b4640', 0.35), cere = matte('#e3c554', 0.45);
+  // Strong hooked beak, dark at the tip, waxy yellow cere with nostrils at the base.
+  addMesh(head, loft([st(0, -0.004, 0.05, 0.027, 0.03), st(0, -0.008, 0.078, 0.023, 0.03), st(0, -0.024, 0.104, 0.013, 0.022), st(0, -0.05, 0.114, 0.004, 0.009)], { radial: 12, steps: 6, capStart: 0.3, capEnd: 0.4 }), horn);
+  addMesh(head, loft([st(0, 0.0, 0.049, 0.0285, 0.031), st(0, -0.002, 0.07, 0.0245, 0.03)], { radial: 12, steps: 2 }), cere);
+  for (const side of [-1, 1]) { const nostril = addMesh(head, new THREE.SphereGeometry(1, 6, 5), matte('#2a2210', 0.6), false); nostril.position.set(side * 0.01, 0.014, 0.075); nostril.scale.set(0.0035, 0.004, 0.006); }
   const jaw = new THREE.Group(); jaw.position.set(0, -0.015, 0.03); head.add(jaw);
-  addMesh(jaw, loft([st(0, 0, 0, 0.018, 0.008), st(0, -0.003, 0.028, 0.015, 0.009), st(0, -0.011, 0.056, 0.005, 0.005)], { radial: 8, steps: 3, capEnd: 0.4 }), horn);
-  const throat = addMesh(jaw, new THREE.SphereGeometry(1, 10, 8), matte('#c7544f', 0.5), false); throat.position.set(0, 0.006, 0.022); throat.scale.set(0.012, 0.004, 0.022);
+  addMesh(jaw, loft([st(0, 0, 0, 0.02, 0.009), st(0, -0.003, 0.03, 0.016, 0.01), st(0, -0.01, 0.06, 0.006, 0.006)], { radial: 10, steps: 4, capEnd: 0.4 }), matte('#6a645a', 0.4));
+  const throat = addMesh(jaw, new THREE.SphereGeometry(1, 10, 8), matte('#c7544f', 0.5), false); throat.position.set(0, 0.006, 0.024); throat.scale.set(0.013, 0.004, 0.024);
   head.userData.mouth = throat;
-  // Folded wings with the first dark quills, and a stub of tail.
+  // Folded wings: a downy shoulder, rows of dark coverts and long quills that still carry white tips of down.
   const wings: THREE.Group[] = [];
+  const quillPaint = (t: number, _u: number, out: THREE.Color) => { out.set('#3a2b1e').lerp(color('#7a5c3c'), smooth(t, 0.1, 0.4) * 0.5); blend(out, color('#e9e4d6'), smooth(t, 0.82, 1) * 0.9); };
+  const covertPaint = (t: number, _u: number, out: THREE.Color) => { out.set('#4a3626').lerp(color('#9a7a52'), smooth(t, 0.5, 0.95) * 0.55); blend(out, color('#efe9db'), smooth(t, 0.85, 1) * 0.7); };
   for (const side of [1, -1]) {
-    const wing = new THREE.Group(); wing.position.set(side * 0.085, 0.16, 0.0); group.add(wing); wings.push(wing);
-    const sheet = addMesh(wing, covertSheet(0, 0.16, [0.05, 0.02], [-0.07, -0.05], (v, u, out) => { out.set('#cdc7b8'); blend(out, color('#5b4634'), smooth(v, 0.4, 0.9) * 0.8); }), down);
+    const wing = new THREE.Group(); wing.position.set(side * 0.1, 0.17, -0.005); group.add(wing); wings.push(wing);
+    const sheet = addMesh(wing, covertSheet(0, 0.16, [0.05, 0.02], [-0.07, -0.05], (v, _u, out) => { out.set('#d4cdbd'); blend(out, color('#5b4634'), smooth(v, 0.3, 0.9) * 0.8); }), down);
     sheet.scale.x = side; sheet.rotation.z = side * -0.9;
-    for (let index = 0; index < 5; index++) {
-      const quill = featherMesh(wing, { length: 0.1 + index * 0.012, width: 0.03, curl: 0.05, paint: (t, u, out) => { out.set('#3d2d20').lerp(color('#d6d0c2'), smooth(t, 0.65, 1)); } });
-      quill.position.set(side * (0.02 + index * 0.016), -0.02 - index * 0.012, -0.06); quill.rotation.set(0.15, side * -0.12, 0);
+    for (let index = 0; index < 9; index++) {
+      const quill = featherMesh(wing, { length: 0.11 + index * 0.013, width: 0.034, curl: 0.04, paint: quillPaint });
+      quill.position.set(side * (0.018 + index * 0.013), -0.015 - index * 0.012, -0.055); quill.rotation.set(0.12, side * (-0.08 - index * 0.012), 0);
     }
+    for (let index = 0; index < 8; index++) {
+      const covert = featherMesh(wing, { length: 0.055 + (index % 3) * 0.008, width: 0.03, curl: 0.06, paint: covertPaint });
+      covert.position.set(side * (0.012 + index * 0.014), -0.003 - index * 0.01, -0.025 + (index % 2) * 0.012); covert.rotation.set(0.2, side * (-0.05 - index * 0.015), 0);
+    }
+    const shoulderFuzz = loft([st(0, 0, 0, 0.03, 0.03), st(side * 0.05, -0.03, -0.02, 0.035, 0.03)], { radial: 8, steps: 3, capStart: 0.7, capEnd: 0.7 });
+    fuzz(wing, shoulderFuzz, 120, 0.014, '#efeadf');
   }
-  addMesh(body, loft([st(0, 0.12, -0.12, 0.03, 0.01), st(0, 0.1, -0.2, 0.034, 0.008)], { radial: 8, steps: 2, color: '#4b3d30' }), eagleFeathers());
-  // Heavy yellow feet, tucked under the body.
+  // A stub of tail: dark quills with pale tips, pushing out behind.
+  const tail = new THREE.Group(); tail.position.set(0, 0.12, -0.16); body.add(tail);
+  for (let index = 0; index < 5; index++) {
+    const offset = index - 2, quill = featherMesh(tail, { length: 0.085, width: 0.026, curl: 0.03, paint: quillPaint });
+    quill.rotation.set(-0.05, offset * 0.09, 0); quill.position.x = offset * 0.012; quill.rotation.y += Math.PI;
+  }
+  // Big yellow feet with black talons, half buried in the down of the belly.
   for (const side of [-1, 1]) {
-    const foot = addMesh(group, new THREE.SphereGeometry(1, 10, 8), matte('#d9b84a', 0.55)); foot.position.set(side * 0.05, 0.03, 0.05); foot.scale.set(0.03, 0.025, 0.05);
-    for (const toe of [-1, 0, 1]) { const claw = addMesh(group, new THREE.ConeGeometry(0.006, 0.026, 5), matte('#222018', 0.4), false); claw.position.set(side * 0.05 + toe * 0.016, 0.02, 0.1); claw.rotation.x = Math.PI / 2 + 0.5; }
-  }
-  // Wisps of down standing off the crown and back.
-  const tufts = new THREE.Group(); group.add(tufts);
-  randomState = 5 + seed * 13;
-  for (let index = 0; index < 22; index++) {
-    const tuft = addMesh(tufts, new THREE.ConeGeometry(0.004, 0.032, 4), matte('#f1eee6', 1), false);
-    const onHead = index < 8, angle = random() * Math.PI * 2, radius = random();
-    tuft.position.set(Math.cos(angle) * (onHead ? 0.03 : 0.07) * radius, onHead ? 0.255 + random() * 0.02 : 0.2 + random() * 0.04, onHead ? 0.115 + (random() - 0.5) * 0.05 : -0.08 + random() * 0.17);
-    tuft.rotation.set((random() - 0.5) * 0.8, 0, (random() - 0.5) * 0.8);
+    const thigh = addMesh(group, new THREE.SphereGeometry(1, 12, 10), down === undefined ? matte('#eee', 1) : matte('#ebe6d9', 1), false); thigh.position.set(side * 0.062, 0.062, 0.015); thigh.scale.set(0.045, 0.065, 0.075);
+    const foot = addMesh(group, loft([st(0, 0.022, -0.01, 0.014, 0.012), st(0, 0.016, 0.03, 0.02, 0.014), st(0, 0.01, 0.06, 0.021, 0.012)], { radial: 8, steps: 3, capStart: 0.5 }), matte('#dcbc4a', 0.5)); foot.position.x = side * 0.058;
+    for (const toe of [-1, 0, 1]) {
+      const digit = addMesh(group, loft([st(0, 0, 0, 0.0075, 0.007), st(0, -0.002, 0.022, 0.006, 0.0055), st(0, -0.004, 0.04, 0.0045, 0.004)], { radial: 6, steps: 3, capEnd: 0.4 }), matte('#dcbc4a', 0.5), false);
+      digit.position.set(side * 0.058 + toe * 0.016, 0.015, 0.072); digit.rotation.y = toe * 0.22;
+      const claw = addMesh(group, new THREE.ConeGeometry(0.0055, 0.03, 6), matte('#17130f', 0.3), false); claw.position.set(side * 0.058 + toe * 0.022, 0.011, 0.118); claw.rotation.set(Math.PI / 2 + 0.55, 0, 0); claw.rotation.z = -toe * 0.22;
+    }
   }
   group.scale.setScalar(size);
   return { group, head, jaw, wings, home: new THREE.Vector3(), size, seed };
@@ -409,42 +490,78 @@ export function createEaglet(size: number, seed: number): Eaglet {
 export function createNest(): Nest {
   const group = new THREE.Group(); group.name = 'Eagle nest';
   randomState = 4242;
-  const stickGeo = stickGeometry();
-  const shades = ['#4a3a2b', '#5b4a38', '#6b5a46', '#3b2f24', '#7a6a55', '#54463a'].map(hex => new THREE.Color(hex));
-  const radius = 1.25, sticks: { position: THREE.Vector3; yaw: number; tilt: number; length: number; width: number; shade: THREE.Color }[] = [];
-  // Layers of sticks: a thick mat underneath and a built-up rim, with the bowl hollowed out in the middle.
-  for (let index = 0; index < 340; index++) {
-    const layer = index / 340, angle = random() * Math.PI * 2;
-    const rim = random() < 0.55, reach = rim ? radius * (0.72 + random() * 0.32) : radius * Math.sqrt(random()) * 0.95;
-    const height = rim ? -0.05 + layer * 0.38 + random() * 0.1 : -0.3 + layer * 0.26 * (0.4 + reach / radius);
-    const tangent = rim ? angle + Math.PI / 2 + (random() - 0.5) * 0.9 : random() * Math.PI;
-    sticks.push({ position: new THREE.Vector3(Math.cos(angle) * reach, height, Math.sin(angle) * reach), yaw: tangent, tilt: (random() - 0.5) * 0.28, length: 0.45 + random() * 0.95, width: 0.018 + random() * 0.03, shade: shades[Math.floor(random() * shades.length)] });
+  const radius = 1.25;
+  // The body of the nest: a thick bowl of packed fine twigs and bark with a lumpy rim, so no sky shows through from below and the sticks have something to lie on.
+  const profile: THREE.Vector2[] = [[0, -0.62], [0.35, -0.6], [0.7, -0.5], [1.0, -0.3], [1.2, -0.05], [1.3, 0.2], [1.27, 0.34], [1.12, 0.36], [0.98, 0.22], [0.8, 0.02], [0.5, -0.04], [0, -0.05]].map(([x, y]) => new THREE.Vector2(x, y));
+  const bowl = new THREE.LatheGeometry(profile, 40);
+  const bowlPosition = bowl.getAttribute('position');
+  for (let index = 0; index < bowlPosition.count; index++) {
+    const x = bowlPosition.getX(index), y = bowlPosition.getY(index), z = bowlPosition.getZ(index), lump = 1 + 0.07 * Math.sin(x * 7.3 + z * 5.1) * Math.cos(z * 6.7 - y * 4);
+    bowlPosition.setXYZ(index, x * lump, y + 0.04 * Math.sin(x * 9 + z * 8), z * lump);
   }
-  // A few long sticks poking out of the rim, as real eyries bristle.
-  for (let index = 0; index < 26; index++) {
+  bowl.computeVertexNormals();
+  const body = addMesh(group, bowl, new THREE.MeshStandardMaterial({ map: matTexture(), color: '#b8a88e', roughness: 1, side: THREE.DoubleSide })); body.receiveShadow = true;
+  // Hundreds of sticks laid in courses: a heavy mat underneath, tangential rims, long ends poking out.
+  const shades = ['#5a4a38', '#6b5a46', '#7d6c56', '#4b3c2e', '#8a7a64', '#62523f', '#948470'].map(hex => new THREE.Color(hex));
+  interface Stick { position: THREE.Vector3; yaw: number; tilt: number; roll: number; length: number; width: number; shade: THREE.Color; kind: number }
+  const sticks: Stick[] = [];
+  const add = (position: THREE.Vector3, yaw: number, tilt: number, length: number, width: number) => sticks.push({ position, yaw, tilt, roll: (random() - 0.5) * 0.3, length, width, shade: shades[Math.floor(random() * shades.length)], kind: Math.floor(random() * 3) });
+  // Wall and rim: sticks laid roughly along the circumference, course upon course.
+  for (let index = 0; index < 620; index++) {
+    const course = Math.floor(random() * 9), angle = random() * Math.PI * 2, lean = course / 8;
+    const reach = radius * (0.86 + lean * 0.14 + (random() - 0.5) * 0.16), height = -0.28 + course * 0.075 + random() * 0.07;
+    add(new THREE.Vector3(Math.cos(angle) * reach, height, Math.sin(angle) * reach), angle + Math.PI / 2 + (random() - 0.5) * 0.7, (random() - 0.5) * 0.14, 0.5 + random() * 1.0, 0.02 + random() * 0.034);
+  }
+  // Under the floor and across the base: criss-crossed.
+  for (let index = 0; index < 220; index++) {
+    const angle = random() * Math.PI * 2, reach = radius * Math.sqrt(random()) * 0.95;
+    add(new THREE.Vector3(Math.cos(angle) * reach, -0.2 - random() * 0.18, Math.sin(angle) * reach), random() * Math.PI, (random() - 0.5) * 0.2, 0.7 + random() * 0.9, 0.025 + random() * 0.03);
+  }
+  // A few thick limbs and long sticks bristling out of the rim.
+  for (let index = 0; index < 34; index++) {
     const angle = random() * Math.PI * 2;
-    sticks.push({ position: new THREE.Vector3(Math.cos(angle) * radius * 1.08, -0.12 + random() * 0.35, Math.sin(angle) * radius * 1.08), yaw: angle + (random() - 0.5) * 0.7, tilt: (random() - 0.3) * 0.5, length: 0.8 + random() * 0.9, width: 0.02 + random() * 0.018, shade: shades[Math.floor(random() * shades.length)] });
+    add(new THREE.Vector3(Math.cos(angle) * radius * 1.0, -0.12 + random() * 0.4, Math.sin(angle) * radius * 1.0), angle + (random() - 0.5) * 0.9, (random() - 0.2) * 0.45, 1.0 + random() * 1.0, 0.03 + random() * 0.035);
   }
-  const instanced = new THREE.InstancedMesh(stickGeo, new THREE.MeshStandardMaterial({ roughness: 0.95, color: '#ffffff' }), sticks.length);
-  const dummy = new THREE.Object3D();
-  sticks.forEach((stick, index) => {
-    dummy.position.copy(stick.position); dummy.rotation.set(stick.tilt, stick.yaw, (random() - 0.5) * 0.25); dummy.scale.set(stick.length, stick.width, stick.width); dummy.updateMatrix();
-    instanced.setMatrixAt(index, dummy.matrix); instanced.setColorAt(index, stick.shade);
+  const material = new THREE.MeshStandardMaterial({ roughness: 0.95, color: '#ffffff', map: barkTexture() });
+  const variants = [stickGeometry(0), stickGeometry(0.22), stickGeometry(-0.16, 0.4)], dummy = new THREE.Object3D();
+  variants.forEach((geometry, kind) => {
+    const mine = sticks.filter(stick => stick.kind === kind), instanced = new THREE.InstancedMesh(geometry, material, mine.length);
+    mine.forEach((stick, index) => {
+      dummy.position.copy(stick.position); dummy.rotation.set(stick.tilt, stick.yaw, stick.roll); dummy.scale.set(stick.length, stick.width, stick.width); dummy.updateMatrix();
+      instanced.setMatrixAt(index, dummy.matrix); instanced.setColorAt(index, stick.shade);
+    });
+    instanced.castShadow = true; instanced.receiveShadow = true; group.add(instanced);
   });
-  instanced.castShadow = true; instanced.receiveShadow = true; group.add(instanced);
-  // Soft lining of grass, moss and green sprigs on the bowl floor.
+  // Soft lining on the bowl floor: dry grass, moss, shredded bark and a few white down feathers, mounded a little.
   let liningMap: THREE.CanvasTexture | undefined;
   if (hasCanvas()) {
-    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128;
-    const context = canvas.getContext('2d')!; context.fillStyle = '#6d6a3e'; context.fillRect(0, 0, 128, 128);
-    for (let index = 0; index < 700; index++) {
-      context.strokeStyle = ['#8a8450', '#4f5a2b', '#a29868', '#3b4220', '#7b6c47'][Math.floor(random() * 5)]; context.globalAlpha = 0.4 + random() * 0.5; context.lineWidth = 0.8 + random() * 1.4;
-      const x = random() * 128, y = random() * 128; context.beginPath(); context.moveTo(x, y); context.lineTo(x + (random() - 0.5) * 22, y + (random() - 0.5) * 22); context.stroke();
+    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 256;
+    const context = canvas.getContext('2d')!; context.fillStyle = '#756f45'; context.fillRect(0, 0, 256, 256);
+    for (let index = 0; index < 1800; index++) {
+      context.strokeStyle = ['#9a9460', '#55602f', '#b4aa78', '#3e4522', '#85774f', '#6a5a3c'][Math.floor(random() * 6)]; context.globalAlpha = 0.4 + random() * 0.55; context.lineWidth = 0.7 + random() * 1.4;
+      const x = random() * 256, y = random() * 256; context.beginPath(); context.moveTo(x, y); context.quadraticCurveTo(x + (random() - 0.5) * 18, y + (random() - 0.5) * 18, x + (random() - 0.5) * 36, y + (random() - 0.5) * 36); context.stroke();
     }
+    for (let index = 0; index < 40; index++) { context.fillStyle = `rgba(245,242,232,${0.4 + random() * 0.4})`; context.beginPath(); context.ellipse(random() * 256, random() * 256, 1.5 + random() * 2, 0.6 + random(), random() * 3, 0, Math.PI * 2); context.fill(); }
     liningMap = new THREE.CanvasTexture(canvas); liningMap.colorSpace = THREE.SRGBColorSpace; liningMap.wrapS = liningMap.wrapT = THREE.RepeatWrapping; liningMap.repeat.set(2, 2);
   }
-  const floor = addMesh(group, new THREE.CylinderGeometry(radius * 0.8, radius * 0.7, 0.12, 24), new THREE.MeshStandardMaterial({ map: liningMap, color: '#c8c29a', roughness: 1 }));
-  floor.position.y = -0.06;
+  const lining = new THREE.CircleGeometry(radius * 0.84, 36, 0, Math.PI * 2); lining.rotateX(-Math.PI / 2);
+  const liningPosition = lining.getAttribute('position');
+  for (let index = 0; index < liningPosition.count; index++) {
+    const x = liningPosition.getX(index), z = liningPosition.getZ(index), edge = Math.hypot(x, z) / (radius * 0.84);
+    liningPosition.setY(index, 0.012 + 0.05 * edge * edge + 0.018 * Math.sin(x * 11 + z * 7) * Math.cos(z * 9 - x * 5));
+  }
+  lining.computeVertexNormals();
+  addMesh(group, lining, new THREE.MeshStandardMaterial({ map: liningMap, bumpMap: liningMap, bumpScale: 1.5, color: '#d6d0a8', roughness: 1 }));
+  // Fresh green sprigs tucked in along the inside of the rim, the way eagles dress their nests.
+  const leafMat = new THREE.MeshStandardMaterial({ color: '#5f8a34', roughness: 0.7, side: THREE.DoubleSide }), twigMat = matte('#5b4a35', 0.9);
+  for (let index = 0; index < 18; index++) {
+    const angle = random() * Math.PI * 2, sprig = new THREE.Group(); sprig.position.set(Math.cos(angle) * radius * (0.72 + random() * 0.12), 0.06 + random() * 0.1, Math.sin(angle) * radius * (0.72 + random() * 0.12)); sprig.rotation.set((random() - 0.5) * 0.5, random() * 6.28, -0.5 - random() * 0.6); group.add(sprig);
+    addMesh(sprig, new THREE.CylinderGeometry(0.004, 0.007, 0.34, 4).translate(0, 0.17, 0), twigMat, false);
+    for (let leaf = 0; leaf < 9; leaf++) {
+      const piece = addMesh(sprig, new THREE.SphereGeometry(1, 8, 5), leafMat, false), u = leaf / 8;
+      piece.scale.set(0.032, 0.004, 0.016); piece.position.set((leaf % 2 ? 1 : -1) * 0.02, 0.06 + u * 0.27, 0); piece.rotation.set(0, (leaf % 2 ? 1 : -1) * 0.6, (leaf % 2 ? 1 : -1) * -0.5);
+    }
+  }
   // Droppings: small dull whitewash splashes on the rim, each with a darker core and thin streaks running outward and down the sticks.
   const whitewash = [matte('#c9c5b4', 1), matte('#b8b49f', 1), matte('#d4d0c0', 1)], core = matte('#8f8a6e', 1);
   for (let index = 0; index < 11; index++) {

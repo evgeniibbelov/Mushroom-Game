@@ -1,7 +1,11 @@
+import { birdWatch } from './bird-watch';
 import * as THREE from 'three';
+import { farthest } from './spread';
 import { createPhotoSaiga } from './highland-photo';
+import { createBurrow } from './desert-models';
 import { createPhotoBustard, createPhotoSuslik } from './steppe-photo';
 import { placeLeg } from './highland-models';
+import { turnPose, viewerFacingOffset } from './turning';
 import type { Quadruped } from './highland-models';
 import type { BustardRig, SusRig } from './steppe-photo';
 import type { AnimalInstance } from './wildlife';
@@ -23,20 +27,26 @@ export interface SteppeField {
   bounds: { x0: number; x1: number; z0: number; z1: number };
 }
 
-export type SteppeKind = 'saiga' | 'saiga-calf' | 'little-suslik' | 'bustard';
-export const isSteppeCreature = (kind: string): kind is SteppeKind => kind === 'saiga' || kind === 'saiga-calf' || kind === 'little-suslik' || kind === 'bustard';
-export const steppePopulation = { saiga: 5, 'saiga-calf': 2, 'little-suslik': 9, bustard: 3 };
+export type SteppeKind = 'saiga' | 'saiga-calf' | 'little-suslik' | 'steppe-marmot' | 'bustard';
+export const isSteppeCreature = (kind: string): kind is SteppeKind => kind === 'saiga' || kind === 'saiga-calf' || kind === 'little-suslik' || kind === 'steppe-marmot' || kind === 'bustard';
+export const steppePopulation = { saiga: 5, 'saiga-calf': 2, 'little-suslik': 9, 'steppe-marmot': 5, bustard: 3 };
+/** The burrowers: the squirrels and the marmots dive down their holes when a walker comes close. */
+const digs = (kind: SteppeKind): boolean => kind === 'little-suslik' || kind === 'steppe-marmot';
+/** A marmot is a ground squirrel about this many times larger in every way. */
+const marmotSize = 2.5;
 
-type State = 'graze' | 'walk' | 'alert' | 'run' | 'sentinel' | 'forage' | 'burrow' | 'hidden' | 'peck' | 'rest';
+type State = 'graze' | 'walk' | 'alert' | 'run' | 'sentinel' | 'forage' | 'burrow' | 'hidden' | 'peck' | 'rest' | 'dive' | 'emerge';
 interface Creature {
   kind: SteppeKind; animal: AnimalInstance; state: State; timer: number;
   x: number; z: number; y: number; heading: number; speed: number; phase: number; seed: number; lastHeading: number; yawRate: number;
   quad?: Quadruped; sus?: SusRig; bird?: BustardRig;
   /** Offset from the herd's anchor (saigas) or the burrow (squirrels). */
   slot: { x: number; z: number };
-  burrow?: number; hiddenUntil: number; callAt: number; fleeUntil: number; head: number; headYaw: number; paw: number; crouch: number;
+  /** Place in the group of its kind: decides how far to one side it looks when it faces the walker. */
+  rank: number;
+  /** 0 above ground, 1 sunk right down into the hole (burrowers). */ hide: number; burrow?: number; hiddenUntil: number; callAt: number; fleeUntil: number; head: number; headYaw: number; watch: number; paw: number; crouch: number;
 }
-interface Burrow { x: number; z: number; mound: THREE.Object3D }
+interface Burrow { x: number; z: number; mound: THREE.Object3D; /** Height of the mouth above the ground, and the mound's scale. */ top: number; size: number }
 
 const TAU = Math.PI * 2;
 const angleDifference = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
@@ -56,6 +66,7 @@ export class SteppeLife {
   private readonly group = new THREE.Group();
   private readonly burrows: Burrow[] = [];
   private elapsed = 0;
+  private hooks: TurtleHooks | undefined;
   private herd = { x: 0, z: 0, tx: 0, tz: 0, moveAt: 0, panicUntil: 0, runHeading: 0 };
 
   constructor(parent: THREE.Object3D, field: SteppeField, random: () => number) {
@@ -69,27 +80,34 @@ export class SteppeLife {
 
   private make(kind: SteppeKind, index: number): void {
     const quad = kind === 'saiga' || kind === 'saiga-calf' ? createPhotoSaiga(kind === 'saiga-calf') : undefined;
-    const sus = kind === 'little-suslik' ? createPhotoSuslik(index % 4 === 3) : undefined;
+    const sus = digs(kind) ? createPhotoSuslik(kind === 'little-suslik' && index % 4 === 3) : undefined;
     const bird = kind === 'bustard' ? createPhotoBustard() : undefined;
     const root = (quad?.root ?? sus?.root ?? bird?.root)!;
     if (!root) return;
-    root.rotation.order = 'YXZ'; root.userData.animalKind = kind; this.group.add(root);
+    root.rotation.order = 'YXZ'; root.userData.animalKind = kind; if (kind === 'steppe-marmot') root.scale.setScalar(marmotSize); this.group.add(root);
     const animal: AnimalInstance = { kind, mesh: root, mood: 'idle', direction: new THREE.Vector3(0, 0, 1), phase: this.random() * 6, home: new THREE.Vector3() };
-    this.creatures.push({ kind, animal, quad, sus, bird, state: 'graze', timer: 0, x: 0, z: 0, y: 0, heading: 0, speed: 0, phase: this.random(), seed: this.random() * 100, lastHeading: 0, yawRate: 0, slot: { x: 0, z: 0 }, hiddenUntil: 0, callAt: -9, fleeUntil: 0, head: 0, headYaw: 0, paw: 0, crouch: 0 });
+    this.creatures.push({ kind, animal, quad, sus, bird, state: 'graze', timer: 0, x: 0, z: 0, y: 0, heading: 0, speed: 0, phase: this.random(), seed: this.random() * 100, lastHeading: 0, yawRate: 0, slot: { x: 0, z: 0 }, rank: this.creatures.filter(other => other.kind === kind).length, hide: 0, hiddenUntil: 0, callAt: -9, fleeUntil: 0, head: 0, headYaw: 0, paw: 0, crouch: 0, watch: 0 });
   }
 
-  /** A random spot on the open plain, at least `apart` metres from every point in `avoid`. */
+  /** Spots handed out since the last reset; each new one lies as far from them as a score of tries allows. */
+  private readonly placed: { x: number; z: number }[] = [];
+  /** A spot on the open plain, at least `distance` metres from every point in `avoid`, and the farthest of 24 such candidates from every spot placed so far. */
   private spot(test: (x: number, z: number) => boolean, avoid: { x: number; z: number; distance: number }[] = []): { x: number; z: number } {
     const { x0, x1, z0, z1 } = this.field.bounds;
-    for (let attempt = 0; attempt < 4000; attempt++) {
-      const x = x0 + this.random() * (x1 - x0), z = z0 + this.random() * (z1 - z0);
-      if (!test(x, z) || avoid.some(item => Math.hypot(item.x - x, item.z - z) < item.distance)) continue;
-      return { x, z };
-    }
-    return { x: (x0 + x1) / 2, z: (z0 + z1) / 2 };
+    const found = farthest(() => {
+      for (let attempt = 0; attempt < 400; attempt++) {
+        const x = x0 + this.random() * (x1 - x0), z = z0 + this.random() * (z1 - z0);
+        if (test(x, z) && !avoid.some(item => Math.hypot(item.x - x, item.z - z) < item.distance)) return { x, z };
+      }
+      return null;
+    }, this.placed, 24);
+    const spot = found ?? { x: (x0 + x1) / 2, z: (z0 + z1) / 2 };
+    this.placed.push(spot);
+    return spot;
   }
 
   reset(): void {
+    this.placed.length = 0;
     const home = this.spot(this.field.grazing);
     this.herd = { x: home.x, z: home.z, tx: home.x, tz: home.z, moveAt: 30 + this.random() * 30, panicUntil: 0, runHeading: 0 };
     for (const burrow of this.burrows) this.group.remove(burrow.mound);
@@ -107,33 +125,43 @@ export class SteppeLife {
         }
       }
     }
-    let saigaIndex = 0, susIndex = 0, birdIndex = 0;
+    // Two big marmot burrows, far from the herd, the squirrels and each other.
+    const colonyBurrows = this.burrows.length;
+    for (let family = 0; family < 2; family++) {
+      const spot = this.spot(this.field.grazing, [{ ...home, distance: 40 }, ...colonies.map(item => ({ ...item, distance: 40 })), ...this.burrows.slice(colonyBurrows).map(item => ({ x: item.x, z: item.z, distance: 70 }))]);
+      this.burrows.push(this.makeBurrow(spot.x, spot.z, marmotSize * 0.8));
+    }
+    let saigaIndex = 0, susIndex = 0, marmotIndex = 0, birdIndex = 0;
     const birdHomes = [0, 1, 2].map(() => this.spot(this.field.grazing, [{ ...home, distance: 30 }]));
     for (const c of this.creatures) {
       let place: { x: number; z: number };
       if (c.kind === 'saiga' || c.kind === 'saiga-calf') {
         const angle = saigaIndex * 2.4, ring = 2 + (saigaIndex % 3) * 1.6; saigaIndex++;
         c.slot = { x: Math.cos(angle) * ring, z: Math.sin(angle) * ring }; place = { x: home.x + c.slot.x, z: home.z + c.slot.z };
+      } else if (c.kind === 'steppe-marmot') {
+        // A family of marmots shares one big burrow, the next family another.
+        const index = marmotIndex++, burrow = this.burrows[colonyBurrows + (index < 3 ? 0 : 1) % Math.max(1, this.burrows.length - colonyBurrows)] ?? this.burrows[0]; c.burrow = this.burrows.indexOf(burrow);
+        place = burrow ? { x: burrow.x + (this.random() - 0.5) * 4, z: burrow.z + (this.random() - 0.5) * 4 } : home;
       } else if (c.kind === 'little-suslik') {
-        const burrow = this.burrows[susIndex++ % Math.max(1, this.burrows.length)]; c.burrow = this.burrows.indexOf(burrow);
+        const burrow = this.burrows[susIndex++ % Math.max(1, colonyBurrows)]; c.burrow = this.burrows.indexOf(burrow);
         place = burrow ? { x: burrow.x + (this.random() - 0.5) * 2.5, z: burrow.z + (this.random() - 0.5) * 2.5 } : home;
       } else place = birdHomes[birdIndex++ % birdHomes.length];
-      const state: State = c.kind === 'little-suslik' ? (this.random() < 0.5 ? 'sentinel' : 'forage') : c.kind === 'bustard' ? 'forage' : 'graze';
-      Object.assign(c, { x: place.x, z: place.z, heading: this.random() * TAU, speed: 0, state, timer: 2 + this.random() * 6, hiddenUntil: 0, fleeUntil: 0, callAt: -9, head: 0, headYaw: 0, paw: 0, crouch: 0 });
+      const state: State = digs(c.kind) ? (this.random() < 0.5 ? 'sentinel' : 'forage') : c.kind === 'bustard' ? 'forage' : 'graze';
+      Object.assign(c, { x: place.x, z: place.z, heading: this.random() * TAU, speed: 0, state, timer: 2 + this.random() * 6, hide: 0, hiddenUntil: 0, fleeUntil: 0, callAt: -9, head: 0, headYaw: 0, paw: 0, crouch: 0, watch: 0 });
       c.y = this.field.ground(c.x, c.z); c.lastHeading = c.heading;
       c.animal.mood = 'idle'; c.animal.warning = undefined; c.animal.home.set(c.x, c.y, c.z); c.animal.mesh.visible = true;
       this.pose(c, 0);
     }
   }
 
-  private makeBurrow(x: number, z: number): Burrow {
-    const mound = new THREE.Group(), earth = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 8), new THREE.MeshStandardMaterial({ color: '#8d7650', roughness: 1 }));
-    earth.scale.set(1, 0.32, 1);
-    const hole = new THREE.Mesh(new THREE.CircleGeometry(0.1, 12), new THREE.MeshBasicMaterial({ color: '#150f08' }));
-    hole.rotation.x = -Math.PI / 2; hole.position.set(0.05, 0.1, 0.06);
-    mound.add(earth, hole); mound.position.set(x, this.field.ground(x, z) - 0.02, z); mound.name = 'Ground squirrel burrow';
-    earth.receiveShadow = true; this.group.add(mound);
-    return { x, z, mound };
+  /** A burrow of the desert's design (a heap of dug-out earth, a ragged mouth with a dark throat, crumbled clods round the lip), turned at random; the animals go in and out at the mouth. */
+  private makeBurrow(x: number, z: number, size = 1): Burrow {
+    const mound = createBurrow(this.burrows.length + 1), raw = mound.userData.entrance as { x: number; z: number; top: number }, turn = this.random() * TAU, scale = size;
+    mound.scale.setScalar(scale); mound.position.set(x, this.field.ground(x, z), z); mound.rotation.y = turn; mound.name = size > 1 ? 'Marmot burrow' : 'Ground squirrel burrow';
+    this.group.add(mound);
+    // The mouth's place in the world: the mound turned about the vertical axis.
+    const mx = x + raw.x * scale * Math.cos(turn) + raw.z * scale * Math.sin(turn), mz = z - raw.x * scale * Math.sin(turn) + raw.z * scale * Math.cos(turn);
+    return { x: mx, z: mz, mound, top: raw.top * scale, size: scale };
   }
 
   // --- Movement ------------------------------------------------------------------------------------------------------
@@ -163,7 +191,7 @@ export class SteppeLife {
 
   update(delta: number, viewer: THREE.Vector3, hooks?: TurtleHooks): void {
     delta = Math.min(delta, 0.05); if (delta <= 0) return;
-    this.elapsed += delta;
+    this.elapsed += delta; this.hooks = hooks;
     // The herd's anchor drifts to a new patch of grass every minute or so, at a walk.
     if (this.elapsed >= this.herd.moveAt && this.elapsed > this.herd.panicUntil) {
       const next = this.spot(this.field.grazing, [{ x: viewer.x, z: viewer.z, distance: 30 }]);
@@ -178,8 +206,21 @@ export class SteppeLife {
     for (const c of this.creatures) {
       const distance = Math.hypot(viewer.x - c.x, viewer.z - c.z);
       // Far from the walker an animal only needs its place on the ground, not its legs.
-      if (distance > 190 && c.state !== 'run') { c.animal.home.set(c.x, c.y, c.z); continue; }
+      if (distance > 190 && c.state !== 'run') { c.animal.home.set(c.x, c.y, c.z); c.animal.mesh.position.set(c.x, c.y, c.z); continue; }
       if (c.state === 'hidden') { if (this.elapsed >= c.hiddenUntil) this.emerge(c, viewer); continue; }
+      // Going down nose first, or coming up out of the hole: the animal sinks or rises through the mouth, never blinks in or out.
+      if (c.state === 'dive') {
+        c.speed = 0; c.hide = Math.min(1, c.hide + delta * 2.6);
+        if (c.hide >= 0.99) { c.state = 'hidden'; c.hiddenUntil = this.elapsed + 14 + this.random() * 18; c.animal.mesh.visible = false; }
+        else this.pose(c, delta);
+        continue;
+      }
+      if (c.state === 'emerge') {
+        c.speed = 0; c.hide = Math.max(0, c.hide - delta * 2.2);
+        if (c.hide <= 0) Object.assign(c, { state: 'sentinel', timer: 5 + this.random() * 4, hide: 0 });
+        this.pose(c, delta);
+        continue;
+      }
       const animal = c.animal;
       if (hooks) {
         const alreadyWarning = !!animal.warning, wasFleeing = animal.mood === 'fleeing', called = hooks.advance(animal, distance, delta);
@@ -189,6 +230,15 @@ export class SteppeLife {
       if (animal.warning && c.state !== 'run') { if (c.state !== 'alert') { c.state = 'alert'; c.timer = 0; } this.alarmHerd(c, viewer, false); }
       else if (animal.mood === 'fleeing' && c.state !== 'run') this.startRun(c, viewer);
       this.step(c, delta, viewer, distance);
+    }
+    // Saigas and bustards keep a body's width apart.
+    const bodies = this.creatures.filter(c => c.state !== 'hidden' && (c.quad || c.bird) && Math.hypot(viewer.x - c.x, viewer.z - c.z) < 210);
+    for (let a = 0; a < bodies.length; a++) for (let b = a + 1; b < bodies.length; b++) {
+      const first = bodies[a], second = bodies[b], dx = second.x - first.x, dz = second.z - first.z; if (Math.abs(dx) > 2.4 || Math.abs(dz) > 2.4) continue;
+      const gap = Math.hypot(dx, dz), need = (first.quad ? 0.55 : 0.4) + (second.quad ? 0.55 : 0.4); if (gap >= need) continue;
+      const nx = gap > 0.001 ? dx / gap : Math.sin(first.seed), nz = gap > 0.001 ? dz / gap : Math.cos(first.seed), push = Math.min(need - gap, 2 * delta) / 2;
+      if (this.field.walkable(first.x - nx * push, first.z - nz * push)) { first.x -= nx * push; first.z -= nz * push; }
+      if (this.field.walkable(second.x + nx * push, second.z + nz * push)) { second.x += nx * push; second.z += nz * push; }
     }
     for (const c of this.creatures) if (c.state !== 'hidden' && Math.hypot(viewer.x - c.x, viewer.z - c.z) < 210) this.pose(c, delta);
   }
@@ -205,7 +255,7 @@ export class SteppeLife {
 
   private startRun(c: Creature, viewer: THREE.Vector3): void {
     c.state = 'run'; c.fleeUntil = this.elapsed + 9 + this.random() * 4; c.timer = 0;
-    if (c.kind === 'little-suslik') { const burrow = this.burrows[c.burrow ?? 0]; c.slot = burrow ? { x: burrow.x, z: burrow.z } : { x: c.x, z: c.z }; }
+    if (digs(c.kind)) { const burrow = this.burrows[c.burrow ?? 0]; c.slot = burrow ? { x: burrow.x, z: burrow.z } : { x: c.x, z: c.z }; }
     else if (c.kind === 'bustard') c.heading = this.toward(c, c.x + (c.x - viewer.x), c.z + (c.z - viewer.z));
     else {
       c.heading = this.toward(c, c.x + (c.x - viewer.x), c.z + (c.z - viewer.z));
@@ -216,9 +266,9 @@ export class SteppeLife {
 
   private emerge(c: Creature, viewer: THREE.Vector3): void {
     const burrow = this.burrows[c.burrow ?? 0];
-    c.x = burrow ? burrow.x + 0.35 : c.x; c.z = burrow ? burrow.z + 0.2 : c.z;
+    c.x = burrow ? burrow.x : c.x; c.z = burrow ? burrow.z : c.z;
     if (Math.hypot(viewer.x - c.x, viewer.z - c.z) < 14) { c.hiddenUntil = this.elapsed + 6; return; }
-    Object.assign(c, { state: 'sentinel', timer: 5 + this.random() * 4, speed: 0, fleeUntil: 0 });
+    Object.assign(c, { state: 'emerge', timer: 0, speed: 0, fleeUntil: 0, hide: 1 });
     c.animal.mood = 'idle'; c.animal.warning = undefined; c.animal.mesh.visible = true; c.y = this.field.ground(c.x, c.z);
   }
 
@@ -228,7 +278,7 @@ export class SteppeLife {
 
   private step(c: Creature, delta: number, viewer: THREE.Vector3, distance: number): void {
     c.timer -= delta;
-    const toViewer = this.toward(c, viewer.x, viewer.z), rule = animalRules[c.kind];
+    const toViewer = this.toward(c, viewer.x, viewer.z) + viewerFacingOffset(c.rank, c.seed), rule = animalRules[c.kind];
     if (c.kind === 'saiga' || c.kind === 'saiga-calf') {
       switch (c.state) {
         case 'alert': {
@@ -260,7 +310,7 @@ export class SteppeLife {
         }
       }
     }
-    if (c.kind === 'little-suslik') {
+    if (digs(c.kind)) {
       switch (c.state) {
         case 'alert': {
           c.speed *= 0.7; this.turnToward(c, toViewer, delta, 4);
@@ -268,9 +318,14 @@ export class SteppeLife {
           return;
         }
         case 'run': {
-          const burrow = this.burrows[c.burrow ?? 0], tx = burrow?.x ?? c.slot.x, tz = burrow?.z ?? c.slot.z;
-          this.steer(c, this.toward(c, tx, tz), 5.4, delta, 8);
-          if (Math.hypot(tx - c.x, tz - c.z) < 0.7) { c.state = 'hidden'; c.hiddenUntil = this.elapsed + 14 + this.random() * 18; c.animal.mesh.visible = false; c.animal.mood = 'idle'; c.animal.warning = undefined; c.speed = 0; }
+          // Down on all fours and straight home, a little slower when the hole is only a few steps off, so the dash is seen.
+          const burrow = this.burrows[c.burrow ?? 0], tx = burrow?.x ?? c.slot.x, tz = burrow?.z ?? c.slot.z, gap = Math.hypot(tx - c.x, tz - c.z), size = c.kind === 'steppe-marmot' ? marmotSize : 1;
+          this.steer(c, this.toward(c, tx, tz), Math.min(5.4 * (size > 1 ? 0.85 : 1), Math.max(2.8, gap * 1.8)), delta, 8);
+          if (gap < 0.3 * size) {
+            c.x = tx; c.z = tz; c.speed = 0; c.state = 'dive'; c.hide = 0; c.animal.mood = 'idle'; c.animal.warning = undefined; c.callAt = this.elapsed;
+            // A last whistle as it goes down.
+            this.hooks?.cry(c.animal, distance, false);
+          }
           return;
         }
         case 'sentinel': {
@@ -320,14 +375,18 @@ export class SteppeLife {
     // Place on the ground and follow its slope.
     c.y = this.field.ground(c.x, c.z);
     const root = c.animal.mesh;
-    root.position.set(c.x, c.y, c.z); root.rotation.y = c.heading;
-    const reach = c.kind === 'little-suslik' ? 0.2 : 0.7, ahead = this.field.ground(c.x + Math.sin(c.heading) * reach, c.z + Math.cos(c.heading) * reach), behind = this.field.ground(c.x - Math.sin(c.heading) * reach, c.z - Math.cos(c.heading) * reach);
-    root.rotation.x = -Math.atan2(ahead - behind, reach * 2) * 0.8;
+    // A burrower sinks into its hole head first and rises head first; the sink is measured at the animal's own size.
+    const size = c.kind === 'steppe-marmot' ? marmotSize : 1, sink = c.hide * 0.36 * size, tilt = c.state === 'dive' ? Math.min(1, c.hide * 2.2) : c.state === 'emerge' ? -0.55 * c.hide : 0, slide = c.state === 'dive' ? 0.14 * size * c.hide : 0;
+    // Near its hole a burrower stands on the heap, at the height of the mouth.
+    if (digs(c.kind)) { const hole = this.burrows[c.burrow ?? 0]; if (hole) c.y += hole.top * 0.85 * Math.max(0, 1 - Math.hypot(hole.x - c.x, hole.z - c.z) / (0.5 * hole.size)); }
+    root.position.set(c.x + Math.sin(c.heading) * slide, c.y - sink, c.z + Math.cos(c.heading) * slide); root.rotation.y = c.heading;
+    const reach = digs(c.kind) ? 0.2 * (c.kind === 'steppe-marmot' ? marmotSize : 1) : 0.7, ahead = this.field.ground(c.x + Math.sin(c.heading) * reach, c.z + Math.cos(c.heading) * reach), behind = this.field.ground(c.x - Math.sin(c.heading) * reach, c.z - Math.cos(c.heading) * reach);
+    root.rotation.x = -Math.atan2(ahead - behind, reach * 2) * 0.8 + tilt;
     c.animal.mesh.userData.mood = c.animal.mood; c.animal.home.set(c.x, c.y, c.z);
   }
 
   private poseSaiga(c: Creature, rig: Quadruped, t: number, blend: number, delta: number): void {
-    const moving = c.speed > 0.08 || (Math.abs(c.yawRate) > 0.3 && c.speed <= 0.08);
+    const turn = turnPose({ yawRate: c.yawRate, speed: c.speed, length: c.kind === 'saiga' ? 1.4 : 0.9 }), moving = c.speed > 0.08 || turn.pivot;
     const gait = c.speed > 5 ? saigaGaits.gallop : c.speed > 2.1 ? saigaGaits.trot : saigaGaits.walk;
     let neck = 0.05, pitch = 0, yaw = 0, jaw = 0, ears = 0;
     const calling = this.elapsed - c.callAt < 0.8;
@@ -335,14 +394,16 @@ export class SteppeLife {
     else if (c.state === 'alert') { neck = -0.12; pitch = -0.06; yaw = Math.sin(t * 0.9) * 0.2; ears = 0.6; jaw = calling ? 0.35 * Math.sin((this.elapsed - c.callAt) / 0.8 * Math.PI) : 0; }
     else if (c.state === 'run') { neck = -0.08; pitch = -0.1 + Math.sin(t * 9) * 0.03; ears = 0.3; }
     else if (c.state === 'rest') { neck = 0.1; yaw = Math.sin(t * 0.45) * 0.3; }
+    yaw += turn.headLead;
     c.head += (neck - c.head) * blend; c.headYaw += (yaw - c.headYaw) * Math.min(1, delta * 10);
-    rig.neck.rotation.x = c.head; rig.head.rotation.x += (pitch - rig.head.rotation.x) * blend; rig.head.rotation.y = c.headYaw; rig.neck.rotation.y = c.headYaw * 0.3;
+    rig.neck.rotation.x = c.head; rig.head.rotation.x += (pitch - rig.head.rotation.x) * blend; rig.head.rotation.y = c.headYaw; rig.neck.rotation.y = c.headYaw * 0.3 + turn.neckBend;
     rig.jaw.rotation.x += (jaw - rig.jaw.rotation.x) * Math.min(1, delta * 12);
     const mouth = rig.head.userData.mouth as THREE.Object3D[] | undefined, open = rig.jaw.rotation.x > 0.08;
     if (mouth) for (const part of mouth) part.visible = open;
     const seam = rig.head.userData.seam as THREE.Material | undefined; if (seam) seam.visible = !open;
-    rig.tail.rotation.x = c.state === 'alert' || c.state === 'run' ? -0.55 : 0; rig.tail.rotation.y = Math.sin(t * 2.1) * 0.15;
-    if (moving) c.phase = (c.phase + delta * c.speed * gait.duty / gait.stride) % 1;
+    rig.tail.rotation.x = c.state === 'alert' || c.state === 'run' ? -0.55 : 0; rig.tail.rotation.y = Math.sin(t * 2.1) * 0.15 + turn.tailSwing;
+    if (moving) c.phase = (c.phase + delta * (turn.pivot ? turn.phaseRate : c.speed * gait.duty / gait.stride)) % 1;
+    const stride = gait.stride * turn.stepScale;
     const bound = c.speed > 5 ? Math.abs(Math.sin(c.phase * TAU)) * 0.1 : 0;
     rig.body.position.y = rig.stand + bound - (c.state === 'graze' ? 0.03 : 0);
     rig.body.rotation.x = c.state === 'graze' ? 0.08 : c.speed > 5 ? Math.sin(c.phase * TAU) * 0.07 : 0;
@@ -350,16 +411,16 @@ export class SteppeLife {
     rig.legs.forEach((leg, index) => {
       let targetZ = leg.origin.z, lift = 0;
       if (moving) {
-        const u = (c.phase + gait.offsets[index]) % 1, half = gait.stride / 2;
-        if (u < gait.duty) targetZ = leg.origin.z + half - gait.stride * (u / gait.duty);
-        else { const s = (u - gait.duty) / (1 - gait.duty); targetZ = leg.origin.z - half + gait.stride * s; lift = gait.lift * Math.sin(Math.PI * s); }
+        const u = (c.phase + gait.offsets[index]) % 1, half = stride / 2;
+        if (u < gait.duty) targetZ = leg.origin.z + half - stride * (u / gait.duty);
+        else { const s = (u - gait.duty) / (1 - gait.duty); targetZ = leg.origin.z - half + stride * s; lift = gait.lift * Math.sin(Math.PI * s); }
       }
       placeLeg(leg, targetZ, lift - bodyY, moving ? -0.1 * Math.cos((c.phase + gait.offsets[index]) * TAU) : 0);
     });
   }
 
   private poseSuslik(c: Creature, rig: SusRig, t: number, blend: number, delta: number): void {
-    const moving = c.speed > 0.08, running = c.state === 'run';
+    const turn = turnPose({ yawRate: c.yawRate, speed: c.speed, length: 0.25 }), moving = c.speed > 0.08 || (turn.pivot && c.state !== 'sentinel') || c.state === 'dive', running = c.state === 'run' || c.state === 'dive';
     // Sitting up (pitch 0) when on watch; dropped forward onto all fours to nibble and scurry.
     const upright = c.state === 'sentinel' || c.state === 'alert';
     const pitchTarget = upright ? 0 : running ? 1.12 : c.state === 'forage' && !moving ? 0.9 : 1.0;
@@ -370,12 +431,12 @@ export class SteppeLife {
     rig.body.rotation.x = c.crouch + (running ? Math.sin(c.phase * TAU) * 0.08 : 0);
     // On watch the head swings slowly side to side; foraging it dips to the grass.
     const look = upright ? Math.sin(t * 0.7) * 0.45 + Math.sin(t * 2.3) * 0.08 : Math.sin(t * 0.9) * 0.15;
-    c.headYaw += (look - c.headYaw) * Math.min(1, delta * 10);
+    c.headYaw += (look + turn.headLead - c.headYaw) * Math.min(1, delta * 10);
     rig.head.rotation.y = c.headYaw;
     rig.head.rotation.x = upright ? (c.state === 'alert' ? -0.12 : 0) : -0.55 * smooth(c.crouch, 0, 1) + (c.state === 'forage' && !moving ? 0.25 + Math.sin(t * 6) * 0.08 : 0);
     const calling = this.elapsed - c.callAt < 0.5;
     rig.tail.rotation.x = upright ? (calling ? -0.35 : -0.05) : 0.5 * smooth(c.crouch, 0, 1) - (running ? 0.4 : 0);
-    rig.tail.rotation.z = calling ? Math.sin(t * 22) * 0.12 : 0;
+    rig.tail.rotation.z = (calling ? Math.sin(t * 22) * 0.12 : 0) + turn.tailSwing * 0.5;
     rig.arms.forEach((arm, index) => {
       // Forepaws held to the chest when sitting; a nibbling squirrel lifts them to its mouth; running, they reach and tuck in step.
       const side = index ? 1 : -1;
@@ -387,26 +448,34 @@ export class SteppeLife {
   }
 
   private poseBustard(c: Creature, rig: BustardRig, t: number, blend: number, delta: number): void {
-    const running = c.state === 'run', moving = c.speed > 0.08, gait = running ? birdGait.run : birdGait.walk;
+    const running = c.state === 'run', turn = turnPose({ yawRate: c.yawRate, speed: c.speed, length: 0.9 }), moving = c.speed > 0.08 || turn.pivot, gait = running ? birdGait.run : birdGait.walk;
     let neck = 0.1, pitch = 0, yaw = Math.sin(t * 0.5) * 0.25;
     if (c.state === 'alert') { neck = -0.32; pitch = 0.2; yaw = Math.sin(t * 0.8) * 0.35; }
     else if (c.state === 'peck') { const dip = Math.max(0, Math.sin(t * 1.6)); neck = 0.8 * dip + 0.1; pitch = 0.5 * dip; }
     else if (running) { neck = 0.05; pitch = 0.3; yaw = 0; }
     else if (moving) { neck = 0.1 + Math.sin(c.phase * TAU * 2) * 0.12; }
+    yaw += turn.headLead * 1.4;
+    // On alert it sways and cocks its head, nods and shifts from foot to foot.
+    c.watch += ((c.state === 'alert' && !moving ? 1 : 0) - c.watch) * Math.min(1, delta * 3);
+    const watch = birdWatch(this.elapsed + c.seed, c.seed, c.watch);
+    yaw += watch.yaw * 1.4; pitch += watch.nod * 0.6; neck += watch.nod * 0.5;
     c.head += (neck - c.head) * blend; c.headYaw += (yaw - c.headYaw) * Math.min(1, delta * 10);
-    rig.neck.rotation.x = c.head; rig.neck.rotation.y = c.headYaw * 0.5; rig.head.rotation.x += (pitch - rig.head.rotation.x) * blend; rig.head.rotation.y = c.headYaw * 0.5;
-    rig.tail.rotation.x = running ? -0.1 : Math.sin(t * 0.6) * 0.03;
-    if (moving) c.phase = (c.phase + delta * c.speed * gait.duty / gait.stride) % 1;
+    rig.neck.rotation.x = c.head; rig.neck.rotation.y = c.headYaw * 0.5; rig.head.rotation.x += (pitch - rig.head.rotation.x) * blend; rig.head.rotation.y = c.headYaw * 0.5; rig.head.rotation.z = watch.tilt;
+    rig.body.rotation.z = watch.sway;
+    rig.tail.rotation.x = running ? -0.1 : Math.sin(t * 0.6) * 0.03; rig.tail.rotation.y = turn.tailSwing;
+    if (moving) c.phase = (c.phase + delta * (turn.pivot ? turn.phaseRate : c.speed * gait.duty / gait.stride)) % 1;
+    const stride = gait.stride * turn.stepScale;
     rig.body.position.y = rig.stand + (moving ? Math.abs(Math.sin(c.phase * TAU)) * (running ? 0.05 : 0.012) : 0);
     rig.body.rotation.x = running ? 0.28 : c.state === 'peck' ? 0.18 * Math.max(0, Math.sin(t * 1.6)) : c.state === 'alert' ? -0.1 : 0;
     const bodyY = rig.body.position.y;
     rig.legs.forEach((leg, index) => {
       let targetZ = leg.origin.z, lift = 0;
       if (moving) {
-        const u = (c.phase + index * 0.5) % 1, half = gait.stride / 2;
-        if (u < gait.duty) targetZ = leg.origin.z + half - gait.stride * (u / gait.duty);
-        else { const s = (u - gait.duty) / (1 - gait.duty); targetZ = leg.origin.z - half + gait.stride * s; lift = gait.lift * Math.sin(Math.PI * s); }
+        const u = (c.phase + index * 0.5) % 1, half = stride / 2;
+        if (u < gait.duty) targetZ = leg.origin.z + half - stride * (u / gait.duty);
+        else { const s = (u - gait.duty) / (1 - gait.duty); targetZ = leg.origin.z - half + stride * s; lift = gait.lift * Math.sin(Math.PI * s); }
       }
+      if (!moving) lift += (index % 2 ? watch.stepR : watch.stepL) * 0.09;
       placeLeg(leg, targetZ, lift - bodyY, 0);
     });
   }

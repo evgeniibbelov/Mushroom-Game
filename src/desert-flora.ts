@@ -11,19 +11,19 @@ import { desert, desertAmount, duneHeight } from './desert';
 export interface DesertSite { x: number; z: number; y: number; scale: number; yaw: number; kind: 'thorn' | 'saxaul' | 'ephedra' | 'tumbleweed' | 'grass' | 'deadwood' | 'bones' | 'rock' | 'outcrop'; /** For `bones`: which animal's remains these are (see desert-remains.ts). */ variant?: RemainVariant }
 export const desertFloraCounts = { thorn: 650, saxaul: 85, ephedra: 260, tumbleweed: 36, grass: 800, deadwood: 36, bones: 26, rock: 130, outcrop: 22 } as const;
 
-function generator(seed: number): () => number {
+export function generator(seed: number): () => number {
   let state = (seed * 2654435761) >>> 0 || 1;
   return () => { state = (state * 1664525 + 1013904223) >>> 0; return state / 4294967296; };
 }
 
-const tint = (geometry: THREE.BufferGeometry, color: THREE.ColorRepresentation, jitter = 0, random: () => number = Math.random): THREE.BufferGeometry => {
+export const tint = (geometry: THREE.BufferGeometry, color: THREE.ColorRepresentation, jitter = 0, random: () => number = Math.random): THREE.BufferGeometry => {
   const base = new THREE.Color(color), count = geometry.getAttribute('position').count, colours = new Float32Array(count * 3), mix = new THREE.Color();
   for (let index = 0; index < count; index++) { mix.copy(base).offsetHSL(0, 0, (random() - 0.5) * jitter); colours[index * 3] = mix.r; colours[index * 3 + 1] = mix.g; colours[index * 3 + 2] = mix.b; }
   geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3)); return geometry;
 };
 /** A thin spike or twig from the origin in the given direction. */
-function twig(length: number, radius: number, direction: THREE.Vector3, origin: THREE.Vector3, color: string, random: () => number, tip = 0.15): THREE.BufferGeometry {
-  const geometry = new THREE.CylinderGeometry(radius * tip, radius, length, 4, 1).translate(0, length / 2, 0);
+export function twig(length: number, radius: number, direction: THREE.Vector3, origin: THREE.Vector3, color: string, random: () => number, tip = 0.15, sides = 4): THREE.BufferGeometry {
+  const geometry = new THREE.CylinderGeometry(radius * tip, radius, length, sides, 1, sides === 3).translate(0, length / 2, 0);
   geometry.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize())); geometry.translate(origin.x, origin.y, origin.z);
   return tint(geometry.toNonIndexed(), color, 0.12, random);
 }
@@ -44,31 +44,74 @@ function camelThorn(random: () => number): THREE.BufferGeometry {
   return mergeGeometries(parts)!;
 }
 
-function saxaul(random: () => number): THREE.BufferGeometry {
-  // A squat twisted trunk splitting into crooked grey limbs hung with drooping, jointed, grey-green twigs.
-  const parts: THREE.BufferGeometry[] = [], limbs = 4 + Math.floor(random() * 3);
-  parts.push(tint(new THREE.CylinderGeometry(0.1, 0.17, 0.8, 7, 2).translate(0, 0.4, 0).rotateZ(0.05).toNonIndexed(), '#6b5d4b', 0.1, random));
-  for (let limb = 0; limb < limbs; limb++) {
-    const angle = limb / limbs * Math.PI * 2 + random() * 0.5, lean = 0.55 + random() * 0.5, length = 0.9 + random() * 0.9;
-    const direction = new THREE.Vector3(Math.sin(lean) * Math.cos(angle), Math.cos(lean), Math.sin(lean) * Math.sin(angle)), origin = new THREE.Vector3(0, 0.65 + random() * 0.2, 0);
-    parts.push(twig(length, 0.055, direction, origin, '#756651', random, 0.4));
-    const end = origin.clone().addScaledVector(direction, length);
-    for (let hang = 0; hang < 26; hang++) {
-      const at = origin.clone().addScaledVector(direction, length * (0.35 + random() * 0.65)), drop = new THREE.Vector3((random() - 0.5) * 0.9, -0.6 - random() * 0.8, (random() - 0.5) * 0.9);
-      parts.push(twig(0.3 + random() * 0.35, 0.01, drop, at, random() > 0.5 ? '#8f9a74' : '#7c8a62', random, 0.5));
-    }
-    parts.push(twig(0.5, 0.025, new THREE.Vector3(random() - 0.5, 0.7, random() - 0.5), end, '#7a6a55', random, 0.3));
+/** A crooked, tapering branch: a smooth curve through jittered points, tubed and thinned toward the tip. */
+function crookedLimb(start: THREE.Vector3, direction: THREE.Vector3, length: number, radius: number, crook: number, color: string, random: () => number, tubular = 8, radial = 5): { geometry: THREE.BufferGeometry; curve: THREE.CatmullRomCurve3 } {
+  const points = [start.clone()], heading = direction.clone().normalize(), steps = 4;
+  for (let step = 0; step < steps; step++) {
+    heading.add(new THREE.Vector3((random() - 0.5) * crook, (random() - 0.35) * crook * 0.5, (random() - 0.5) * crook)).normalize();
+    points.push(points[step].clone().addScaledVector(heading, length / steps));
   }
+  const curve = new THREE.CatmullRomCurve3(points, false, 'catmullrom', 0.5), tube = new THREE.TubeGeometry(curve, tubular, 1, radial, false), position = tube.getAttribute('position');
+  for (let ring = 0; ring <= tubular; ring++) {
+    const t = ring / tubular, centre = curve.getPointAt(t), thickness = radius * (1 - 0.82 * t) * (1 + 0.12 * Math.sin(t * 17 + radius * 90));
+    for (let index = 0; index <= radial; index++) {
+      const vertex = ring * (radial + 1) + index;
+      position.setXYZ(vertex, centre.x + (position.getX(vertex) - centre.x) * thickness, centre.y + (position.getY(vertex) - centre.y) * thickness, centre.z + (position.getZ(vertex) - centre.z) * thickness);
+    }
+  }
+  return { geometry: tint(tube.toNonIndexed(), color, 0.14, random), curve };
+}
+/** A fine jointed shoot that leaves a branch and bows over under its own weight. */
+function droopingShoot(at: THREE.Vector3, outward: THREE.Vector3, length: number, random: () => number, parts: THREE.BufferGeometry[]): void {
+  const heading = outward.clone().normalize(), position = at.clone(), color = random() > 0.5 ? '#9fa982' : '#8c9a70', segments = 2;
+  for (let segment = 0; segment < segments; segment++) {
+    heading.y -= 0.5 + segment * 0.6; heading.normalize();
+    parts.push(twig(length / segments, 0.011 * (1 - segment * 0.25), heading, position, color, random, 0.8, 3));
+    position.addScaledVector(heading, length / segments);
+  }
+}
+
+function saxaul(random: () => number): THREE.BufferGeometry {
+  // Black saxaul: a short, thick, leaning trunk of pale fissured bark that forks low into crooked, zigzagging limbs, with a broad ragged crown
+  // of fine, pale grey-green jointed shoots that hang in dense curtains from the outer branches.
+  const parts: THREE.BufferGeometry[] = [], bark = ['#7d7060', '#8a7d6a', '#756a5a'], lean = new THREE.Vector3((random() - 0.5) * 0.5, 1, (random() - 0.5) * 0.5);
+  const trunk = crookedLimb(new THREE.Vector3(0, -0.05, 0), lean, 0.75 + random() * 0.3, 0.17, 0.55, bark[0], random); parts.push(trunk.geometry);
+  const forks = 3 + Math.floor(random() * 3), spread = random() * Math.PI * 2;
+  const grow = (from: THREE.CatmullRomCurve3, t: number, angle: number, lift: number, length: number, radius: number, depth: number) => {
+    const tangent = from.getTangentAt(t), start = from.getPointAt(t).addScaledVector(tangent, -radius * 0.9), direction = new THREE.Vector3(Math.cos(angle) * lift + tangent.x * 0.5, 0.55 + tangent.y * 0.5 + random() * 0.4, Math.sin(angle) * lift + tangent.z * 0.5);
+    const limb = crookedLimb(start, direction, length, radius * 1.15, 0.75, bark[Math.floor(random() * 3)], random); parts.push(limb.geometry);
+    if (depth > 0) {
+      const children = 2 + Math.floor(random() * 2);
+      for (let child = 0; child < children; child++) grow(limb.curve, 0.35 + child * 0.25 + random() * 0.15, angle + (random() - 0.5) * 2.2, 0.85 + random() * 0.5, length * (0.6 + random() * 0.2), radius * 0.5, depth - 1);
+    }
+    // Hanging shoots grow along the outer half of the finest branches, thicker toward the tip.
+    if (depth === 0) for (let shoot = 0; shoot < 46; shoot++) {
+      const along = 0.25 + Math.sqrt(random()) * 0.75, base = limb.curve.getPointAt(along), side = new THREE.Vector3(random() - 0.5, random() * 0.5, random() - 0.5);
+      droopingShoot(base, side, 0.3 + random() * 0.32, random, parts);
+    }
+  };
+  for (let fork = 0; fork < forks; fork++) grow(trunk.curve, 0.6 + random() * 0.4, spread + fork / forks * Math.PI * 2 + (random() - 0.5) * 0.6, 1.1 + random() * 0.8, 0.9 + random() * 0.5, 0.1, 1);
   return mergeGeometries(parts)!;
 }
 
 function ephedra(random: () => number): THREE.BufferGeometry {
-  // Jointed, almost leafless green stems standing in a bunch.
-  const parts: THREE.BufferGeometry[] = [];
-  for (let index = 0; index < 22; index++) {
-    const angle = random() * Math.PI * 2, tilt = random() * 0.55, direction = new THREE.Vector3(Math.sin(tilt) * Math.cos(angle), Math.cos(tilt), Math.sin(tilt) * Math.sin(angle)), length = 0.3 + random() * 0.4;
-    parts.push(twig(length, 0.0055, direction, new THREE.Vector3((random() - 0.5) * 0.06, 0, (random() - 0.5) * 0.06), random() > 0.2 ? '#7c9a52' : '#9aa762', random, 0.7));
-    for (let node = 1; node < 4; node++) parts.push(tint(new THREE.SphereGeometry(0.0085, 5, 3).translate(direction.x * length * node / 4, direction.y * length * node / 4, direction.z * length * node / 4).toNonIndexed(), '#66834a', 0.1, random));
+  // Ephedra: a woody foot sending up slender, springy, grooved green stems. Each is jointed, and at the joints it throws out opposite pairs of
+  // finer stems, which branch again; the leaves are only tiny brown scales, in pairs, at the joints. Every part grows from the one before it.
+  const parts: THREE.BufferGeometry[] = [], up = new THREE.Vector3(0, 1, 0);
+  const grow = (start: THREE.Vector3, direction: THREE.Vector3, length: number, radius: number, depth: number) => {
+    const green = depth === 2 ? '#7a9552' : depth === 1 ? '#869f58' : '#9bae66', limb = crookedLimb(start, direction, length, radius, 0.28, green, random, 4, 3);
+    parts.push(limb.geometry);
+    const nodes = Math.floor(length / 0.07);
+    for (let node = 1; node <= nodes; node++) {
+      const t = 0.12 + 0.82 * node / (nodes + 1), at = limb.curve.getPointAt(t), tangent = limb.curve.getTangentAt(t), side = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(random() - 0.5, 0.2, random() - 0.5)).normalize();
+      if (depth > 0) for (const sign of [-1, 1]) parts.push(twig(0.016, 0.0035, side.clone().multiplyScalar(sign).addScaledVector(tangent, 0.9), at, '#8b7852', random, 0.05, 3));
+      if (depth > 0 && (node === 2 || node === 4)) for (const sign of [-1, 1]) grow(at, side.clone().multiplyScalar(sign * 0.65).addScaledVector(tangent, 0.9).addScaledVector(up, 0.25), length * (0.5 - node * 0.03), radius * 0.6, depth - 1);
+    }
+  };
+  const stems = 5 + Math.floor(random() * 2);
+  for (let stem = 0; stem < stems; stem++) {
+    const angle = stem / stems * Math.PI * 2 + random() * 0.8, tilt = 0.12 + random() * 0.5;
+    grow(new THREE.Vector3((random() - 0.5) * 0.05, -0.02, (random() - 0.5) * 0.05), new THREE.Vector3(Math.sin(tilt) * Math.cos(angle), Math.cos(tilt), Math.sin(tilt) * Math.sin(angle)), 0.5 + random() * 0.25, 0.0085, 2);
   }
   return mergeGeometries(parts)!;
 }

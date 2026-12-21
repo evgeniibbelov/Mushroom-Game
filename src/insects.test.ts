@@ -11,7 +11,7 @@ const field: InsectField = {
   spot(habitat, random, near, radius) {
     for (let attempt = 0; attempt < 30; attempt++) {
       const x = near ? near.x + (random() - 0.5) * 2 * (radius ?? 10) : (random() - 0.5) * 100, z = near ? near.z + (random() - 0.5) * 2 * (radius ?? 10) : (random() - 0.5) * 100;
-      const ok = habitat === 'water' ? Math.abs(x) > 2 && Math.abs(x) < 6 : habitat === 'meadow' ? x > 10 : x < -10;
+      const ok = habitat === 'water' ? Math.abs(x) > 2 && Math.abs(x) < 6 : habitat === 'meadow' || habitat === 'steppe' ? x > 10 : x < -10;
       if (ok) return { x, z };
     }
     return null;
@@ -36,7 +36,7 @@ describe('insects', () => {
     // Dragonflies stay by the water, butterflies in the meadow.
     for (const c of life.creatures) {
       if (c.spec.group === 'dragonfly' || c.spec.group === 'damselfly') expect(Math.abs(c.x), c.spec.kind).toBeLessThan(40);
-      if (c.spec.habitat === 'meadow') expect(c.x, c.spec.kind).toBeGreaterThan(-5);
+      if (c.spec.habitat === 'meadow' || c.spec.habitat === 'steppe') expect(c.x, c.spec.kind).toBeGreaterThan(-5);
     }
     const moved = life.creatures.filter((c, i) => Math.hypot(c.x - start[i][0], c.z - start[i][1]) > 0.5).length;
     expect(moved).toBeGreaterThan(life.creatures.length * 0.7);

@@ -4,14 +4,18 @@
  */
 export type InsectGroup = 'dragonfly' | 'damselfly' | 'butterfly' | 'beetle' | 'ladybird' | 'bee' | 'hoverfly' | 'grasshopper' | 'bug';
 /** Where each lives: the water's edge, open meadow and its edges, or the wooded floor. */
-export type InsectHabitat = 'water' | 'meadow' | 'wood';
+export type InsectHabitat = 'water' | 'meadow' | 'wood' | 'steppe';
 
 export type InsectKind =
   | 'southern-hawker' | 'four-spotted-chaser' | 'ruddy-darter' | 'banded-demoiselle'
   | 'brimstone' | 'peacock-butterfly' | 'red-admiral' | 'small-tortoiseshell' | 'cabbage-white' | 'swallowtail' | 'common-blue'
   | 'stag-beetle' | 'rose-chafer' | 'cockchafer' | 'violet-ground-beetle' | 'forest-dung-beetle' | 'spotted-longhorn'
   | 'seven-spot-ladybird' | 'two-spot-ladybird' | 'harlequin-ladybird'
-  | 'bumblebee' | 'marmalade-hoverfly' | 'great-green-bush-cricket' | 'firebug';
+  | 'bumblebee' | 'marmalade-hoverfly' | 'great-green-bush-cricket' | 'firebug'
+  // The open steppe's own.
+  | 'eastern-clouded-yellow' | 'russian-marbled-white' | 'scarce-swallowtail' | 'small-heath' | 'six-spot-burnet'
+  | 'spanish-fly' | 'hungarian-ground-beetle' | 'steppe-lethrus' | 'variegated-ladybird' | 'red-tailed-bumblebee'
+  | 'predatory-bush-cricket' | 'italian-locust' | 'field-cricket' | 'striped-shield-bug';
 
 export interface InsectSpec {
   kind: InsectKind; english: string; russian: string; latin: string;
@@ -56,6 +60,21 @@ export const insectSpecs: InsectSpec[] = [
   { kind: 'marmalade-hoverfly', english: 'Marmalade hoverfly', russian: 'Журчалка полосатая', latin: 'Episyrphus balteatus', group: 'hoverfly', habitat: 'meadow', count: 6, length: 0.011, scale: 3.0, body: '#d9731c', accent: '#17140f', mark: '#7a2a1a', flight: { speed: 2.6, hop: 5 } },
   { kind: 'great-green-bush-cricket', english: 'Great green bush-cricket', russian: 'Зелёный кузнечик', latin: 'Tettigonia viridissima', group: 'grasshopper', habitat: 'meadow', count: 5, length: 0.035, scale: 2.0, body: '#6fb23a', accent: '#8a5a2a', mark: '#c43a2a', flight: { speed: 1.6, hop: 4 } },
   { kind: 'firebug', english: 'Firebug', russian: 'Клоп-солдатик', latin: 'Pyrrhocoris apterus', group: 'bug', habitat: 'wood', count: 8, length: 0.01, scale: 3.0, body: '#d4261a', accent: '#17140f', mark: '#17140f', flight: { speed: 0, hop: 0 } },
+  // The steppe: butterflies and a burnet moth of the dry grass, beetles on the flowers and the bare ground, bumblebees, grasshoppers and a shield bug.
+  { kind: 'eastern-clouded-yellow', english: 'Eastern pale clouded yellow', russian: 'Желтушка степная', latin: 'Colias erate', group: 'butterfly', habitat: 'steppe', count: 7, length: 0.026, scale: 2.2, body: '#4a4a2a', accent: '#efd548', mark: '#17140f', flight: { speed: 2.7, hop: 14 } },
+  { kind: 'russian-marbled-white', english: 'Russian marbled white', russian: 'Пестроглазка русская', latin: 'Melanargia russiae', group: 'butterfly', habitat: 'steppe', count: 6, length: 0.028, scale: 2.2, body: '#2a2a2a', accent: '#f4f1e8', mark: '#17140f', flight: { speed: 2.0, hop: 10 } },
+  { kind: 'scarce-swallowtail', english: 'Scarce swallowtail', russian: 'Подалирий', latin: 'Iphiclides podalirius', group: 'butterfly', habitat: 'steppe', count: 3, length: 0.036, scale: 2.0, body: '#1d1a12', accent: '#f2ecb8', mark: '#2d5ea8', flight: { speed: 2.9, hop: 14 } },
+  { kind: 'small-heath', english: 'Small heath', russian: 'Сенница Памфил', latin: 'Coenonympha pamphilus', group: 'butterfly', habitat: 'steppe', count: 7, length: 0.015, scale: 2.6, body: '#5a4a30', accent: '#d9a050', mark: '#1a1410', flight: { speed: 1.7, hop: 7 } },
+  { kind: 'six-spot-burnet', english: 'Six-spot burnet', russian: 'Пестрянка таволговая', latin: 'Zygaena filipendulae', group: 'butterfly', habitat: 'steppe', count: 7, length: 0.019, scale: 2.5, body: '#16202c', accent: '#cc2a20', mark: '#16202c', flight: { speed: 1.5, hop: 7 } },
+  { kind: 'spanish-fly', english: 'Spanish fly', russian: 'Шпанская мушка', latin: 'Lytta vesicatoria', group: 'beetle', habitat: 'steppe', count: 4, length: 0.018, scale: 2.4, body: '#2fa05a', accent: '#1f6a3a', mark: '#d8e6c0', flight: { speed: 2.0, hop: 7 } },
+  { kind: 'hungarian-ground-beetle', english: 'Hungarian ground beetle', russian: 'Жужелица венгерская', latin: 'Carabus hungaricus', group: 'beetle', habitat: 'steppe', count: 5, length: 0.024, scale: 2.0, body: '#2a2f1a', accent: '#6a7a2a', mark: '#2a2f1a', flight: { speed: 0, hop: 0 } },
+  { kind: 'steppe-lethrus', english: 'Wingless dung beetle', russian: 'Лётрус бескрылый', latin: 'Lethrus apterus', group: 'beetle', habitat: 'steppe', count: 4, length: 0.02, scale: 2.3, body: '#14110f', accent: '#2a2420', mark: '#3a2a20', flight: { speed: 0, hop: 0 } },
+  { kind: 'variegated-ladybird', english: 'Variegated ladybird', russian: 'Божья коровка изменчивая', latin: 'Hippodamia variegata', group: 'ladybird', habitat: 'steppe', count: 6, length: 0.0045, scale: 3.6, body: '#e8541c', accent: '#17140f', mark: '#f0ece0', flight: { speed: 1.2, hop: 3 } },
+  { kind: 'red-tailed-bumblebee', english: 'Red-tailed bumblebee', russian: 'Шмель каменный', latin: 'Bombus lapidarius', group: 'bee', habitat: 'steppe', count: 6, length: 0.02, scale: 2.2, body: '#16120e', accent: '#241a14', mark: '#c8321c', flight: { speed: 2.0, hop: 10 } },
+  { kind: 'predatory-bush-cricket', english: 'Predatory bush-cricket', russian: 'Дыбка степная', latin: 'Saga pedo', group: 'grasshopper', habitat: 'steppe', count: 4, length: 0.075, scale: 1.5, body: '#9cc35a', accent: '#c8d890', mark: '#8a5a2a', flight: { speed: 0, hop: 0 } },
+  { kind: 'italian-locust', english: 'Italian locust', russian: 'Прус итальянский', latin: 'Calliptamus italicus', group: 'grasshopper', habitat: 'steppe', count: 7, length: 0.026, scale: 2.4, body: '#8a7a52', accent: '#b05a3a', mark: '#c43a2a', flight: { speed: 1.6, hop: 4 } },
+  { kind: 'field-cricket', english: 'Field cricket', russian: 'Сверчок полевой', latin: 'Gryllus campestris', group: 'grasshopper', habitat: 'steppe', count: 5, length: 0.024, scale: 2.4, body: '#16110d', accent: '#4a2a14', mark: '#c8a030', flight: { speed: 0, hop: 0 } },
+  { kind: 'striped-shield-bug', english: 'Striped shield bug', russian: 'Графозома полосатая', latin: 'Graphosoma lineatum', group: 'bug', habitat: 'steppe', count: 8, length: 0.011, scale: 3.0, body: '#d4261a', accent: '#17140f', mark: '#17140f', flight: { speed: 0, hop: 0 } },
 ];
 
 export const insectKinds = insectSpecs.map(spec => spec.kind);

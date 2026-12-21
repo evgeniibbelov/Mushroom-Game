@@ -20,6 +20,8 @@ export interface SavannaBirdRig extends BustardRig {
   neckChain: THREE.Bone[];
   /** Pitch the whole neck as one smooth curve: `pitch` (radians, + = down/forward) is shared out along the chain. Call after setting `neck.rotation.x`. */
   curveNeck: (pitch?: number) => void;
+  /** Flamingo only: left and right wing pivots (hidden until it flies); rotate `rotation.z` (mirrored per side) to flap. */
+  wings?: THREE.Group[];
 }
 
 /** Crocodile jaw angle (`jaw.rotation.x`, radians) that closes the mouth the scan shows open. `jaw.rotation.x = 0` is the scan's open pose. */
@@ -446,7 +448,24 @@ export function createSavannaBird(kind: SavannaBird): SavannaBirdRig | undefined
     root, body, neck: neckChain[0], head, tail, legs, stand, headRest: headAt.clone().sub(pivot), neckChain,
     curveNeck: (pitch = rig.neck.rotation.x) => { neckChain.forEach((bone, i) => { bone.rotation.x = pitch * (i === 0 ? 1 : 0.7); }); },
   };
+  if (kind === 'flamingo') rig.wings = addFlamingoWings(body, k);
+  if (kind === 'shoebill') rig.wings = addFlamingoWings(body, k, { semi: 1.0, chord: 0.34, inner: '#8896a2', outer: '#2c353d', shoulder: [0.14, 0.16, 0.02] });
   return rig;
+}
+
+/** Two folded-away wings for a flying flamingo: pink coverts shading to black flight feathers, each a thin blade out from the shoulder. */
+function addFlamingoWings(body: THREE.Bone, k: number, look: { semi: number; chord: number; inner: string; outer: string; shoulder: [number, number, number] } = { semi: 0.42, chord: 0.16, inner: '#e88c9c', outer: '#2a2326', shoulder: [0.1, 0.1, 0.02] }): THREE.Group[] {
+  const geometry = new THREE.SphereGeometry(1, 14, 8).scale(look.semi, 0.014, look.chord);
+  const position = geometry.getAttribute('position'), colours = new Float32Array(position.count * 3), pink = new THREE.Color(look.inner), black = new THREE.Color(look.outer), mix = new THREE.Color();
+  for (let i = 0; i < position.count; i++) { const reach = THREE.MathUtils.clamp((Math.abs(position.getX(i)) - look.semi * 0.25) / (look.semi * 0.75), 0, 1), trail = THREE.MathUtils.clamp(-position.getZ(i) / look.chord, 0, 1); mix.copy(pink).lerp(black, Math.max(smooth01(reach, 0.45, 1), trail * 0.8)); colours[i * 3] = mix.r; colours[i * 3 + 1] = mix.g; colours[i * 3 + 2] = mix.b; }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3));
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
+  void k;
+  return [-1, 1].map(side => {
+    const pivot = new THREE.Group(), blade = new THREE.Mesh(geometry, material);
+    blade.position.x = side * look.semi; blade.castShadow = true; pivot.add(blade); pivot.position.set(side * look.shoulder[0], look.shoulder[1], look.shoulder[2]); pivot.visible = false; body.add(pivot);
+    return pivot;
+  });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { maxTurnRate, turnPose, updateYawRate, viewerFacingOffset } from './turning';
 import type { AnimalInstance } from './wildlife';
 import { isLakeside, lakesideKinds } from './lakeside-types';
 import type { LakesideKind, LakesideModel } from './lakeside-types';
@@ -8,6 +9,7 @@ import { createPhotoLakesideMammal } from './wildlife-photo';
 import { hybridLakesideBird } from './bird-photo';
 import { buildBirdModels } from './lakeside-models-birds';
 import { HeronPrey } from './heron-hunt';
+import { birdWatch } from './bird-watch';
 
 /**
  * The lake's own animals: herons and egrets wading in the shallows, ducks, swans and a cygnet on the water, otters that swim and run along the
@@ -70,6 +72,8 @@ interface Creature {
   fold: number; flap: number; lift: number; neck: number; head: number; headYaw: number; jaw: number; pitch: number; roll: number; tipUp: number; sink: number;
   /** A heron's quarry while it hunts, and whether its strike has already landed. */
   prey?: HeronPrey; struck?: boolean;
+  /** Place among animals of its kind (how far to one side it looks when it faces the walker); smoothed turning rate and last heading (the feet shuffle while the body pivots). */
+  rank: number; yawRate: number; lastHeading: number;
   mother?: Creature; mate?: Creature; callAt: number; nextCallAt: number; stride: number; perch?: { x: number; z: number; y: number }; orbit?: number; notice: number;
 }
 
@@ -106,7 +110,7 @@ export class LakesideLife {
       model.group.traverse(object => { if (object.name && parts[object.name] === undefined) parts[object.name] = object; });
       const animal: AnimalInstance = { kind, mesh: model.group, mood: 'idle', direction: new THREE.Vector3(0, 0, 1), phase: random() * 6, home: new THREE.Vector3() };
       const creature: Creature = {
-        kind, archetype: archetypeOf(kind), animal, model, parts, x: 0, z: 0, y: 0, heading: random() * TAU, speed: 0, state: 'idle', timer: 0, phase: random() * TAU, seed: random() * 100,
+        kind, rank: index, yawRate: 0, lastHeading: 0, archetype: archetypeOf(kind), animal, model, parts, x: 0, z: 0, y: 0, heading: random() * TAU, speed: 0, state: 'idle', timer: 0, phase: random() * TAU, seed: random() * 100,
         fold: 1, flap: 0, lift: 0, neck: 0, head: 0, headYaw: 0, jaw: 0, pitch: 0, roll: 0, tipUp: 0, sink: 0, callAt: -99, nextCallAt: 6 + random() * 25, stride: 0, notice: 0,
       };
       if (kind === 'mute-swan' && !swan) swan = creature;
@@ -234,8 +238,8 @@ export class LakesideLife {
       // Hissing, croaking, quacking: the animal holds still, faces the walker and calls.
       if (animal.warning && c.state !== 'fly') {
         c.speed = approach(c.speed, 0, 6, delta);
-        const wanted = Math.atan2(viewer.x - c.x, viewer.z - c.z);
-        c.heading += Math.sign(angleDifference(wanted, c.heading)) * Math.min(Math.abs(angleDifference(wanted, c.heading)), 3 * delta);
+        const wanted = Math.atan2(viewer.x - c.x, viewer.z - c.z) + viewerFacingOffset(c.rank, c.seed);
+        c.heading += Math.sign(angleDifference(wanted, c.heading)) * Math.min(Math.abs(angleDifference(wanted, c.heading)), Math.min(3, maxTurnRate(c.archetype === 'walker' || c.archetype === 'otter' ? 0.8 : 0.5)) * delta);
         c.notice = approach(c.notice, 1, 6, delta);
         this.pose(c, delta); continue;
       }
@@ -244,8 +248,8 @@ export class LakesideLife {
       this.think(c, delta, viewer, distance, hooks);
       // A creature that has noticed the walker and is standing still turns to look at them.
       if (animal.mood === 'alert' && c.speed < 0.3 && !['fly', 'flee', 'dive', 'plunge', 'climb', 'circle', 'under', 'land', 'strike', 'stalk', 'freeze', 'swallow'].includes(c.state)) {
-        const wanted = Math.atan2(viewer.x - c.x, viewer.z - c.z);
-        c.heading += angleDifference(wanted, c.heading) * Math.min(1, delta * 2.5);
+        const wanted = Math.atan2(viewer.x - c.x, viewer.z - c.z) + viewerFacingOffset(c.rank, c.seed), limit = maxTurnRate(c.archetype === 'walker' || c.archetype === 'otter' ? 0.8 : 0.5) * delta;
+        c.heading += THREE.MathUtils.clamp(angleDifference(wanted, c.heading) * Math.min(1, delta * 2.5), -limit, limit);
       }
       this.pose(c, delta);
     }
@@ -570,7 +574,12 @@ export class LakesideLife {
 
   private pose(c: Creature, delta: number): void {
     const { parts, animal, kind } = c, mesh = animal.mesh, t = this.elapsed + c.seed;
+    c.yawRate = updateYawRate(c.yawRate, c.lastHeading, c.heading, delta); c.lastHeading = c.heading;
     const moving = c.speed > 0.05, flying = c.state === 'fly' || c.state === 'plunge' || c.state === 'circle' || (c.state === 'climb' && c.archetype !== 'otter') || (c.archetype === 'kingfisher' && c.state === 'dive');
+    const turn = turnPose({ yawRate: c.yawRate, speed: c.speed, length: c.archetype === 'walker' ? 0.8 : 0.5 });
+    // Turning on the spot, a land animal shuffles its feet round instead of spinning on frozen legs.
+    const pivoting = turn.pivot && !flying && c.archetype !== 'floater' && !(c.archetype === 'otter' && this.inWater(c)), pivotAmp = pivoting ? turn.stepScale * 0.6 : 0;
+    if (pivoting) c.stride += delta * turn.phaseRate;
     c.stride += delta * c.speed * (c.archetype === 'wader' ? 2.4 : c.archetype === 'ground-bird' ? 5 : c.archetype === 'otter' ? 4.5 : 3.2);
     let y = c.archetype === 'osprey' ? c.y : c.y;
     let pitch = c.pitch, roll = c.roll;
@@ -584,8 +593,14 @@ export class LakesideLife {
     }
     if (c.archetype === 'floater' && c.tipUp > 0) { pitch = c.tipUp * 1.15; y -= c.tipUp * 0.05; }
     if (c.archetype === 'osprey' || flying) roll += Math.sin(t * 0.9) * 0.04;
+    // Watching the walker, a bird sways and cocks its head, nods, shifts from foot to foot and hops a little.
+    const hunting = c.state === 'stalk' || c.state === 'freeze' || c.state === 'strike' || c.state === 'swallow' || c.state === 'dive' || c.state === 'under';
+    const isBirdKind = c.archetype === 'wader' || c.archetype === 'floater' || c.archetype === 'ground-bird' || c.archetype === 'kingfisher';
+    const watch = birdWatch(t, c.seed, isBirdKind && !flying && !hunting && c.speed < 0.3 ? Math.min(1, c.notice * 1.4) : 0);
+    if (watch.sway) roll += watch.sway * (wet ? 0.4 : 1);
+    if (!wet && !flying && (c.archetype === 'ground-bird' || c.archetype === 'kingfisher')) y += watch.hop;
     mesh.position.set(c.x, y, c.z);
-    mesh.rotation.set(pitch, c.heading, roll);
+    mesh.rotation.set(pitch, c.heading + (c.archetype === 'ground-bird' ? watch.shuffle : 0), roll);
     animal.direction.set(Math.sin(c.heading), 0, Math.cos(c.heading));
 
     // Wings: open and flapping in flight, folded back along the body otherwise.
@@ -602,14 +617,19 @@ export class LakesideLife {
     if (parts.legL || parts.legR) {
       const bird = c.archetype !== 'otter' && c.archetype !== 'walker';
       if (bird) {
-        const swing = flying ? 0 : Math.sin(c.stride * TAU) * (c.archetype === 'wader' ? 0.45 : 0.6) * Math.min(1, c.speed * 2 + 0.01) * (wet ? 0.3 : 1);
+        const swing = flying ? 0 : Math.sin(c.stride * TAU) * (c.archetype === 'wader' ? 0.45 : 0.6) * Math.max(Math.min(1, c.speed * 2 + 0.01), pivotAmp) * (wet ? 0.3 : 1);
         for (const [name, side] of [['legL', 1], ['legR', -1]] as const) { const leg = parts[name]; if (leg) leg.rotation.x = flying ? (kind === 'grey-heron' || kind === 'great-egret' ? 1.3 : 1.0) : swing * side; }
-        if (parts.shinL || parts.shinR) { const bend = flying ? 0 : Math.max(0, Math.sin(c.stride * TAU)) * 0.4 * Math.min(1, c.speed * 2); if (parts.shinL) parts.shinL.rotation.x = -bend; if (parts.shinR) parts.shinR.rotation.x = -Math.max(0, -Math.sin(c.stride * TAU)) * 0.4 * Math.min(1, c.speed * 2); }
+        if (parts.shinL || parts.shinR) { const bend = flying ? 0 : Math.max(0, Math.sin(c.stride * TAU)) * 0.4 * Math.max(Math.min(1, c.speed * 2), pivotAmp); if (parts.shinL) parts.shinL.rotation.x = -bend; if (parts.shinR) parts.shinR.rotation.x = -Math.max(0, -Math.sin(c.stride * TAU)) * 0.4 * Math.max(Math.min(1, c.speed * 2), pivotAmp); }
+        if (!wet && !flying && (watch.stepL || watch.stepR)) {
+          // Weight shifting: one foot comes up and forward, the shin folds, and the foot goes down again.
+          if (parts.legL) parts.legL.rotation.x += watch.stepL * 0.45; if (parts.legR) parts.legR.rotation.x += watch.stepR * 0.45;
+          if (parts.shinL) parts.shinL.rotation.x -= watch.stepL * 0.7; if (parts.shinR) parts.shinR.rotation.x -= watch.stepR * 0.7;
+        }
         if (wet && parts.feetL) parts.feetL.rotation.x = Math.sin(t * 3) * 0.3;
       }
     }
     if (parts.legFL) {
-      const amplitude = Math.min(1, c.speed / 1.5) * (c.speed > 2.5 ? 0.9 : 0.55), swing = Math.sin(c.stride * TAU);
+      const amplitude = Math.max(Math.min(1, c.speed / 1.5), pivotAmp) * (c.speed > 2.5 ? 0.9 : 0.55), swing = Math.sin(c.stride * TAU);
       const set = (part: THREE.Object3D | undefined, value: number) => { if (part) part.rotation.x = value; };
       if (wet) { const paddle = Math.sin(t * 6) * 0.5; set(parts.legFL, paddle); set(parts.legBR, paddle); set(parts.legFR, -paddle); set(parts.legBL, -paddle); }
       else { set(parts.legFL, swing * amplitude); set(parts.legBR, swing * amplitude); set(parts.legFR, -swing * amplitude); set(parts.legBL, -swing * amplitude); }
@@ -634,15 +654,18 @@ export class LakesideLife {
     } else if (c.archetype === 'walker' || c.archetype === 'otter') {
       const sniff = c.state === 'forage' ? 0.35 + Math.sin(t * 5) * 0.06 : 0; head = sniff + alert * 0.05;
     }
+    if (!flying) { yaw += watch.yaw; neck += watch.nod * 0.5; head += watch.nod; }
+    yaw += flying ? 0 : turn.headLead;
     c.neck = approach(c.neck, neck, 8, delta); c.head = approach(c.head, head, 8, delta); c.headYaw = approach(c.headYaw, yaw, 4, delta);
     if (parts.neck) parts.neck.rotation.x = c.neck;
-    if (parts.head) { parts.head.rotation.x = c.head; parts.head.rotation.y = c.headYaw; }
+    if (parts.head) { parts.head.rotation.x = c.head; parts.head.rotation.y = c.headYaw; parts.head.rotation.z = approach(parts.head.rotation.z, flying ? 0 : watch.tilt, 6, delta); }
     if (parts.jaw) {
       // Watching the walker, a bird opens its beak now and then, as if about to call.
       const gape = alert > 0.3 && !flying ? Math.max(0, Math.sin(t * 1.9)) ** 5 * 0.35 : 0;
       const swallowing = c.state === 'swallow' ? Math.max(0, Math.sin(t * 9)) * 0.45 : c.state === 'strike' ? 0.4 : 0;
       parts.jaw.rotation.x = Math.max(calling * (c.archetype === 'walker' ? 0.7 : 0.55), gape, swallowing);
     }
+    if (parts.tail && !flying) parts.tail.rotation.y = turn.tailSwing;
     if (parts.tail) parts.tail.rotation.x = c.archetype === 'otter' ? Math.sin(t * 3) * 0.1 : c.archetype === 'floater' ? (c.tipUp > 0 ? 0.3 : Math.sin(t * 5) * (calling ? 0.2 : 0.02)) : Math.sin(t * 1.5) * 0.05 + (flying ? 0.2 : 0);
     if (parts.body && c.archetype === 'walker' && moving) parts.body.rotation.z = Math.sin(c.stride * TAU) * 0.04;
     if (c.prey) this.posePrey(c, delta);

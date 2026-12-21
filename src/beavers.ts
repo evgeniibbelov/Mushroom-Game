@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loft, st } from './animal-models';
+import { turnPose, updateYawRate } from './turning';
 import type { AnimalInstance } from './wildlife';
 
 /**
@@ -34,7 +35,7 @@ const hasCanvas = () => typeof document !== 'undefined';
 // --- The dam ---------------------------------------------------------------------------------------------------------
 
 export interface DamPiece { x: number; y: number; z: number; yaw: number; roll: number; length: number; radius: number; layer: number; key: number; tint: number }
-const layerStep = 0.09, openGap = 28;
+const layerStep = 0.065, openGap = 28;
 
 /**
  * Every stick of the finished dam, in the order the beavers add them.
@@ -43,18 +44,19 @@ const layerStep = 0.09, openGap = 28;
  */
 export function planDam(field: BeaverField, seed = 31): DamPiece[] {
   const random = generator(seed), zd = field.damZ, cx = field.center(zd), pieces: DamPiece[] = [];
-  const left = -(field.edge(zd, -1) + 1.4), right = field.edge(zd, 1) + 1.4, middle = (left + right) / 2, half = (right - left) / 2, layers = 15;
+  const left = -(field.edge(zd, -1) + 2.2), right = field.edge(zd, 1) + 2.2, middle = (left + right) / 2, half = (right - left) / 2, layers = 20;
   for (let layer = 0; layer < layers; layer++) {
-    const rise = layer / (layers - 1), thickness = 2.4 - 1.6 * rise, rows = Math.max(2, Math.round(thickness / 0.3));
+    const rise = layer / (layers - 1), thickness = 2.4 - 1.6 * rise, rows = Math.max(3, Math.round(thickness / 0.2));
     for (let row = 0; row < rows; row++) {
       let x = left + random() * 0.6 + ((layer + row) % 2) * 0.55;
       while (x < right) {
-        const length = 1.0 + random() * 0.9, centre = x + length / 2, radius = 0.035 + random() * 0.045;
-        x += length * 0.78;
+        // Mostly sticks and poles, now and then a whole trunk laid along the base.
+        const trunk = layer < 9 && Math.abs(x + 1.5 - middle) < half * 0.7 && random() < 0.16, length = trunk ? 1.8 + random() * 1.4 : 1.0 + random() * 0.9, centre = x + length / 2, radius = trunk ? 0.085 + random() * 0.05 : 0.03 + random() * 0.05;
+        x += length * (trunk ? 0.6 : 0.62);
         const u = (centre - middle) / half, crest = field.crest - 0.16 * u * u;
         const ground = Math.max(field.ground(cx + centre - length / 2, zd), field.ground(cx + centre, zd), field.ground(cx + centre + length / 2, zd));
         const y = ground + 0.03 + radius + layer * layerStep;
-        if (y + radius > crest) continue;
+        if (layer > 0 && y + radius > crest) continue;
         // Sloping, bowed footprint: the upstream face (higher z) is gentle, the crest sits on the downstream side of the base.
         const z = zd + 0.9 * (1 - u * u) - (0.45 * rise) + thickness / 2 - (row + 0.5) * thickness / rows + (random() - 0.5) * 0.14;
         pieces.push({
@@ -108,21 +110,22 @@ class Dam {
     this.group.name = 'Beaver dam';
     const barkMap = barkTexture(), bark = new THREE.MeshStandardMaterial({ color: '#ffffff', map: barkMap, roughness: 0.92 });
     this.sticks = new THREE.InstancedMesh(stickGeometry(), bark, pieces.length);
-    this.twigs = new THREE.InstancedMesh(stickGeometry(), new THREE.MeshStandardMaterial({ color: '#8f7d5c', roughness: 0.95 }), pieces.length * 3);
-    this.mud = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ color: '#6b5a44', roughness: 1 }), pieces.length);
+    this.twigs = new THREE.InstancedMesh(stickGeometry(), new THREE.MeshStandardMaterial({ color: '#8f7d5c', roughness: 0.95 }), pieces.length * 7);
+    this.mud = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ color: '#4a3d2c', roughness: 1 }), pieces.length);
     const random = generator(5), object = new THREE.Object3D();
     pieces.forEach((piece, index) => {
       object.position.set(piece.x, piece.y, piece.z); object.rotation.set(0, piece.yaw, piece.roll, 'YZX'); object.scale.set(piece.length, piece.radius, piece.radius); object.updateMatrix();
       this.matrices.push(object.matrix.clone());
       this.sticks.setColorAt(index, barkTints[Math.floor(piece.tint * barkTints.length)]);
       const spare: THREE.Matrix4[] = [];
-      for (let twig = 0; twig < 3; twig++) {
-        const along = (random() - 0.5) * piece.length * 0.8, yaw = piece.yaw + (random() - 0.5) * 2.2, lift = 0.05 + random() * 0.45;
-        object.position.set(piece.x + Math.cos(piece.yaw) * along, piece.y + 0.02, piece.z - Math.sin(piece.yaw) * along); object.rotation.set(0, yaw, lift, 'YZX'); object.scale.set(0.2 + random() * 0.3, 0.011, 0.011); object.updateMatrix();
+      for (let twig = 0; twig < 7; twig++) {
+        // Brush poking out of the mound in every direction: short twigs and longer branches, some standing well up from the surface.
+        const along = (random() - 0.5) * piece.length * 0.9, yaw = piece.yaw + (random() - 0.5) * 3.4, lift = 0.05 + random() * 0.9;
+        object.position.set(piece.x + Math.cos(piece.yaw) * along, piece.y + 0.02, piece.z - Math.sin(piece.yaw) * along); object.rotation.set(0, yaw, lift, 'YZX'); object.scale.set(0.2 + random() * 0.55, 0.011 + random() * 0.008, 0.011 + random() * 0.008); object.updateMatrix();
         spare.push(object.matrix.clone());
       }
       this.twigMatrices.push(spare);
-      object.position.set(piece.x + (random() - 0.5) * 0.4, piece.y - piece.radius * 0.4, piece.z + (random() - 0.5) * 0.3); object.rotation.set(0, random() * 6, 0); object.scale.set(0.12 + random() * 0.14, 0.022 + random() * 0.02, 0.09 + random() * 0.1); if (piece.layer > 3) object.scale.multiplyScalar(0.001); object.updateMatrix();
+      object.position.set(piece.x + (random() - 0.5) * 0.4, piece.y - piece.radius * 0.2, piece.z + (random() - 0.5) * 0.4); object.rotation.set(0, random() * 6, 0); object.scale.set(0.14 + random() * 0.18, 0.03 + random() * 0.03, 0.1 + random() * 0.12); object.updateMatrix();
       this.mudMatrices.push(object.matrix.clone());
     });
     for (const mesh of [this.sticks, this.twigs, this.mud]) { mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false; this.group.add(mesh); }
@@ -248,36 +251,59 @@ function buildBeaver(): THREE.Group {
   const root = new THREE.Group(); root.name = 'Eurasian beaver';
   const pivot = new THREE.Group(); pivot.name = 'pivot'; pivot.position.set(0, 0, -0.1);
   const rig = new THREE.Group(); rig.position.z = 0.1; pivot.add(rig); root.add(pivot);
-  const fur = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.92 });
-  const coat: (t: number, n: THREE.Vector3, out: THREE.Color) => void = (t, n, out) => { out.multiplyScalar(0.94 + 0.08 * Math.sin(n.x * 23 + n.z * 17 + t * 41) * Math.cos(n.y * 29 + t * 13)); };
-  const body = new THREE.Mesh(loft([st(0, 0.15, -0.34, 0.07, 0.06), st(0, 0.19, -0.2, 0.15, 0.14), st(0, 0.21, 0, 0.185, 0.17), st(0, 0.225, 0.18, 0.165, 0.16), st(0, 0.245, 0.32, 0.12, 0.12)], { radial: 16, steps: 5, capStart: 0.7, color: '#5b3d26', belly: '#7e5d3d', tint: coat }), fur);
+  const fur = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.94 });
+  // Guard hairs and clumping: the coat darkens and lightens in streaks that run along the body.
+  const coat: (t: number, n: THREE.Vector3, out: THREE.Color) => void = (t, n, out) => { out.multiplyScalar(0.9 + 0.14 * Math.sin(n.x * 31 + n.z * 23 + t * 57) * Math.cos(n.y * 37 + t * 19) + 0.05 * Math.sin(t * 130 + n.x * 9)); };
+  const colour = (color: string, belly: string) => ({ color, belly, tint: coat });
+  // A body of one piece: rump, barrel, shoulders and a thick neck that runs on into the head, so no gap shows between them.
+  const body = new THREE.Mesh(loft([st(0, 0.14, -0.35, 0.065, 0.06), st(0, 0.185, -0.22, 0.15, 0.14), st(0, 0.21, -0.04, 0.19, 0.175), st(0, 0.225, 0.14, 0.175, 0.17), st(0, 0.245, 0.29, 0.14, 0.14), st(0, 0.255, 0.38, 0.112, 0.112)], { radial: 18, steps: 5, capStart: 0.7, capEnd: 0.4, ...colour('#5b3d26', '#86653f') }), fur);
   body.castShadow = true; rig.add(body);
-  const head = new THREE.Group(); head.name = 'head'; head.position.set(0, 0.27, 0.32); rig.add(head);
-  const skull = new THREE.Mesh(loft([st(0, 0, 0, 0.11, 0.1), st(0, -0.005, 0.1, 0.12, 0.1), st(0, -0.025, 0.2, 0.09, 0.075), st(0, -0.04, 0.265, 0.058, 0.052)], { radial: 14, steps: 5, capStart: 0.5, capEnd: 0.7, color: '#523620', belly: '#6e4e32', tint: coat }), fur);
+  const head = new THREE.Group(); head.name = 'head'; head.position.set(0, 0.265, 0.33); rig.add(head);
+  // Skull and cheeks, a blunt tapering muzzle; it starts well back inside the neck.
+  const skull = new THREE.Mesh(loft([st(0, 0, -0.07, 0.105, 0.098), st(0, 0.004, 0.03, 0.12, 0.108), st(0, 0, 0.12, 0.103, 0.094), st(0, -0.02, 0.2, 0.072, 0.068), st(0, -0.033, 0.255, 0.05, 0.05)], { radial: 16, steps: 5, capEnd: 0.6, ...colour('#523620', '#7a5a3a') }), fur);
   skull.castShadow = true; head.add(skull);
-  const dark = new THREE.MeshStandardMaterial({ color: '#1b1511', roughness: 0.5 }), eyeMat = new THREE.MeshStandardMaterial({ color: '#050403', roughness: 0.1 }), glintMat = new THREE.MeshBasicMaterial({ color: '#f4efe6' });
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), dark); nose.scale.set(1.1, 0.8, 0.8); nose.position.set(0, -0.034, 0.318); head.add(nose);
+  const blob = (rx: number, ry: number, rz: number, color: string, jitter = 0): THREE.Mesh => {
+    const geometry = new THREE.SphereGeometry(1, 14, 10); geometry.scale(rx, ry, rz);
+    const mesh = new THREE.Mesh(withColor(geometry, new THREE.Color(color), jitter, generator(Math.round(rx * 9973 + rz * 331))), fur); mesh.castShadow = true; return mesh;
+  };
+  const dark = new THREE.MeshStandardMaterial({ color: '#1b1511', roughness: 0.45 }), eyeMat = new THREE.MeshStandardMaterial({ color: '#050403', roughness: 0.1 }), glintMat = new THREE.MeshBasicMaterial({ color: '#f4efe6' });
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.024, 12, 8), dark); nose.scale.set(1.15, 0.8, 0.85); nose.position.set(0, -0.026, 0.292); head.add(nose);
   for (const side of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), dark); ear.scale.set(0.55, 1.1, 1); ear.position.set(side * 0.074, 0.085, 0.045); ear.rotation.z = -side * 0.4; head.add(ear);
-    // The skull is ~0.105 wide here, so the eye must sit on the surface (it used to be buried inside the head); a glint makes it read as an eye.
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.019, 12, 8), eyeMat); eye.position.set(side * 0.099, 0.03, 0.13); head.add(eye);
-    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.0055, 6, 5), glintMat); glint.position.set(side * 0.113, 0.04, 0.14); head.add(glint);
+    // Small furry round ears set low on the sides of the head, a pale rim inside.
+    const ear = blob(0.026, 0.03, 0.012, '#4a2f1d'); ear.position.set(side * 0.085, 0.07, -0.005); ear.rotation.set(0, side * 0.9, side * 0.3); head.add(ear);
+    // The eye sits on the surface of the skull, small and dark, with a glint.
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.014, 12, 8), eyeMat); eye.position.set(side * 0.099, 0.032, 0.115); head.add(eye);
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.0042, 6, 5), glintMat); glint.position.set(side * 0.1065, 0.039, 0.122); head.add(glint);
+    // A heavy brow and plump muzzle sides.
+    const brow = blob(0.03, 0.014, 0.05, '#4a3020'); brow.position.set(side * 0.082, 0.052, 0.115); brow.rotation.y = side * 0.25; head.add(brow);
+    const cheek = blob(0.04, 0.045, 0.07, '#6a4a30'); cheek.position.set(side * 0.055, -0.04, 0.2); head.add(cheek);
+    // Whiskers.
+    for (let k = 0; k < 4; k++) {
+      const whisker = new THREE.Mesh(new THREE.CylinderGeometry(0.0006, 0.0003, 0.1, 3), new THREE.MeshStandardMaterial({ color: '#cfc6b4', roughness: 0.6 }));
+      whisker.geometry.translate(0, 0.05, 0); whisker.position.set(side * 0.03, -0.03 + (k % 2) * 0.014, 0.265 - k * 0.008); whisker.rotation.set(Math.PI / 2 - 0.35 + k * 0.17, 0, -side * (1.1 + k * 0.1) + Math.PI / 2 * 0); whisker.rotation.z = -side * (1.15 + k * 0.1); head.add(whisker);
+    }
   }
   // Orange incisors: the beaver's one conspicuous feature, set just under the muzzle.
   const incisor = new THREE.MeshStandardMaterial({ color: '#c8651f', roughness: 0.4 });
-  for (const side of [-1, 1]) { const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.034, 0.01), incisor); tooth.position.set(side * 0.0085, -0.082, 0.285); head.add(tooth); }
-  const jaw = new THREE.Group(); jaw.name = 'jaw'; jaw.position.set(0, -0.06, 0.12); head.add(jaw);
-  const chin = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshStandardMaterial({ color: '#6e4e32', roughness: 0.95 })); chin.scale.set(0.05, 0.03, 0.1); chin.position.set(0, -0.012, 0.11); jaw.add(chin);
-  const held = new THREE.Group(); held.name = 'held'; held.position.set(0, -0.075, 0.27); head.add(held);
+  for (const side of [-1, 1]) { const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.034, 0.01), incisor); tooth.position.set(side * 0.0085, -0.07, 0.272); head.add(tooth); }
+  const jaw = new THREE.Group(); jaw.name = 'jaw'; jaw.position.set(0, -0.055, 0.1); head.add(jaw);
+  const chin = blob(0.05, 0.03, 0.085, '#7a5a3a'); chin.position.set(0, -0.014, 0.085); jaw.add(chin);
+  const held = new THREE.Group(); held.name = 'held'; held.position.set(0, -0.07, 0.262); head.add(held);
   const limb = (name: string, x: number, y: number, z: number, build: (group: THREE.Group) => void) => { const group = new THREE.Group(); group.name = name; group.position.set(x, y, z); build(group); rig.add(group); return group; };
-  const paws = new THREE.MeshStandardMaterial({ color: '#3b2a1d', roughness: 0.85 });
-  const arm = (name: string, side: number) => limb(name, side * 0.115, 0.13, 0.22, group => {
-    const upper = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), fur); upper.scale.set(0.04, 0.085, 0.045); upper.position.y = -0.05; group.add(upper);
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), paws); hand.scale.set(0.03, 0.02, 0.045); hand.position.set(0, -0.125, 0.02); group.add(hand);
+  const paws = new THREE.MeshStandardMaterial({ color: '#34261b', roughness: 0.85 });
+  const arm = (name: string, side: number) => limb(name, side * 0.12, 0.14, 0.21, group => {
+    // Slim forelimb: furred up to the wrist, then a bare dark hand with fingers and claws.
+    const upper = new THREE.Mesh(loft([st(0, 0.01, 0, 0.046, 0.05), st(0, -0.06, 0.005, 0.034, 0.034), st(0, -0.115, 0.012, 0.023, 0.025)], { radial: 10, steps: 3, capStart: 0.6, ...colour('#523620', '#6e4e32') }), fur);
+    upper.castShadow = true; group.add(upper);
+    const hand = new THREE.Mesh(loft([st(0, -0.11, 0.012, 0.022, 0.015), st(0, -0.13, 0.04, 0.03, 0.012), st(0, -0.135, 0.065, 0.028, 0.008)], { radial: 8, steps: 3, capEnd: 0.8 }), paws); group.add(hand);
+    for (let finger = -1; finger <= 1; finger++) { const claw = new THREE.Mesh(new THREE.ConeGeometry(0.004, 0.018, 5), dark); claw.position.set(finger * 0.011, -0.137, 0.08); claw.rotation.x = Math.PI / 2; group.add(claw); }
   });
-  const leg = (name: string, side: number) => limb(name, side * 0.135, 0.12, -0.13, group => {
-    const thigh = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), fur); thigh.scale.set(0.08, 0.1, 0.12); thigh.position.y = -0.02; group.add(thigh);
-    const foot = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 6), paws); foot.scale.set(0.07, 0.016, 0.15); foot.position.set(side * 0.005, -0.112, 0.08); group.add(foot);
+  const leg = (name: string, side: number) => limb(name, side * 0.135, 0.125, -0.13, group => {
+    // A heavy haunch, a short shin and a long, flat, webbed hind foot.
+    const thigh = blob(0.085, 0.11, 0.135, '#523620'); thigh.position.y = -0.015; group.add(thigh);
+    const shin = new THREE.Mesh(loft([st(0, -0.05, 0.02, 0.045, 0.05), st(0, -0.1, 0.045, 0.026, 0.026)], { radial: 8, steps: 2, ...colour('#4a3020', '#5e4430') }), fur); group.add(shin);
+    const foot = new THREE.Mesh(loft([st(side * 0.004, -0.108, 0.04, 0.022, 0.012), st(side * 0.006, -0.116, 0.115, 0.05, 0.008), st(side * 0.006, -0.118, 0.185, 0.058, 0.006)], { radial: 10, steps: 4, capEnd: 0.5 }), paws);
+    foot.castShadow = true; group.add(foot);
   });
   const armL = arm('armL', 1), armR = arm('armR', -1), legL = leg('legL', 1), legR = leg('legR', -1);
   const tail = limb('tail', 0, 0.11, -0.33, group => {
@@ -318,6 +344,8 @@ export interface Beaver {
   carry: THREE.Group | null; piece: number; swimming: boolean; hidden: boolean; fleeing: boolean; index: number;
   /** True when the stick being fetched is a meal rather than building material. */
   food: boolean;
+  /** Smoothed turning rate and last frame's heading: a beaver that pivots on land shuffles its feet. */
+  yawRate?: number; lastHeading?: number;
 }
 
 export class BeaverLife {
@@ -656,7 +684,10 @@ export class BeaverLife {
     const rate = delta > 0 ? 6 : 100;
     beaver.rear = approach(beaver.rear, target.rear, rate, delta || 1); beaver.sink = approach(beaver.sink, target.sink, rate, delta || 1);
     beaver.arms = approach(beaver.arms, target.arms, rate, delta || 1); beaver.headDown = approach(beaver.headDown, target.headDown, rate, delta || 1); beaver.chew = approach(beaver.chew, target.chew, rate, delta || 1);
-    const walk = !wet && mode === 'walk' ? Math.min(1, beaver.speed / 0.6) : 0, swing = Math.sin(beaver.phase) * walk;
+    beaver.yawRate = updateYawRate(beaver.yawRate ?? 0, beaver.lastHeading ?? beaver.heading, beaver.heading, delta); beaver.lastHeading = beaver.heading;
+    const turn = turnPose({ yawRate: beaver.yawRate, speed: beaver.speed, length: 0.8 }), pivoting = !wet && turn.pivot && beaver.rear < 0.3 && mode !== 'dive';
+    if (pivoting && delta > 0) beaver.phase += delta * turn.phaseRate * Math.PI * 2;
+    const walk = !wet && mode === 'walk' ? Math.min(1, beaver.speed / 0.6) : 0, swing = Math.sin(beaver.phase) * Math.max(walk, pivoting ? turn.stepScale * 0.6 : 0);
     mesh.position.set(beaver.x, beaver.y, beaver.z); mesh.rotation.y = beaver.heading;
     // Hop and bob while walking, gentle roll when swimming.
     mesh.rotation.z = wet ? Math.sin(t * 1.3) * 0.02 : swing * 0.05;
@@ -665,7 +696,7 @@ export class BeaverLife {
     rig.pivot.rotation.x = -beaver.rear + (mode === 'swim' && beaver.speed > 0.5 ? 0.04 : 0);
     const chew = beaver.chew * Math.abs(Math.sin(t * (mode === 'cut' || mode === 'gnaw' ? 13 : 9)));
     rig.head.rotation.x = beaver.headDown + beaver.rear * 0.0 + (mode === 'gnaw' ? Math.sin(t * 6.5) * 0.12 * beaver.chew : 0) + (mode === 'sit' ? Math.sin(t * 4.5) * 0.06 * beaver.chew : 0) - beaver.rear * 0.25;
-    rig.head.rotation.y = mode === 'sit' ? Math.sin(t * 0.9) * 0.18 : mode === 'watch' ? Math.sin(t * 0.7) * 0.2 : mode === 'gnaw' ? Math.sin(t * 6.5 + 1) * 0.07 * beaver.chew : 0;
+    rig.head.rotation.y = (mode === 'sit' ? Math.sin(t * 0.9) * 0.18 : mode === 'watch' ? Math.sin(t * 0.7) * 0.2 : mode === 'gnaw' ? Math.sin(t * 6.5 + 1) * 0.07 * beaver.chew : 0) + turn.headLead;
     rig.jaw.rotation.x = chew * 0.32;
     rig.armL.rotation.x = -beaver.arms + swing * 0.5 + (mode === 'place' ? Math.sin(t * 5) * 0.2 : mode === 'cut' ? Math.sin(t * 7) * 0.2 : 0);
     rig.armR.rotation.x = -beaver.arms - swing * 0.5 + (mode === 'place' ? Math.sin(t * 5 + 1) * 0.2 : 0);
@@ -680,7 +711,7 @@ export class BeaverLife {
       tailPitch = 0.1 + lift * 1.15 - (slapAge > 0.35 ? 0.1 : 0); tailY += lift * 0.12;
       if (!beaver.fleeing && slapAge >= 0.25 && slapAge - delta < 0.25) this.disturb?.(beaver.x - Math.sin(beaver.heading) * 0.35, beaver.z - Math.cos(beaver.heading) * 0.35, 1.4);
     }
-    rig.tail.rotation.x = approach(rig.tail.rotation.x, tailPitch, delta > 0 ? 14 : 100, delta || 1); rig.tail.position.y = tailY;
+    rig.tail.rotation.x = approach(rig.tail.rotation.x, tailPitch, delta > 0 ? 14 : 100, delta || 1); rig.tail.position.y = tailY; rig.tail.rotation.y = approach(rig.tail.rotation.y, turn.tailSwing, delta > 0 ? 10 : 100, delta || 1);
     beaver.wake -= delta;
     if (wading && beaver.speed > 0.2 && beaver.wake <= 0) { this.disturb?.(beaver.x - Math.sin(beaver.heading) * 0.2, beaver.z - Math.cos(beaver.heading) * 0.2, 0.28 + beaver.speed * 0.2); beaver.wake = 0.45; }
     // A carried stick rides across the mouth; while placed it is positioned by the step logic.

@@ -23,10 +23,28 @@ function texture(draw: (context: CanvasRenderingContext2D, size: number) => void
   return result;
 }
 
+
+/** Honeycomb pattern of a morel cap on a wrapping 20 x 9 grid of jittered cells: how close (0-1) a point is to a ridge, and a tone for its pit. */
+function morelCell(u: number, v: number): { ridge: number; tone: number } {
+  const cols = 20, rows = 9, x = u * cols, y = v * rows * 1;
+  const cx = Math.floor(x), cy = Math.floor(y);
+  let first = Infinity, second = Infinity, tone = 0.5;
+  const jitter = (a: number, b: number, k: number) => { const value = Math.sin(a * 127.1 + b * 311.7 + k * 74.7) * 43758.5453; return value - Math.floor(value); };
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    const gx = cx + dx, gy = cy + dy, wrapped = ((gx % cols) + cols) % cols;
+    const px = gx + 0.2 + jitter(wrapped, gy, 1) * 0.6, py = gy + 0.2 + jitter(wrapped, gy, 2) * 0.6;
+    // Pits are taller than wide.
+    const distance = Math.hypot(x - px, (y - py) * 0.72);
+    if (distance < first) { second = first; first = distance; tone = jitter(wrapped, gy, 3); } else if (distance < second) second = distance;
+  }
+  const edge = second - first;
+  return { ridge: 1 - Math.min(1, Math.max(0, (edge - 0.02) / 0.2)), tone };
+}
+
 const mushroomTemplates = new Map<string, THREE.Group>();
 
 /** Cap families whose young fruiting bodies look clearly different: a closed, rounded button instead of a spread cap. */
-export const hasYoungForm = (kind: MushroomKind): boolean => kind !== 'chanterelle' && ['bolete', 'amanita', 'parasol', 'bell', 'round', 'russula'].includes(species[kind].shape);
+export const hasYoungForm = (kind: MushroomKind): boolean => kind !== 'chanterelle' && ['bolete', 'amanita', 'parasol', 'bell', 'round', 'russula', 'morel'].includes(species[kind].shape);
 
 interface CustomProfile { stem?: number[][]; cap?: number[][]; ring?: [number, number]; }
 
@@ -45,6 +63,10 @@ const customProfiles: Partial<Record<MushroomKind, CustomProfile>> = {
     ring: [0.04, 0.135],
   },
   'devils-bolete': { stem: [[0, 0], [0.06, 0], [0.08, 0.05], [0.075, 0.12], [0.05, 0.22], [0.04, 0.27], [0, 0.28]] },
+  morel: {
+    stem: [[0, 0], [0.037, 0], [0.045, 0.03], [0.039, 0.09], [0.034, 0.17], [0.032, 0.235], [0.03, 0.27], [0, 0.275]],
+    cap: [[0, 0.22], [0.045, 0.222], [0.075, 0.24], [0.092, 0.3], [0.094, 0.38], [0.079, 0.46], [0.045, 0.53], [0, 0.565]],
+  },
   'honey-fungus': {
     stem: [[0, 0], [0.018, 0], [0.02, 0.05], [0.017, 0.15], [0.016, 0.2], [0, 0.205]],
     cap: [[0.02, 0.185], [0.045, 0.19], [0.08, 0.2], [0.1, 0.215], [0.097, 0.232], [0.07, 0.255], [0.035, 0.27], [0.012, 0.278], [0, 0.28]],
@@ -99,17 +121,16 @@ function capMushroom(kind: MushroomKind, young = false): THREE.Group {
       }
     }
     if (family === 'morel') {
-      for (let row = 0; row < 17; row++) for (let column = 0; column < 20; column++) {
-        const x = (column + (row % 2) * 0.5) * size / 20;
-        const y = row * size / 17;
-        context.fillStyle = '#4c3824';
-        context.strokeStyle = '#d9b77d';
-        context.lineWidth = 5;
-        context.beginPath();
-        context.ellipse(x, y, 9 + random() * 3, 11 + random() * 4, random() * 0.4, 0, Math.PI * 2);
-        context.fill();
-        context.stroke();
+      // Honeycomb: deep, irregular pits (darker toward their centres) walled off by pale, narrow ridges.
+      const image = context.getImageData?.(0, 0, size, size), ridge = new THREE.Color(young ? '#9a937e' : '#cdb57c'), pit = new THREE.Color(young ? '#38332b' : '#5c4329'), mix = new THREE.Color();
+      if (!image) return;
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        const cell = morelCell(x / size, y / size);
+        mix.copy(pit).multiplyScalar(0.75 + cell.tone * 0.5).lerp(ridge, cell.ridge * 0.92);
+        const at = (y * size + x) * 4;
+        image.data[at] = mix.r * 255; image.data[at + 1] = mix.g * 255; image.data[at + 2] = mix.b * 255; image.data[at + 3] = 255;
       }
+      context.putImageData(image, 0, 0);
     }
     if (family === 'parasol') {
       // Dark central umbo fading into the paler, scaly cap.
@@ -217,10 +238,19 @@ function capMushroom(kind: MushroomKind, young = false): THREE.Group {
   });
   const roughness = ({ 'saffron-milkcap': 0.5, 'slippery-jack': 0.28, sickener: 0.42, 'green-russula': 0.6 } as Partial<Record<MushroomKind, number>>)[kind] ?? 0.68;
   const capMaterial = new THREE.MeshStandardMaterial({ map: capMap, roughness, side: THREE.DoubleSide });
+  if (family === 'morel') {
+    capMaterial.bumpMap = texture((context, size) => {
+      const image = context.getImageData?.(0, 0, size, size);
+      if (!image) return;
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { const value = 255 * (0.12 + 0.88 * morelCell(x / size, y / size).ridge), at = (y * size + x) * 4; image.data[at] = image.data[at + 1] = image.data[at + 2] = value; image.data[at + 3] = 255; }
+      context.putImageData(image, 0, 0);
+    });
+    capMaterial.bumpScale = 5; capMaterial.roughness = 0.92;
+  }
   const stemMaterial = new THREE.MeshStandardMaterial({ map: stemMap, roughness: 0.88 });
   const undersideMaterial = new THREE.MeshStandardMaterial({ color: appearance.underside, roughness: 0.93, side: THREE.DoubleSide });
   const milkcap = kind === 'saffron-milkcap';
-  const stemProfile = custom?.stem ?? (milkcap
+  const stemProfile = (young && family === 'morel' ? [[0, 0], [0.028, 0], [0.034, 0.02], [0.03, 0.06], [0.027, 0.1], [0.025, 0.11], [0, 0.112]] : undefined) ?? custom?.stem ?? (milkcap
     ? [[0, 0], [0.036, 0], [0.043, 0.03], [0.045, 0.08], [0.041, 0.12], [0.036, 0.128], [0, 0.13]]
     : family === 'bolete'
     ? [[0, 0], [0.047, 0], [0.062, 0.04], [0.056, 0.12], [0.033, 0.23], [0.038, 0.27], [0, 0.28]]
@@ -237,11 +267,13 @@ function capMushroom(kind: MushroomKind, young = false): THREE.Group {
   // Short stout stem, slightly sunken centre and an inrolled margin.
   if (milkcap) capProfile = [[0.04, 0.115], [0.085, 0.13], [0.125, 0.15], [0.152, 0.172], [0.147, 0.19], [0.118, 0.18], [0.075, 0.158], [0.035, 0.14], [0, 0.136]];
   if (family === 'parasol') capProfile = [[0, 0.32], [0.08, 0.32], [0.18, 0.32], [0.23, 0.33], [0.21, 0.345], [0.11, 0.37], [0.045, 0.39], [0.016, 0.415], [0, 0.42]];
-  if (family === 'morel') capProfile = [[0, 0.23], [0.045, 0.23], [0.075, 0.25], [0.082, 0.32], [0.07, 0.43], [0.035, 0.52], [0, 0.54]];
   if (family === 'bell') capProfile = [[0, 0.31], [0.055, 0.31], [0.12, 0.31], [0.145, 0.32], [0.11, 0.39], [0.06, 0.46], [0, 0.475]];
   if (family === 'round') capProfile = [[0, 0.31], [0.05, 0.31], [0.12, 0.31], [0.155, 0.32], [0.135, 0.36], [0.07, 0.39], [0, 0.395]];
   if (custom?.cap) capProfile = custom.cap;
-  if (young) {
+  if (young && family === 'morel') {
+    // A young morel: a short pale stem and a slim, dark grey conical cap that is already pitted.
+    capProfile = [[0, 0.1], [0.03, 0.102], [0.05, 0.115], [0.06, 0.16], [0.056, 0.23], [0.038, 0.3], [0.016, 0.35], [0, 0.375]];
+  } else if (young) {
     // A young cap is a rounded button: narrower, its margin curled down against the stem, the veil still closed.
     const base = capProfile[0][1];
     const widest = Math.max(...capProfile.map(point => point[0])) * 0.66, rise = Math.max(...capProfile.map(point => point[1])) - base;
@@ -462,19 +494,114 @@ function mushroomTemplate(kind: MushroomKind, young = false): THREE.Group {
   if (shape === 'frond') return frondMushroom(kind);
   if (shape === 'puffball') return puffballMushroom(kind);
   if (kind === 'chanterelle') return chanterelleMushroom();
-  const single = capMushroom(kind);
-  if (shape !== 'honey') return single;
-  // Honey fungus grows in dense tufts: several fruiting bodies leaning outward from a shared base.
-  const cluster = new THREE.Group();
-  for (const [x, z, scale, lean] of [[0, 0, 1, 0.05], [0.075, 0.02, 0.82, 0.3], [-0.06, 0.06, 0.72, 0.35], [0.02, -0.08, 0.9, 0.28], [-0.07, -0.04, 0.6, 0.4]]) {
-    const body = single.clone();
-    const angle = Math.atan2(z, x);
-    body.position.set(x, 0, z);
-    body.scale.setScalar(scale);
-    body.rotation.set(Math.sin(angle) * lean, 0, -Math.cos(angle) * lean);
-    cluster.add(body);
+  if (shape === 'conk') return kind === 'chaga' ? chagaConk(young) : bracketFungus(kind, young);
+  // Honey fungus is one fruiting body here: the world sprouts it by the dozen from stumps, logs and trunks, which makes the tuft.
+  return capMushroom(kind);
+}
+
+/**
+ * Chaga: a black, cracked, charcoal-like lump on a birch trunk, rusty-brown where the crust has split. Its base sits on the
+ * trunk at the origin and it swells along +y. Two forms: a broad flat cushion and a taller knobbly mass.
+ */
+function chagaConk(tall: boolean): THREE.Group {
+  const group = new THREE.Group();
+  const random = randomGenerator(tall ? 4417 : 2903);
+  const map = texture((context, size) => {
+    context.fillStyle = '#15100c';
+    context.fillRect(0, 0, size, size);
+    for (let index = 0; index < 260; index++) {
+      context.fillStyle = `rgba(${random() > 0.5 ? '44,30,20' : '8,6,4'},${0.3 + random() * 0.4})`;
+      context.beginPath(); context.ellipse(random() * size, random() * size, 6 + random() * 22, 5 + random() * 16, random() * 6, 0, Math.PI * 2); context.fill();
+    }
+    // The crust splits into blocks; the cracks show the rust-brown flesh beneath.
+    for (let index = 0; index < 420; index++) {
+      context.strokeStyle = random() < 0.35 ? `rgba(150,84,34,${0.5 + random() * 0.4})` : `rgba(66,46,30,${0.5 + random() * 0.4})`;
+      context.lineWidth = 1 + random() * 2.2;
+      let x = random() * size, y = random() * size;
+      context.beginPath(); context.moveTo(x, y);
+      for (let step = 0; step < 4; step++) { x += (random() - 0.5) * 46; y += (random() - 0.5) * 46; context.lineTo(x, y); }
+      context.stroke();
+    }
+  }, 256);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  const geometry = new THREE.SphereGeometry(1, 36, 24);
+  const position = geometry.getAttribute('position');
+  const lobes = Array.from({ length: tall ? 9 : 7 }, () => ({ direction: new THREE.Vector3(random() - 0.5, random() * 0.9, random() - 0.5).normalize(), amount: 0.12 + random() * 0.22, width: 3 + random() * 5 }));
+  const point = new THREE.Vector3();
+  for (let index = 0; index < position.count; index++) {
+    point.fromBufferAttribute(position, index).normalize();
+    let radius = 1;
+    for (const lobe of lobes) radius += lobe.amount * Math.exp(-lobe.width * (1 - point.dot(lobe.direction)));
+    radius += Math.sin(point.x * 23 + point.z * 17) * 0.025 + Math.sin(point.y * 31 + point.x * 11) * 0.02;
+    const below = point.y < 0;
+    // Broad cushion: wide and low; tall form: narrow along the trunk's width but swelling out further.
+    const x = point.x * radius * (tall ? 0.11 : 0.2), z = point.z * radius * (tall ? 0.19 : 0.14), y = below ? point.y * radius * 0.03 - 0.01 : point.y * radius * (tall ? 0.22 : 0.13);
+    position.setXYZ(index, x, y, z);
   }
-  return cluster;
+  geometry.computeVertexNormals();
+  const material = new THREE.MeshStandardMaterial({ map, bumpMap: map, bumpScale: 4, roughness: 0.96, metalness: 0 });
+  group.add(new THREE.Mesh(geometry, material));
+  return finalize(group);
+}
+
+interface BracketLook { w: number; d: number; h: number; top: string; ring: string; band?: [number, string]; margin: string; under: string; cracks?: boolean }
+const bracketLooks: Record<string, BracketLook> = {
+  'tinder-fungus': { w: 0.2, d: 0.17, h: 0.15, top: '#8c8173', ring: '#4d453b', band: [0.84, '#b49a72'], margin: '#c9ae80', under: '#a58b66' },
+  'birch-polypore': { w: 0.1, d: 0.085, h: 0.04, top: '#c8b496', ring: '#a89674', margin: '#efe7d3', under: '#efe8d8' },
+  'red-belted-conk': { w: 0.19, d: 0.15, h: 0.1, top: '#2c231d', ring: '#171210', band: [0.74, '#c0501e'], margin: '#e9d9ae', under: '#e9d9ae', cracks: true },
+  'oak-bracket': { w: 0.16, d: 0.14, h: 0.13, top: '#4b3320', ring: '#2a1b10', band: [0.9, '#a8742f'], margin: '#a8742f', under: '#8c5f2a', cracks: true },
+};
+
+/**
+ * A bracket fungus (a shelf or hoof on a trunk). Local +y points out of the bark and the flat pore surface faces local +z (the world's
+ * down once placed), so the bracket sticks out of the trunk with its pores underneath. `tall` is the thicker, more hoof-like form.
+ */
+function bracketFungus(kind: MushroomKind, tall: boolean): THREE.Group {
+  const group = new THREE.Group(), look = bracketLooks[kind], random = randomGenerator(Object.keys(species).indexOf(kind) * 53 + (tall ? 7 : 3));
+  const map = texture((context, size) => {
+    // Rows run from the attachment point (v = 0) to the rim (v = 1): concentric growth zones, a coloured band, a pale margin.
+    const base = new THREE.Color(look.top), ring = new THREE.Color(look.ring), band = look.band ? new THREE.Color(look.band[1]) : null, margin = new THREE.Color(look.margin), mix = new THREE.Color();
+    for (let y = 0; y < size; y++) {
+      const rho = y / size, zone = Math.sin(rho * 46 + Math.sin(rho * 9) * 1.4) * 0.5 + 0.5;
+      mix.copy(base).lerp(ring, zone * 0.55 * (0.4 + rho * 0.6));
+      if (band && rho > look.band![0] && rho < 0.97) mix.lerp(band, 0.85);
+      if (rho >= 0.96) mix.lerp(margin, 0.9);
+      context.fillStyle = `#${mix.getHexString()}`; context.fillRect(0, y, size, 1);
+    }
+    for (let index = 0; index < (look.cracks ? 500 : 120); index++) {
+      context.strokeStyle = `rgba(10,8,6,${0.15 + random() * 0.3})`; context.lineWidth = 0.6 + random() * 1.4;
+      const x = random() * size, y = random() * size * 0.9; context.beginPath(); context.moveTo(x, y); context.lineTo(x + (random() - 0.5) * 30, y + 4 + random() * 22); context.stroke();
+    }
+  }, 256);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  const w = look.w * (tall ? 0.9 : 1.05), d = look.d * (tall ? 0.95 : 1.1), h = look.h * (tall ? 1.35 : 0.85), cols = 36, rows = 14;
+  const positions: number[] = [], uvs: number[] = [], top: number[] = [], under: number[] = [];
+  const sink = d * 0.18;
+  for (let i = 0; i <= cols; i++) for (let j = 0; j <= rows; j++) {
+    const theta = i / cols * Math.PI, rho = j / rows;
+    const x = w * rho * Math.cos(theta), y = d * rho * Math.sin(theta) - sink, depth = rho * Math.sin(theta);
+    // Thick against the trunk, thinning to a rounded rim; a slight wobble keeps the outline from being a perfect ellipse.
+    const wobble = 1 + Math.sin(theta * 5 + rho * 3) * 0.04;
+    const z = -h * Math.pow(Math.max(0, 1 - Math.pow(rho * wobble, 2.4)), 0.5) * (1 - 0.42 * depth);
+    positions.push(x, y, z); uvs.push(i / cols, rho);
+  }
+  const count = (rows + 1) * (cols + 1), flatStart = count;
+  for (let i = 0; i <= cols; i++) for (let j = 0; j <= rows; j++) {
+    const theta = i / cols * Math.PI, rho = j / rows;
+    positions.push(w * rho * Math.cos(theta), d * rho * Math.sin(theta) - sink, 0.004); uvs.push(i / cols, rho);
+  }
+  for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+    const a = i * (rows + 1) + j, b = a + 1, c = a + rows + 1, e = c + 1;
+    top.push(a, c, b, b, c, e); under.push(flatStart + a, flatStart + b, flatStart + c, flatStart + b, flatStart + e, flatStart + c);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex([...top, ...under]); geometry.addGroup(0, top.length, 0); geometry.addGroup(top.length, under.length, 1);
+  geometry.computeVertexNormals();
+  const upper = new THREE.MeshStandardMaterial({ map, bumpMap: map, bumpScale: 2, roughness: 0.92, side: THREE.DoubleSide });
+  const lower = new THREE.MeshStandardMaterial({ color: look.under, roughness: 0.95, side: THREE.DoubleSide });
+  group.add(new THREE.Mesh(geometry, [upper, lower]));
+  return finalize(group);
 }
 
 /** Copy of `geometry` keeping only the triangles `keep` accepts (called with the triangle's centre). Material groups survive. */
@@ -523,7 +650,7 @@ export function biteMushroom(mushroom: THREE.Group, eaten: number, seed = 0): vo
 }
 
 export function createMushroom(kind: MushroomKind, young = false): THREE.Group {
-  const key = young && hasYoungForm(kind) ? `${kind}:young` : kind;
+  const key = young && (hasYoungForm(kind) || species[kind].shape === 'conk') ? `${kind}:young` : kind;
   if (!mushroomTemplates.has(key)) mushroomTemplates.set(key, mushroomTemplate(kind, young));
   return mushroomTemplates.get(key)!.clone();
 }

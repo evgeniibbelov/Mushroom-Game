@@ -34,7 +34,9 @@ export function createBinocularsModel(): THREE.Group {
 
 /** Where on the platform they lie: on the top rail, on the wall facing `towards`. Local tower space in, local tower space out. */
 export function binocularsSpot(floorHalf: number, railTop: number, towards: { x: number; z: number }): { x: number; y: number; z: number; yaw: number } {
-  const edge = floorHalf - 0.04, onRail = railTop + 0.035 + 0.02;
+  const edge = floorHalf - 0.04;
+  // The rail along the back wall is a board 0.07 thick lying flat; along the side walls it is 0.10 deep on edge (see tower.ts). The widest barrel hangs 0.032 below the model's origin.
+  const restOn = (wallAlongX: boolean) => railTop + (wallAlongX ? 0.035 : 0.05) + 0.032 + 0.001;
   // The ladder gap is on the +z side, so the walls to choose from are -z, +x and -x.
   const sides: { x: number; z: number; nx: number; nz: number }[] = [{ x: 0, z: -edge, nx: 0, nz: -1 }, { x: edge, z: 0, nx: 1, nz: 0 }, { x: -edge, z: 0, nx: -1, nz: 0 }];
   const length = Math.hypot(towards.x, towards.z) || 1;
@@ -44,7 +46,7 @@ export function binocularsSpot(floorHalf: number, railTop: number, towards: { x:
   const along = best.nx === 0 ? THREE.MathUtils.clamp(towards.x / length * edge, -edge * 0.5, edge * 0.5) : THREE.MathUtils.clamp(towards.z / length * edge, -edge * 0.5, edge * 0.5);
   const x = best.nx === 0 ? along : best.x, z = best.nx === 0 ? best.z : along;
   // The objective lenses point outward, towards the view.
-  return { x, y: onRail, z, yaw: Math.atan2(best.nx, best.nz) };
+  return { x, y: restOn(best.nx === 0), z, yaw: Math.atan2(best.nx, best.nz) };
 }
 
 /** The picked-up view: the black two-circle mask, a fine reticle and the magnification. */

@@ -1,3 +1,4 @@
+import { berrySpecies, zoneKinds } from './berries';
 import { desertAmount } from './desert';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
@@ -69,6 +70,17 @@ describe('expanded woodland', () => {
       }
       expect(climbed).toBe(true); expect(squirrel.squirrel?.state).toBe('perched'); expect(calls).toEqual([3]); world.physics.free();
     }
+  }, 30000);
+  it('grows wild fruit in the desert, the savanna and the steppe, each kind in its own zone', () => {
+    const world = new ForestWorld();
+    (world as unknown as { buildBerries(): void }).buildBerries();
+    const zones = { desert: (x: number) => x > 108 && x < 326, savanna: (x: number) => x > 326 && x < 626, steppe: (_x: number, z: number) => z < -90 };
+    for (const kind of zoneKinds) {
+      const plants = world.berries.plants.filter(plant => plant.kind === kind), zone = berrySpecies[kind].habitats[0] as keyof typeof zones;
+      expect(plants.length, kind).toBeGreaterThan(10);
+      expect(plants.every(plant => zones[zone](plant.x, plant.z)), kind).toBe(true);
+    }
+    world.physics.free();
   }, 30000);
   it('identifies only the visible animal under the centre finder and rejects targets behind trees', () => {
     const world = new ForestWorld(), camera = new THREE.PerspectiveCamera(66, 1, 0.02, 100);
@@ -243,7 +255,8 @@ describe('expanded woodland', () => {
       expect(world.encounter).toBeNull();
       for (let frame = 0; frame < 600 && !world.encounter; frame++) world.update(1 / 60, camera);
       expect(world.encounter).toBe(kind);
-      expect(calls).toHaveLength(3);
+      // The three warning roars, then a fourth as it springs.
+      expect(calls).toHaveLength(4);
       expect(world.disturbances).toBe(0);
       expect(world.discoveries.score).toBe(5);
       world.physics.free();

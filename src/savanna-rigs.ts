@@ -3,6 +3,8 @@ import { createSavannaQuad, loadSavannaQuadModels, savannaQuadKinds } from './sa
 import type { SavannaQuad } from './savanna-photo';
 import { createCrocodile, createSavannaBird, crocodileJawClosed, loadSavannaBirdModels, savannaBirdKinds } from './savanna-birds-photo';
 import type { Rig } from './savanna-pose';
+import { createAardvark } from './savanna-aardvark';
+import { createPorcupine } from './savanna-porcupine';
 import type { SavannaKind } from './savanna-kinds';
 import type * as THREE from 'three';
 
@@ -22,6 +24,8 @@ export function buildSavannaRig(kind: SavannaKind): { rig: Rig; root: THREE.Obje
     const rig = createSavannaBird(kind as Parameters<typeof createSavannaBird>[0]);
     return rig ? { rig: { type: 'bird', rig }, root: rig.root } : undefined;
   }
+  if (kind === 'porcupine') { const rig = createPorcupine(); return { rig: { type: 'porc', rig }, root: rig.root }; }
+  if (kind === 'aardvark') { const rig = createAardvark(); return { rig: { type: 'aard', rig }, root: rig.root }; }
   if (kind === 'crocodile' || kind === 'crocodile-small') {
     const rig = createCrocodile(kind);
     return rig ? { rig: { type: 'croc', rig, jawClosed: crocodileJawClosed }, root: rig.root } : undefined;

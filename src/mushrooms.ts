@@ -7,7 +7,7 @@ export type Position = { x: number; y: number; z: number };
 export interface SpeciesDefinition {
   name: string;
   edible: boolean;
-  shape: 'bolete' | 'funnel' | 'amanita' | 'parasol' | 'morel' | 'round' | 'bell' | 'russula' | 'honey' | 'frond' | 'puffball';
+  shape: 'bolete' | 'funnel' | 'amanita' | 'parasol' | 'morel' | 'round' | 'bell' | 'russula' | 'honey' | 'frond' | 'puffball' | 'conk';
   cap: string;
   stem: string;
   underside: string;
@@ -39,6 +39,11 @@ export const species = {
   'milk-mushroom': { name: 'Milk mushroom', edible: true, shape: 'russula', cap: '#e9e2cb', stem: '#eee8d6', underside: '#ece4c9', spots: false, weightRange: [60, 200] },
   'hen-of-the-woods': { name: 'Hen of the woods', edible: true, shape: 'frond', cap: '#a98240', stem: '#d9c58f', underside: '#e6d6a6', spots: false, weightRange: [900, 3200] },
   'common-puffball': { name: 'Common puffball', edible: true, shape: 'puffball', cap: '#e6dcc4', stem: '#e6dcc4', underside: '#e6dcc4', spots: false, weightRange: [8, 30] },
+  chaga: { name: 'Chaga', edible: true, shape: 'conk', cap: '#17110d', stem: '#17110d', underside: '#7a4a24', spots: false, weightRange: [300, 3500] },
+  'tinder-fungus': { name: 'Tinder fungus', edible: false, shape: 'conk', cap: '#8c8173', stem: '#8c8173', underside: '#a58b66', spots: false, weightRange: [200, 2500] },
+  'birch-polypore': { name: 'Birch polypore', edible: false, shape: 'conk', cap: '#c8b496', stem: '#c8b496', underside: '#efe8d8', spots: false, weightRange: [60, 900] },
+  'red-belted-conk': { name: 'Red-belted conk', edible: false, shape: 'conk', cap: '#2c231d', stem: '#2c231d', underside: '#e9d9ae', spots: false, weightRange: [150, 1800] },
+  'oak-bracket': { name: 'Oak bracket', edible: false, shape: 'conk', cap: '#4b3320', stem: '#4b3320', underside: '#a8742f', spots: false, weightRange: [200, 3000] },
   earthball: { name: 'Common earthball', edible: false, shape: 'puffball', cap: '#a98a3e', stem: '#a98a3e', underside: '#a98a3e', spots: false, weightRange: [20, 70] },
 } satisfies Record<string, SpeciesDefinition>;
 
@@ -54,7 +59,7 @@ export const scientificNames: Record<MushroomKind, string> = {
   'birch-bolete': 'Leccinum scabrum', 'aspen-bolete': 'Leccinum aurantiacum', 'slippery-jack': 'Suillus luteus',
   'devils-bolete': 'Rubroboletus satanas', 'honey-fungus': 'Armillaria mellea', 'green-russula': 'Russula virescens',
   sickener: 'Russula emetica', 'milk-mushroom': 'Lactarius resimus', 'hen-of-the-woods': 'Grifola frondosa',
-  'common-puffball': 'Lycoperdon perlatum', earthball: 'Scleroderma citrinum',
+  'common-puffball': 'Lycoperdon perlatum', earthball: 'Scleroderma citrinum', chaga: 'Inonotus obliquus', 'tinder-fungus': 'Fomes fomentarius', 'birch-polypore': 'Fomitopsis betulina', 'red-belted-conk': 'Fomitopsis pinicola', 'oak-bracket': 'Phellinus robustus',
 };
 
 /** Common name in the chosen language. */
@@ -69,7 +74,7 @@ export const russianNames: Record<MushroomKind, string> = {
   'birch-bolete': 'Подберёзовик обыкновенный', 'aspen-bolete': 'Подосиновик красный', 'slippery-jack': 'Маслёнок обыкновенный',
   'devils-bolete': 'Сатанинский гриб', 'honey-fungus': 'Опёнок осенний', 'green-russula': 'Сыроежка зеленоватая',
   sickener: 'Сыроежка рвотная', 'milk-mushroom': 'Груздь настоящий', 'hen-of-the-woods': 'Гриб-баран (грифола курчавая)',
-  'common-puffball': 'Дождевик шиповатый', earthball: 'Ложный дождевик (склеродерма лимонная)',
+  'common-puffball': 'Дождевик шиповатый', earthball: 'Ложный дождевик (склеродерма лимонная)', chaga: 'Чага (берёзовый гриб)', 'tinder-fungus': 'Трутовик настоящий', 'birch-polypore': 'Берёзовый трутовик', 'red-belted-conk': 'Трутовик окаймлённый', 'oak-bracket': 'Дубовый трутовик',
 };
 
 export interface Specimen {
@@ -88,6 +93,8 @@ export interface Specimen {
   yaw: number;
   /** A young fruiting body growing beside an adult: smaller, with a closed rounded cap. */
   young?: boolean;
+  /** Direction the mushroom grows along (unit vector) when it sprouts from a trunk, stump or log instead of from level ground. */
+  normal?: Position;
   /** Share (0-1) of the cap that deer or elk have eaten. */
   eaten?: number;
   /** Weight before any animal took a bite. */
@@ -114,7 +121,7 @@ export class MushroomCollection {
   gameOverReason: 'score' | 'wolf' | 'bear' | 'adder' | 'snow-leopard' | 'scorpion' | 'savanna' | null = null;
   private readonly rewardedRejections = new Set<number>();
 
-  constructor(spawns: { kind: MushroomKind; position: Position; scale?: number; yaw?: number; young?: boolean }[]) {
+  constructor(spawns: { kind: MushroomKind; position: Position; scale?: number; yaw?: number; young?: boolean; normal?: Position }[]) {
     this.specimens = spawns.map((spawn, index) => ({
       id: index,
       kind: spawn.kind,
@@ -127,6 +134,7 @@ export class MushroomCollection {
       scale: spawn.scale ?? 1,
       yaw: spawn.yaw ?? 0,
       young: spawn.young,
+      normal: spawn.normal,
       // A sized spawn weighs in proportion to its size across the species range.
       weightGrams: Math.round(species[spawn.kind].weightRange[0] + (spawn.scale === undefined ? ((index * 9301 + Object.keys(species).indexOf(spawn.kind) * 49297 + 6781) % 233280) / 233280 : Math.min(1, Math.max(0, spawn.scale - 0.5))) * (species[spawn.kind].weightRange[1] - species[spawn.kind].weightRange[0])),
     }));
@@ -224,7 +232,7 @@ export class MushroomCollection {
     return [...grouped.values()];
   }
 
-  reset(spawns?: { kind: MushroomKind; position: Position; scale?: number; yaw?: number; young?: boolean }[]): void {
+  reset(spawns?: { kind: MushroomKind; position: Position; scale?: number; yaw?: number; young?: boolean; normal?: Position }[]): void {
     this.heldId = null;
     this.basket.clear();
     this.score = 0;

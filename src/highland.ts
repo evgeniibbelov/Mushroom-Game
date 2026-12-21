@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mountainScale } from './mountain';
 import { createArgali, createLynx, placeLeg } from './highland-models';
+import { turnPose, viewerFacingOffset } from './turning';
 import { createPhotoArgali, createPhotoLynx, createPhotoSnowLeopard } from './highland-photo';
 import type { Quadruped } from './highland-models';
 import type { AnimalInstance } from './wildlife';
@@ -30,6 +31,7 @@ export type { HighlandSound } from './highland-voice';
 
 type State = 'rest' | 'graze' | 'walk' | 'threat' | 'run' | 'leap' | 'gone' | 'stalk' | 'creep' | 'chase' | 'watch' | 'follow' | 'charge';
 export interface Beast {
+  /** Snow leopard: 0 calm, 1 snarled at the charge, 2 snarled at the spring. */ snarled?: number;
   kind: HighlandKind; animal: AnimalInstance; rig: Quadruped;
   x: number; z: number; y: number; heading: number; speed: number; phase: number; state: State; timer: number; seed: number;
   target?: { x: number; z: number };
@@ -40,6 +42,8 @@ export interface Beast {
   goneUntil: number; fleeing: boolean; callAt: number;
   /** Seconds into a charge, and the turning rate (rad/s) that makes the feet step when the body pivots. */
   chargeT: number; lastHeading: number; yawRate: number;
+  /** Place in the group of its kind: decides how far to one side it looks when it faces the walker. */
+  rank: number;
   /** 0-1 how far a snow leopard has risen onto its hind legs, and whether its final leap is under way (it cannot turn back). */
   rear?: number; strike?: boolean;
 }
@@ -88,7 +92,7 @@ export class HighlandLife {
         : createPhotoLynx(kind === 'lynx-kitten') ?? createLynx({ kitten: kind === 'lynx-kitten' });
       rig.root.rotation.order = 'YXZ'; rig.root.userData.animalKind = kind; this.group.add(rig.root);
       const animal: AnimalInstance = { kind, mesh: rig.root, mood: 'idle', direction: new THREE.Vector3(0, 0, 1), phase: random() * 6, home: new THREE.Vector3() };
-      this.beasts.push({ kind, animal, rig, x: 0, z: 0, y: 0, heading: 0, speed: 0, phase: random(), state: 'rest', timer: 0, seed: random() * 100, crouch: 0, headYaw: 0, neckPitch: 0, headPitch: 0, jawOpen: 0, earBack: 0, pawRaise: 0, nextHopAt: 0, goneUntil: 0, fleeing: false, callAt: -99, chargeT: 0, lastHeading: 0, yawRate: 0 });
+      this.beasts.push({ rank: this.beasts.filter(other => other.kind === kind).length, kind, animal, rig, x: 0, z: 0, y: 0, heading: 0, speed: 0, phase: random(), state: 'rest', timer: 0, seed: random() * 100, crouch: 0, headYaw: 0, neckPitch: 0, headPitch: 0, jawOpen: 0, earBack: 0, pawRaise: 0, nextHopAt: 0, goneUntil: 0, fleeing: false, callAt: -99, chargeT: 0, lastHeading: 0, yawRate: 0 });
     };
     for (const kind of Object.keys(highlandPopulation) as HighlandKind[]) for (let index = 0; index < highlandPopulation[kind]; index++) make(kind);
     this.reset();
@@ -195,6 +199,12 @@ export class HighlandLife {
       else if (animal.mood === 'fleeing' && !hunted && beast.state !== 'run' && beast.state !== 'leap') { beast.state = 'run'; beast.fleeing = true; beast.timer = 0; this.abortHunt(beast); }
       this.step(beast, delta, viewer, distance);
       // A charging snow leopard that reaches the walker ends the walk.
+      // The snow leopard snarls as it breaks into its charge and again as it springs.
+      if (beast.kind === 'snow-leopard' && hooks) {
+        const phase = beast.state === 'charge' ? (beast.strike ? 2 : 1) : 0;
+        if (phase > (beast.snarled ?? 0)) hooks.cry(animal, distance, false);
+        beast.snarled = phase;
+      }
       if (beast.state === 'charge' && ((beast.strike && !beast.jump) || distance < 0.8)) hooks?.caught?.();
     }
     this.advanceHunt(delta, viewer);
@@ -220,7 +230,7 @@ export class HighlandLife {
     switch (beast.state) {
       case 'threat': {
         // Face the walker and hold the ground; the warning in `update` ends in flight.
-        beast.speed *= 0.8; this.turnToward(beast, this.toward(beast, viewer.x, viewer.z), delta, 2.6);
+        beast.speed *= 0.8; this.turnToward(beast, this.toward(beast, viewer.x, viewer.z) + viewerFacingOffset(beast.rank, beast.seed), delta, 2.6);
         // After the third hiss a snow leopard springs at the walker.
         if (beast.kind === 'snow-leopard' && animal.warning?.complete) { beast.state = 'charge'; beast.chargeT = 0; beast.strike = false; return; }
         if (!animal.warning && animal.mood !== 'fleeing') beast.state = 'rest';
@@ -394,7 +404,7 @@ export class HighlandLife {
     // A body that turns on the spot shuffles its feet round instead of sliding, as an animal does.
     const turned = angleDifference(beast.heading, beast.lastHeading); beast.lastHeading = beast.heading;
     beast.yawRate += ((delta > 0 ? turned / delta : 0) - beast.yawRate) * Math.min(1, delta * 8);
-    const pivot = !flying && beast.speed <= 0.08 && Math.abs(beast.yawRate) > 0.25;
+    const turn = turnPose({ yawRate: beast.yawRate, speed: beast.speed, length: argali ? 1.3 : 1 }), pivot = !flying && turn.pivot && Math.abs(beast.yawRate) > 0.25;
     const moving = (beast.speed > 0.08 && !beast.jump) || pivot;
     const gait = pivot ? gaits.pivot : beast.speed > 4.2 ? gaits.gallop : beast.speed > 1.7 ? gaits.trot : gaits.walk;
     const kind = beast.state;
@@ -421,17 +431,18 @@ export class HighlandLife {
       else if (kind === 'watch') { neck = -0.18; headPitch = -0.08; headYaw = Math.sin(t * 0.4) * 0.15; }
       else if (kind === 'rest') { neck = 0; headYaw = Math.sin(t * 0.45) * 0.35; }
     }
+    if (!flying) headYaw += turn.headLead;
     const blend = Math.min(1, delta * 7);
     beast.neckPitch += (neck - beast.neckPitch) * blend; beast.headPitch += (headPitch - beast.headPitch) * blend; beast.headYaw += (headYaw - beast.headYaw) * Math.min(1, delta * 10);
     beast.jawOpen += (jaw - beast.jawOpen) * Math.min(1, delta * 12); beast.earBack += (ears - beast.earBack) * blend; beast.pawRaise += (paw - beast.pawRaise) * Math.min(1, delta * 6);
-    rig.neck.rotation.x = beast.neckPitch; rig.head.rotation.x = beast.headPitch; rig.head.rotation.y = beast.headYaw; rig.neck.rotation.y = beast.headYaw * 0.3;
+    rig.neck.rotation.x = beast.neckPitch; rig.head.rotation.x = beast.headPitch; rig.head.rotation.y = beast.headYaw; rig.neck.rotation.y = beast.headYaw * 0.3 + (flying ? 0 : turn.neckBend);
     rig.jaw.rotation.x = beast.jawOpen * (beast.kind === 'snow-leopard' ? 0.6 : 1);
     const mouthParts = rig.head.userData.mouth as THREE.Object3D[] | undefined;
     if (mouthParts) for (const part of mouthParts) part.visible = beast.jawOpen > 0.08;
     const seam = rig.head.userData.seam as THREE.Material | undefined;
     if (seam) seam.visible = beast.jawOpen <= 0.08;
     rig.ears.forEach((ear, index) => { const side = index ? 1 : -1; ear.rotation.x = -beast.earBack * 0.9 + Math.sin(t * 1.3 + index) * 0.03; ear.rotation.z = side * (-0.2 - beast.earBack * 0.5); });
-    rig.tail.rotation.y = threat && !argali ? Math.sin(t * 7) * 0.5 : Math.sin(t * 1.4) * 0.12;
+    rig.tail.rotation.y = (threat && !argali ? Math.sin(t * 7) * 0.5 : Math.sin(t * 1.4) * 0.12) + (flying ? 0 : turn.tailSwing);
 
     // Body height and attitude, then each foot by inverse kinematics.
     const bound = flying ? 0 : beast.speed > 4.2 ? Math.abs(Math.sin(beast.phase * TAU)) * (argali ? 0.12 : 0.1) : 0;

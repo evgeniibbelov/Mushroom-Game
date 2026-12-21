@@ -184,10 +184,10 @@ export interface TreeTrunk { x: number; z: number; ground: number; radius: numbe
 
 /** Where each bracket fungus lives: which trees, how many, and how high up the trunk. Heights are metres above the ground. */
 const bracketRules: { kind: MushroomKind; trees: string[]; count: number; low: number; high: number; cluster: number }[] = [
-  { kind: 'tinder-fungus', trees: ['birch', 'birch', 'beech'], count: 9, low: 0.5, high: 5, cluster: 1 },
-  { kind: 'birch-polypore', trees: ['birch'], count: 8, low: 0.5, high: 3.2, cluster: 3 },
-  { kind: 'red-belted-conk', trees: ['spruce', 'pine'], count: 8, low: 0.25, high: 2.2, cluster: 2 },
-  { kind: 'oak-bracket', trees: ['oak'], count: 5, low: 0.6, high: 3.5, cluster: 1 },
+  { kind: 'tinder-fungus', trees: ['birch', 'birch', 'birch', 'birch', 'beech', 'oak'], count: 16, low: 0.8, high: 2.0, cluster: 1 },
+  { kind: 'birch-polypore', trees: ['birch'], count: 8, low: 0.7, high: 2.0, cluster: 3 },
+  { kind: 'red-belted-conk', trees: ['spruce', 'pine'], count: 8, low: 0.25, high: 1.9, cluster: 2 },
+  { kind: 'oak-bracket', trees: ['oak'], count: 5, low: 0.6, high: 2.0, cluster: 1 },
 ];
 
 /** Inedible bracket fungi on living and dying trunks, each on the trees it favours: a few apiece, singly or in short vertical rows. */

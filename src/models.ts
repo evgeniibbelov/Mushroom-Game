@@ -594,6 +594,11 @@ function bracketFungus(kind: MushroomKind, tall: boolean): THREE.Group {
     const a = i * (rows + 1) + j, b = a + 1, c = a + rows + 1, e = c + 1;
     top.push(a, c, b, b, c, e); under.push(flatStart + a, flatStart + b, flatStart + c, flatStart + b, flatStart + e, flatStart + c);
   }
+  // A solid back wall where the bracket meets the bark, so no hollow shows when the fungus is picked and turned in the hand.
+  for (const i of [0, cols]) for (let j = 0; j < rows; j++) {
+    const a = i * (rows + 1) + j, b = a + 1, fa = flatStart + a, fb = flatStart + b;
+    top.push(a, fa, b, b, fa, fb);
+  }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setIndex([...top, ...under]); geometry.addGroup(0, top.length, 0); geometry.addGroup(top.length, under.length, 1);

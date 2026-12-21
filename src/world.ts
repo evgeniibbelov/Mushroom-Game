@@ -3488,7 +3488,8 @@ export class ForestWorld {
       if (streamDistance(x, z) > 1.2 && Math.hypot(x, z - 26) > 5 && !this.treePositions.some(tree => Math.hypot(tree.x - x, tree.z - z) < 0.8) && !this.bushes.some(bush => Math.hypot(bush.x - x, bush.z - z) < bush.radius + 0.4)) positions.push([x, z]);
     }
     const first: MushroomKind[] = ['porcini', 'fly-agaric', 'chanterelle'];
-    const others = (Object.keys(species) as MushroomKind[]).filter(kind => !['porcini', 'fly-agaric', 'chanterelle', 'hen-of-the-woods', 'honey-fungus', 'chaga'].includes(kind));
+    // Bracket fungi (trutovik, chaga) never grow from the soil: they live on trunks only (see woodSpawns).
+    const others = (Object.keys(species) as MushroomKind[]).filter(kind => species[kind].shape !== 'conk' && !['porcini', 'fly-agaric', 'chanterelle', 'hen-of-the-woods', 'honey-fungus'].includes(kind));
     const adults: { kind: MushroomKind; position: Position; scale?: number; yaw?: number; young?: boolean; normal?: Position }[] = [
       ...positions.map(([x, z], index) => ({ kind: index < 3 ? first[index] : others[(index - 3) % others.length], position: { x, y: groundHeight(x, z), z } })),
       ...this.chanterelleGroups(),

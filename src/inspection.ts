@@ -126,6 +126,7 @@ export class InspectionController {
   /** The hand reaches under the plant, closes on a few berries and brings them up on its palm. */
   pickBerries(plant: BerryPlant): boolean {
     if (this.inspecting || !this.world.berries) return false;
+    this.conk = null;
     const centre = new THREE.Vector3();
     const live = plant.slots.filter(slot => !slot.picked);
     if (!live.length) return false;
@@ -167,6 +168,40 @@ export class InspectionController {
   }
 
   private settleBerries = 0;
+  private conk: THREE.Object3D | null = null;
+  private conkScale = 1;
+  private conkRested = false;
+
+  /** Lays the bracket fungus flat on the skin of the open palm, pore side down, resting on the highest skin under it. */
+  private restConk(): void {
+    const held = this.conk;
+    if (!held) return;
+    this.conkRested = true;
+    this.hand.updateWorldMatrix(true, true);
+    const points = this.rig.skinPoints();
+    if (!points.length) return;
+    const frame = this.rig.palmFrame(), display = this.heldDisplay;
+    held.scale.setScalar(this.conkScale);
+    held.quaternion.identity(); held.position.set(0, 0, 0);
+    const box = new THREE.Box3().setFromObject(held), size = box.getSize(new THREE.Vector3());
+    // Footprint radius: the fungus is about as wide as its widest horizontal extent.
+    const radius = Math.max(size.x, size.y, size.z) * 0.3;
+    const vertex = new THREE.Vector3();
+    let top = -Infinity;
+    for (let index = 0; index < points.length; index += 3) {
+      vertex.set(points[index], points[index + 1], points[index + 2]).sub(frame.origin);
+      const a = vertex.dot(frame.across), b = vertex.dot(frame.along);
+      if (a * a + b * b < radius * radius) top = Math.max(top, vertex.dot(frame.normal));
+    }
+    if (!Number.isFinite(top)) top = 0;
+    // Local x -> across the palm, local y (towards the old trunk) -> along it, local z (pores) -> into the palm.
+    const down = frame.normal.clone().negate(), forward = down.clone().cross(frame.across);
+    const rotation = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(frame.across, forward, down));
+    const centre = frame.origin.clone().addScaledVector(frame.normal, top + 0.002).addScaledVector(frame.along, -size.y * 0.15);
+    const world = new THREE.Matrix4().compose(centre, rotation, new THREE.Vector3(this.conkScale, this.conkScale, this.conkScale));
+    world.premultiply(new THREE.Matrix4().copy(display.matrixWorld).invert());
+    world.decompose(held.position, held.quaternion, held.scale);
+  }
 
   /** Lowers each berry onto the skin of the open palm: touching it, neither sunk in nor floating. */
   private restBerries(): void {
@@ -246,12 +281,23 @@ export class InspectionController {
     // A full-grown hen of the woods is as big as one or two heads: much bigger than a hand, and bigger still the larger the clump grew.
     const boost = species[specimen.kind].shape === 'frond' ? 2.2 * Math.sqrt(specimen.scale / 1.1) : 1;
     held.scale.setScalar(heldScale / size * boost);
+    this.conk = species[specimen.kind].shape === 'conk' ? held : null;
     this.rig.mount(this.heldDisplay, new THREE.Vector3(0, this.rig.gripCenter - plan.grip * heldScale / size, 0));
     held.position.y = 0;
     this.heldDisplay.add(held);
     this.rig.group.updateMatrixWorld(true);
-    this.rig.setCollider(createCollider(held, this.rig.group));
-    this.rig.setStem(plan.radii, plan.thumbRadius);
+    if (this.conk) {
+      // A bracket has no stem: it is plucked off the trunk and then lies on the open palm instead of being gripped.
+      this.rig.setCollider(null);
+      this.rig.setStem([0.012, 0.012, 0.012, 0.012], 0.012);
+      this.conkScale = heldScale / size * 1.5;
+      held.scale.setScalar(this.conkScale);
+      this.conkRested = false;
+      this.rig.mount(this.heldDisplay, new THREE.Vector3(0.01, -0.045, 0));
+    } else {
+      this.rig.setCollider(createCollider(held, this.rig.group));
+      this.rig.setStem(plan.radii, plan.thumbRadius);
+    }
     this.rig.setGrip(0);
     this.heldDisplay.visible = false;
     this.target = null;
@@ -390,9 +436,17 @@ export class InspectionController {
       this.hand.position.lerp(holdPosition, lift);
       // Distant mushrooms are reached with a smaller hand so it lands on the mushroom in perspective.
       this.hand.scale.setScalar(THREE.MathUtils.lerp(THREE.MathUtils.lerp(1, Math.min(1, Math.max(0.6, 1.1 / this.reachStart.length())), approach), 1, lift));
-      this.rig.setGrip(0.05 + closing * 0.95);
       const pluck = THREE.MathUtils.smoothstep(p, 0.62, 0.8) * (1 - lift);
-      this.rig.setView(this.handPose, (1 - approach) * -0.45 + pluck * 0.18, 0, pluck * 0.22);
+      if (this.conk) {
+        // Pinch the fungus off the bark, then open the hand and turn the palm up under it.
+        const open = THREE.MathUtils.smoothstep(p, 0.7, 0.9), palm = InspectionController.palmView;
+        this.rig.setGrip((0.05 + closing * 0.55) * (1 - open) + 0.08 * open);
+        this.rig.setView(this.handPose, ((1 - approach) * -0.45 + pluck * 0.18) * (1 - open) + palm.x * open, palm.y * open, palm.z * open + pluck * 0.22);
+        if (p >= 0.92 && !this.conkRested) this.restConk();
+      } else {
+        this.rig.setGrip(0.05 + closing * 0.95);
+        this.rig.setView(this.handPose, (1 - approach) * -0.45 + pluck * 0.18, 0, pluck * 0.22);
+      }
       if (p >= 0.66 && !this.heldDisplay.visible) {
         this.heldDisplay.visible = true;
         const specimen = this.collection.held;
@@ -431,16 +485,22 @@ export class InspectionController {
       this.hand.position.copy(holdPosition);
       this.hand.scale.setScalar(1);
       this.hand.position.y += Math.sin(this.elapsed * 1.6) * 0.003;
-      this.rig.setView(this.handPose, this.rotation.x, this.rotation.y, 0);
-      this.rig.setGrip(0.97 + Math.sin(this.elapsed * 1.3) * 0.02);
+      if (this.conk) {
+        const palm = InspectionController.palmView;
+        this.rig.setView(this.handPose, palm.x + this.rotation.x, palm.y + this.rotation.y, palm.z);
+        this.rig.setGrip(0.08);
+      } else {
+        this.rig.setView(this.handPose, this.rotation.x, this.rotation.y, 0);
+        this.rig.setGrip(0.97 + Math.sin(this.elapsed * 1.3) * 0.02);
+      }
     } else if (this.mode === 'releasing') {
       this.progress = Math.min(1, this.progress + delta / releaseSeconds);
       const p = this.progress;
       const keep = this.pendingDecision === 'keep';
       const destination = keep ? new THREE.Vector3(-0.27, -0.25, -0.7) : new THREE.Vector3(0.10, -0.35, -1.05);
       this.hand.position.lerpVectors(holdPosition, destination, THREE.MathUtils.smoothstep(p, 0, 0.8));
-      this.rig.setView(this.handPose, this.berryPick ? this.rig.view.x : THREE.MathUtils.smoothstep(p, 0, 0.8) * 0.4, this.rig.view.y, this.rig.view.z);
-      this.rig.setGrip(this.berryPick ? 0 : 1 - THREE.MathUtils.smoothstep(p, keep ? 0.55 : 0.4, keep ? 0.85 : 0.75));
+      this.rig.setView(this.handPose, this.berryPick || this.conk ? this.rig.view.x : THREE.MathUtils.smoothstep(p, 0, 0.8) * 0.4, this.rig.view.y, this.rig.view.z);
+      this.rig.setGrip(this.berryPick || this.conk ? 0 : 1 - THREE.MathUtils.smoothstep(p, keep ? 0.55 : 0.4, keep ? 0.85 : 0.75));
       this.heldDisplay.visible = p < (keep ? 0.72 : 0.78);
       if (p >= 1) this.finishDecision();
     }

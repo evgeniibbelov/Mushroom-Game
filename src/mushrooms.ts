@@ -7,6 +7,8 @@ export type Position = { x: number; y: number; z: number };
 export interface SpeciesDefinition {
   name: string;
   edible: boolean;
+  /** Not edible but harmless and useful (bracket fungi): collecting it is rewarded like an edible one. */
+  medicinal?: boolean;
   shape: 'bolete' | 'funnel' | 'amanita' | 'parasol' | 'morel' | 'round' | 'bell' | 'russula' | 'honey' | 'frond' | 'puffball' | 'conk';
   cap: string;
   stem: string;
@@ -40,12 +42,15 @@ export const species = {
   'hen-of-the-woods': { name: 'Hen of the woods', edible: true, shape: 'frond', cap: '#a98240', stem: '#d9c58f', underside: '#e6d6a6', spots: false, weightRange: [900, 3200] },
   'common-puffball': { name: 'Common puffball', edible: true, shape: 'puffball', cap: '#e6dcc4', stem: '#e6dcc4', underside: '#e6dcc4', spots: false, weightRange: [8, 30] },
   chaga: { name: 'Chaga', edible: true, shape: 'conk', cap: '#17110d', stem: '#17110d', underside: '#7a4a24', spots: false, weightRange: [300, 3500] },
-  'tinder-fungus': { name: 'Tinder fungus', edible: false, shape: 'conk', cap: '#8c8173', stem: '#8c8173', underside: '#a58b66', spots: false, weightRange: [200, 2500] },
-  'birch-polypore': { name: 'Birch polypore', edible: false, shape: 'conk', cap: '#c8b496', stem: '#c8b496', underside: '#efe8d8', spots: false, weightRange: [60, 900] },
-  'red-belted-conk': { name: 'Red-belted conk', edible: false, shape: 'conk', cap: '#2c231d', stem: '#2c231d', underside: '#e9d9ae', spots: false, weightRange: [150, 1800] },
-  'oak-bracket': { name: 'Oak bracket', edible: false, shape: 'conk', cap: '#4b3320', stem: '#4b3320', underside: '#a8742f', spots: false, weightRange: [200, 3000] },
+  'tinder-fungus': { name: 'Tinder fungus', edible: false, medicinal: true, shape: 'conk', cap: '#8c8173', stem: '#8c8173', underside: '#a58b66', spots: false, weightRange: [200, 2500] },
+  'birch-polypore': { name: 'Birch polypore', edible: false, medicinal: true, shape: 'conk', cap: '#c8b496', stem: '#c8b496', underside: '#efe8d8', spots: false, weightRange: [60, 900] },
+  'red-belted-conk': { name: 'Red-belted conk', edible: false, medicinal: true, shape: 'conk', cap: '#2c231d', stem: '#2c231d', underside: '#e9d9ae', spots: false, weightRange: [150, 1800] },
+  'oak-bracket': { name: 'Oak bracket', edible: false, medicinal: true, shape: 'conk', cap: '#4b3320', stem: '#4b3320', underside: '#a8742f', spots: false, weightRange: [200, 3000] },
   earthball: { name: 'Common earthball', edible: false, shape: 'puffball', cap: '#a98a3e', stem: '#a98a3e', underside: '#a98a3e', spots: false, weightRange: [20, 70] },
 } satisfies Record<string, SpeciesDefinition>;
+
+/** Bracket fungi that are inedible but harmless medicinal ones: keeping them is rewarded, not punished. */
+export const isMedicinal = (kind: string): boolean => !!(species as Record<string, SpeciesDefinition>)[kind]?.medicinal;
 
 /** Boletes and fly agarics are what deer and elk go for. */
 export const grazedByDeer = (kind: MushroomKind): boolean => kind === 'fly-agaric' || (species[kind].shape === 'bolete' && kind !== 'devils-bolete');
@@ -105,6 +110,7 @@ export interface Finding {
   id: number;
   name: string;
   edible: boolean;
+  medicinal: boolean;
   decision: Decision;
   correct: boolean;
   points: number;
@@ -168,7 +174,7 @@ export class MushroomCollection {
     if (decision === 'keep') this.basket.add(specimen.id);
     else { specimen.position = { ...dropPosition! }; specimen.fallen = true; }
     this.heldId = null;
-    const points = decision === 'keep' ? information.edible ? 10 : -20 : this.rewardRejection(specimen);
+    const points = decision === 'keep' ? information.edible || isMedicinal(specimen.kind) ? 10 : -20 : this.rewardRejection(specimen);
     this.score += points;
     this.gameOver = this.score < 0;
     if (this.gameOver) this.gameOverReason = 'score';
@@ -176,8 +182,9 @@ export class MushroomCollection {
       id: specimen.id,
       name: mushroomName(specimen.kind),
       edible: information.edible,
+      medicinal: isMedicinal(specimen.kind),
       decision,
-      correct: decision === 'keep' ? information.edible : !information.edible,
+      correct: decision === 'keep' ? information.edible || isMedicinal(specimen.kind) : !(information.edible || isMedicinal(specimen.kind)),
       points,
       score: this.score,
       gameOver: this.gameOver,
@@ -205,7 +212,7 @@ export class MushroomCollection {
   }
 
   private rewardRejection(specimen: Specimen): number {
-    if (species[specimen.kind].edible || this.rewardedRejections.has(specimen.id)) return 0;
+    if (species[specimen.kind].edible || isMedicinal(specimen.kind) || this.rewardedRejections.has(specimen.id)) return 0;
     this.rewardedRejections.add(specimen.id);
     return 10;
   }

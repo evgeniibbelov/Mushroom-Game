@@ -5,7 +5,7 @@ import {
   ArrowRight, TriangleAlert, X, Leaf, Check, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, History, Keyboard, Footprints, PawPrint, Feather, ArrowUpFromLine, Trophy,
 } from 'lucide';
 import type { Finding, Specimen, MushroomKind } from './mushrooms';
-import { species, mushroomName } from './mushrooms';
+import { species, mushroomName, isMedicinal } from './mushrooms';
 import { t, translateDom, collectedText, unit, pointsWord, language, setLanguage } from './i18n';
 import type { Language } from './i18n';
 import type { InspectionController } from './inspection';
@@ -169,7 +169,7 @@ export function setPauseIcon(paused: boolean): void {
 let feedbackTimer: ReturnType<typeof setTimeout>;
 export function showFeedback(finding: Finding): void {
   const action = t(finding.decision === 'keep' ? 'Added to your basket' : 'Left on the forest floor');
-  element('feedback').innerHTML = `<div class="finding-icon ${finding.correct ? 'correct' : 'incorrect'}"><i data-lucide="${finding.correct ? 'check' : 'triangle-alert'}"></i></div><div><span class="eyebrow">${action}</span><strong>${finding.name}</strong><p>${t(finding.edible ? 'Edible in this game' : 'Poisonous in this game')}${finding.points ? ` &middot; ${finding.points > 0 ? '+' : ''}${finding.points} ${pointsWord(finding.points)}` : ''}</p></div>`;
+  element('feedback').innerHTML = `<div class="finding-icon ${finding.correct ? 'correct' : 'incorrect'}"><i data-lucide="${finding.correct ? 'check' : 'triangle-alert'}"></i></div><div><span class="eyebrow">${action}</span><strong>${finding.name}</strong><p>${t(finding.edible ? 'Edible in this game' : finding.medicinal ? 'Medicinal, not poisonous' : 'Poisonous in this game')}${finding.points ? ` &middot; ${finding.points > 0 ? '+' : ''}${finding.points} ${pointsWord(finding.points)}` : ''}</p></div>`;
   element('feedback').hidden = false;
   createIcons({ icons });
   clearTimeout(feedbackTimer);
@@ -192,7 +192,7 @@ export function updateBasket(inspection: InspectionController): void {
   element('basket-summary').textContent = collectedText(count);
   element('basket-items').innerHTML = count ? collection.basketSummary.map(entry => {
     const information = species[entry.kind];
-    return `<article class="basket-item"><span class="specimen-swatch ${entry.kind}" style="background:${information.cap}22;color:${information.cap}"><i data-lucide="leaf"></i></span><div><h3>${mushroomName(entry.kind)}</h3><span>${t(information.edible ? 'Edible in this game' : 'Poisonous in this game')}</span></div><div class="species-totals"><strong>${entry.count} &times;</strong><span>${entry.weightGrams} ${unit('g')}</span></div></article>`;
+    return `<article class="basket-item"><span class="specimen-swatch ${entry.kind}" style="background:${information.cap}22;color:${information.cap}"><i data-lucide="leaf"></i></span><div><h3>${mushroomName(entry.kind)}</h3><span>${t(information.edible ? 'Edible in this game' : isMedicinal(entry.kind) ? 'Medicinal, not poisonous' : 'Poisonous in this game')}</span></div><div class="species-totals"><strong>${entry.count} &times;</strong><span>${entry.weightGrams} ${unit('g')}</span></div></article>`;
   }).join('') : `<div class="empty-basket"><i data-lucide="shopping-basket"></i><span>${t('Nothing gathered yet.')}</span></div>`;
   createIcons({ icons });
 }

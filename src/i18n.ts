@@ -74,7 +74,7 @@ const russian: Record<string, string> = {
   'Leave on ground': 'Оставить на земле', 'Discard': 'Выбросить', 'Keep in basket': 'Положить в корзину',
   'Added to your basket': 'Добавлено в корзину', 'Left on the forest floor': 'Оставлено на земле',
   'Edible': 'Съедобный', 'Poisonous': 'Ядовитый', ' in this game': ' в этой игре',
-  'Edible in this game': 'Съедобный в этой игре', 'Poisonous in this game': 'Ядовитый в этой игре',
+  'Edible in this game': 'Съедобный в этой игре', 'Medicinal, not poisonous': 'Лекарственный, не ядовитый', 'Poisonous in this game': 'Ядовитый в этой игре',
   // Forester dialog
   'FOREST INSPECTION': 'ЛЕСНАЯ ПРОВЕРКА', 'The forester': 'Лесник', 'Continue walk': 'Продолжить прогулку',
   'Fines and the 2 kg rule are fictional game rules, not legal advice.': 'Штрафы и правило двух килограммов — выдуманные игровые правила, а не юридический совет.',

@@ -24,7 +24,7 @@ export interface BeeField { ground: (x: number, z: number) => number; /** A plac
 
 const TAU = Math.PI * 2;
 export const beeRange = 110;
-const reserves = 48, ballSize = 38;
+const reserves = 130, ballSize = 114, porterCount = 10;
 const flyers = 72, fanners = 6, guards = 5, crawlers = 26, courtiers = 6, drones = 4, queens = 1;
 
 // --- Textures ---------------------------------------------------------------------------------------------------
@@ -530,7 +530,7 @@ export class BeeTree {
     this.porterTarget = target;
     if (target) {
       let taken = 0;
-      for (const bee of this.bees) { if (taken >= 6) break; if (bee.phase === 'guard' || bee.phase === 'fan') { bee.phase = 'porter'; bee.walk = taken; taken++; } }
+      for (const bee of this.bees) { if (taken >= porterCount) break; if (bee.phase === 'guard' || bee.phase === 'fan') { bee.phase = 'porter'; bee.walk = taken; taken++; } }
     } else for (const bee of this.bees) if (bee.phase === 'porter') { bee.phase = 'guard'; bee.pause = 0; bee.ang = Math.PI * (1.2 + this.random() * 0.6); }
   }
 
@@ -766,14 +766,16 @@ export class BeeTree {
         emit(bee, false);
         if (bee.timer <= 0) { bee.phase = 'inside'; bee.timer = Infinity; }
       } else if (bee.phase === 'porter' && this.porterTarget) {
-        // Dragging the corpse: shoulder to it, heads down, shoving.
-        const k = bee.walk, a = k * TAU / 6 + 0.4;
+        // Dragging the corpse out: the first five shove from behind and the sides, heads down and legs braced, the rest hold the rim ahead of it, hovering with wings blurring, and haul.
+        const k = bee.walk, pushers = k < 5;
         lateral.crossVectors(this.out, up).normalize();
-        position.copy(this.porterTarget).addScaledVector(lateral, Math.cos(a) * 0.07).addScaledVector(up, Math.sin(a) * 0.05 + 0.01).addScaledVector(this.out, 0.03);
+        const spread = pushers ? (k - 2) * 0.034 : (k - 7) * 0.04, along = pushers ? -0.055 - 0.012 * Math.abs(k - 2) : 0.075 + 0.015 * (k % 2);
+        position.copy(this.porterTarget).addScaledVector(lateral, spread).addScaledVector(this.out, along);
+        position.y += pushers ? 0.012 + 0.004 * Math.sin(this.elapsed * 26 + k) : 0.03 + 0.012 * Math.sin(this.elapsed * 3 + k * 1.7);
         position.addScaledVector(lateral, 0.002 * Math.sin(this.elapsed * 28 + k));
         bee.position.copy(position);
-        aim(-Math.cos(a) * lateral.x, -Math.sin(a), -Math.cos(a) * lateral.z, 1, this.out);
-        emit(bee, k % 2 === 0);
+        if (pushers) aim(this.out.x, -0.35, this.out.z, 1, up); else aim(-this.out.x, -0.2, -this.out.z, 1, up);
+        emit(bee, !pushers || k % 2 === 0);
       }
     }
     this.body.count = slot; this.wings.count = slot;

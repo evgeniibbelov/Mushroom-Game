@@ -325,21 +325,32 @@ export class HornetNest {
         return;
       }
       case 'push': {
-        // Out across the floor of the hollow to the lip, a few millimetres at a time.
-        h.t += delta / 10; const t = Math.min(1, h.t);
-        hive.lipWorld(this.tmpB).addScaledVector(hive.outward, 0.08);
-        position.lerpVectors(h.from, this.tmpB, t * t * (3 - 2 * t)); position.y += Math.sin(this.elapsed * 9) * 0.002;
-        m.group.rotation.set(0.15, h.heading, Math.PI * 0.95); this.pose(h, false, true);
+        // Dragged over the floor of the hollow in jerks, then at the lip heaved up: the head tips over the edge, the body pivots on it and the porters let go.
+        h.t += delta / 12; const t = Math.min(1, h.t), slide = Math.min(1, t / 0.75), heave = Math.max(0, (t - 0.75) / 0.25), lift = heave * heave * (3 - 2 * heave);
+        hive.lipWorld(this.tmpB).addScaledVector(hive.outward, 0.04);
+        const jerk = slide + Math.sin(slide * 30) * 0.012 * (1 - slide);
+        position.lerpVectors(h.from, this.tmpB, Math.max(0, jerk * jerk * (3 - 2 * jerk)));
+        position.y += Math.sin(this.elapsed * 9) * 0.002 + lift * 0.05;
+        position.addScaledVector(hive.outward, lift * 0.05);
+        m.group.rotation.set(0.15 - lift * 1.5 + Math.sin(this.elapsed * 7) * 0.06 * (1 - lift), h.heading + Math.sin(slide * 9) * 0.25, Math.PI * 0.95 + Math.sin(this.elapsed * 5) * 0.12 + lift * 0.9); this.pose(h, false, true);
         hive.setPorters(position);
-        if (t >= 1) { h.state = 'drop'; h.t = 0; h.velocity.copy(hive.outward).multiplyScalar(0.5); h.velocity.y = 0.2; h.spin = (this.random() - 0.5) * 6; hive.setPorters(null); }
+        if (t >= 1) {
+          h.state = 'drop'; h.t = 0; h.catches = 0; h.velocity.copy(hive.outward).multiplyScalar(1.1); h.velocity.y = 0.5;
+          h.mid.set((this.random() - 0.5) * 9, (this.random() - 0.5) * 6, (this.random() - 0.5) * 9); hive.setPorters(null);
+        }
         return;
       }
       case 'drop': {
-        // Tipped over the edge: it tumbles down the trunk to the ground.
+        // Tumbles about all three axes down the trunk, catching on the bark once, and bounces when it hits the ground.
         h.t += delta; h.velocity.y -= 9.8 * delta; position.addScaledVector(h.velocity, delta);
-        m.group.rotation.x += h.spin * delta; m.group.rotation.z += h.spin * 0.7 * delta; this.pose(h, false, true);
-        const floor = this.ground(position.x, position.z) + 0.012;
-        if (position.y <= floor) { position.y = floor; h.state = 'fallen'; h.timer = 180; m.group.rotation.set(0, h.heading, Math.PI * 0.93); }
+        h.velocity.x *= 1 - 0.4 * delta; h.velocity.z *= 1 - 0.4 * delta;
+        m.group.rotation.x += h.mid.x * delta; m.group.rotation.y += h.mid.y * delta; m.group.rotation.z += h.mid.z * delta; this.pose(h, false, true);
+        const floor = this.ground(position.x, position.z) + 0.02;
+        if (position.y <= floor) {
+          position.y = floor;
+          if (h.catches < 2 && h.velocity.y < -1.5) { h.catches++; h.velocity.y *= -0.3; h.velocity.x *= 0.5; h.velocity.z *= 0.5; h.mid.multiplyScalar(0.5); }
+          else { h.state = 'fallen'; h.timer = 180; m.group.rotation.set(0, h.heading, Math.PI * 0.93); }
+        }
         return;
       }
       case 'fallen': {

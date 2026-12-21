@@ -11,6 +11,9 @@ import { quillGeometry, quillMaterial } from './savanna-porcupine';
  *  - `giraffe-hunt`: a lion or lioness chases a giraffe, catches it, and is flung away by the hind-leg kick; it yelps and limps off.
  *  - `hyena-mob`: hyenas ring a lone lion, lioness, leopard or cheetah and lunge at it; the cat beats them off, or the pride arrives and they scatter.
  *  - `hyena-revenge`: a lion runs a hyena down, breaks its back, strangles it and leaves it dying.
+ *  - `croc-ambush`: a monkey, antelope, buffalo or big cat comes down to drink; a crocodile glides up unseen, lies still, then lunges. The drinker is dragged under
+ *    and torn apart, or tears itself free and bolts, or the crocodile misses and the drinker leaps away.
+ *  - `buffalo-croc`: a buffalo charges a crocodile lying on the bank and tosses it, or the crocodile slips into the water in time.
  *  - `porcupine`: a big cat stalks a porcupine, bites its raised quills, yelps, and runs off to paw them out of its muzzle.
  * Scenes finish by releasing their actors back to the ordinary life, wherever they stand.
  */
@@ -23,9 +26,11 @@ export interface SceneTag {
   /** A crocodile broken in two (0..1): its spine folds sharply in the middle and the jaw hangs open. */
   bend?: number;
 }
-export type SceneName = 'croc-fight' | 'giraffe-hunt' | 'hyena-mob' | 'hyena-revenge' | 'porcupine' | 'hippo-croc' | 'hippo-rhino';
+export type SceneName = 'croc-fight' | 'giraffe-hunt' | 'hyena-mob' | 'hyena-revenge' | 'porcupine' | 'hippo-croc' | 'hippo-rhino' | 'croc-ambush' | 'buffalo-croc';
 export type CrocOutcome = 'cat-wins' | 'croc-wins' | 'draw';
-export const sceneNames: readonly SceneName[] = ['croc-fight', 'giraffe-hunt', 'hyena-mob', 'hyena-revenge', 'porcupine', 'hippo-croc', 'hippo-rhino'];
+export const sceneNames: readonly SceneName[] = ['croc-fight', 'giraffe-hunt', 'hyena-mob', 'hyena-revenge', 'porcupine', 'hippo-croc', 'hippo-rhino', 'croc-ambush', 'buffalo-croc'];
+/** Who may be caught at the water's edge by a crocodile lying in wait: monkeys, antelopes, buffalo and the big cats. */
+const ambushPrey: readonly SavannaKind[] = ['baboon', 'vervet', 'impala', 'gazelle', 'topi', 'kudu', 'waterbuck', 'wildebeest', 'zebra', 'warthog', 'buffalo', 'lion', 'lioness', 'leopard', 'cheetah'];
 
 interface Scene { name: SceneName; id: number; t: number; total: number; phase: string; actors: Creature[]; data: Record<string, number | string | boolean | undefined> }
 export interface SceneWorld { creatures: Creature[] }
@@ -94,8 +99,8 @@ export class SavannaScenes {
     let actors: Creature[] | null = null, data: Scene['data'] = {};
     if (name === 'croc-fight') {
       const crocs = free.filter(c => c.kind === 'crocodile-small' && near(c, 150));
-      const croc = closest(crocs, viewer), cat = croc && closest(free.filter(c => (c.kind === 'cheetah' || c.kind === 'leopard') && distance(c, croc) < 170), croc);
-      if (croc && cat) { actors = [cat, croc]; data = { outcome: outcome ?? this.pickOutcome(), hole: croc.group.plan.hole ?? 0 }; }
+      const croc = closest(crocs, viewer), cat = croc && closest(free.filter(c => (c.kind === 'cheetah' || c.kind === 'leopard' || c.kind === 'lion' || c.kind === 'lioness') && distance(c, croc) < 170), croc);
+      if (croc && cat) { actors = [cat, croc]; data = { outcome: outcome ?? this.pickOutcome(cat.kind), hole: croc.group.plan.hole ?? 0 }; }
     } else if (name === 'giraffe-hunt') {
       const cat = closest(free.filter(c => (c.kind === 'lion' || c.kind === 'lioness') && near(c, 150)), viewer);
       const giraffe = cat && closest(free.filter(c => c.kind === 'giraffe' && distance(c, cat) < 130), cat);
@@ -117,6 +122,21 @@ export class SavannaScenes {
       const hippo = closest(free.filter(c => c.kind === 'hippo' && near(c, 150)), viewer);
       const croc = hippo && closest(free.filter(c => (c.kind === 'crocodile' || c.kind === 'crocodile-small') && c.group.plan.hole === hippo.group.plan.hole && distance(c, hippo) < 70), hippo);
       if (hippo && croc) { actors = [hippo, croc]; data = { hole: hippo.group.plan.hole ?? 1 }; }
+    } else if (name === 'croc-ambush') {
+      const crocs = free.filter(c => c.kind === 'crocodile' && c.group.style === 'croc' && distance(c, viewer) < 190);
+      let best: { prey: Creature; croc: Creature; hole: number } | undefined, bestGap = Infinity;
+      for (const prey of free.filter(c => ambushPrey.includes(c.kind) && near(c, 150) && c.group.style !== 'croc')) {
+        for (const croc of crocs) {
+          const hole = croc.group.plan.hole ?? 0, centre = this.field.holes[hole]; if (!centre) continue;
+          const gap = Math.hypot(prey.x - centre.x, prey.z - centre.z) - Math.max(centre.rx, centre.rz), away = distance(prey, viewer);
+          if (gap < 55 && away < bestGap) { best = { prey, croc, hole }; bestGap = away; }
+        }
+      }
+      if (best) { actors = [best.prey, best.croc]; data = { hole: best.hole, outcome: outcome ?? this.pickAmbush(best.prey.kind) }; }
+    } else if (name === 'buffalo-croc') {
+      const buffalo = closest(free.filter(c => c.kind === 'buffalo' && near(c, 150)), viewer);
+      const croc = buffalo && closest(free.filter(c => (c.kind === 'crocodile' || c.kind === 'crocodile-small') && c.group.style === 'croc' && this.field.holeAt(c.x, c.z) < 0 && distance(c, buffalo) < 90), buffalo);
+      if (buffalo && croc) { actors = [buffalo, croc]; data = { hole: croc.group.plan.hole ?? 0, outcome: outcome ?? (this.random() < 0.65 ? 'toss' : 'slip') }; }
     } else if (name === 'hippo-rhino') {
       const hippo = closest(free.filter(c => c.kind === 'hippo' && near(c, 150)), viewer);
       const rhino = hippo && closest(free.filter(c => c.kind === 'rhino' && distance(c, hippo) < 200), hippo);
@@ -137,11 +157,16 @@ export class SavannaScenes {
     return true;
   }
 
-  private pickOutcome(): CrocOutcome { const roll = this.random(); return roll < 0.4 ? 'cat-wins' : roll < 0.75 ? 'croc-wins' : 'draw'; }
-  private firstPhase(name: SceneName): string {
-    return { 'croc-fight': 'approach', 'giraffe-hunt': 'stalk', 'hyena-mob': 'converge', 'hyena-revenge': 'stalk', porcupine: 'stalk', 'hippo-croc': 'stalk', 'hippo-rhino': 'approach' }[name];
+  /** Lions are big enough to win most fights against a young crocodile; the lighter cats are drowned more often. */
+  private pickOutcome(kind?: SavannaKind): CrocOutcome { const roll = this.random(), lion = kind === 'lion' || kind === 'lioness'; return lion ? (roll < 0.6 ? 'cat-wins' : roll < 0.7 ? 'croc-wins' : 'draw') : roll < 0.4 ? 'cat-wins' : roll < 0.75 ? 'croc-wins' : 'draw'; }
+  private pickAmbush(kind: SavannaKind): string {
+    const roll = this.random(), big = kind === 'buffalo' || kind === 'lion' || kind === 'lioness' || kind === 'leopard' || kind === 'cheetah';
+    return big ? (roll < 0.15 ? 'drown' : roll < 0.5 ? 'escape' : 'miss') : roll < 0.4 ? 'drown' : roll < 0.7 ? 'escape' : 'miss';
   }
-  private preyWaits(name: SceneName, index: number): boolean { return index === 1 && (name === 'giraffe-hunt' || name === 'hyena-revenge' || name === 'porcupine' || name === 'hippo-croc'); }
+  private firstPhase(name: SceneName): string {
+    return { 'croc-ambush': 'approach', 'buffalo-croc': 'approach', 'croc-fight': 'approach', 'giraffe-hunt': 'stalk', 'hyena-mob': 'converge', 'hyena-revenge': 'stalk', porcupine: 'stalk', 'hippo-croc': 'stalk', 'hippo-rhino': 'approach' }[name];
+  }
+  private preyWaits(name: SceneName, index: number): boolean { return index === 1 && (name === 'giraffe-hunt' || name === 'hyena-revenge' || name === 'porcupine' || name === 'hippo-croc' || name === 'buffalo-croc'); }
 
   private go(scene: Scene, phase: string): void { scene.phase = phase; scene.t = 0; }
 
@@ -287,6 +312,8 @@ export class SavannaScenes {
       case 'porcupine': return this.stepPorcupine(scene, dt, viewer, hooks);
       case 'hippo-croc': return this.stepHippoCroc(scene, dt, viewer, hooks);
       case 'hippo-rhino': return this.stepHippoRhino(scene, dt, viewer, hooks);
+      case 'croc-ambush': return this.stepAmbush(scene, dt, viewer, hooks);
+      case 'buffalo-croc': return this.stepBuffaloCroc(scene, dt, viewer, hooks);
     }
   }
 
@@ -659,5 +686,135 @@ export class SavannaScenes {
       const inLake = this.field.holeAt(hippo.x, hippo.z) === hole && this.depth(hippo.x, hippo.z, hole) > 0.25;
       if (inLake || scene.t > 20) this.finish(scene);
     } else this.finish(scene);
+  }
+
+  /** (h) A drinker at the water's edge; a crocodile glides up submerged, waits, lunges. Outcomes: `drown` (dragged under and torn), `escape` (wrenches free) or `miss` (leaps clear). */
+  private stepAmbush(scene: Scene, dt: number, viewer: THREE.Vector3, hooks?: SavannaHooks): void {
+    const [prey, croc] = scene.actors, hole = scene.data.hole as number, outcome = scene.data.outcome as string, pTag = this.tagOf(prey), cTag = this.tagOf(croc);
+    const centre = this.field.holes[hole], surface = this.field.waterSurface(hole), monkey = prey.kind === 'baboon' || prey.kind === 'vervet';
+    const out = scene.data.out as number | undefined;
+    // `out` is the direction from the water to the bank at the drinking spot; the crocodile attacks from the opposite side.
+    const wx = (reach: number) => (scene.data.sx as number) - Math.sin(out ?? 0) * reach, wz = (reach: number) => (scene.data.sz as number) - Math.cos(out ?? 0) * reach;
+    if (scene.phase === 'approach') {
+      if (scene.data.sx === undefined) {
+        let spot = this.field.shore(this.random, hole, 0.8), best = Infinity;
+        for (let attempt = 0; attempt < 60; attempt++) { const s = this.field.shore(this.random, hole, 0.7 + (attempt % 4) * 0.3); if (this.field.walkable(s.x, s.z) && distance(s, prey) < best) { spot = s; best = distance(s, prey); } }
+        scene.data.sx = spot.x; scene.data.sz = spot.z; scene.data.out = Math.atan2(spot.x - centre.x, spot.z - centre.z);
+        this.set(croc, 'lurk');
+      }
+      this.set(prey, 'walk');
+      const gap = this.move(prey, scene.data.sx as number, scene.data.sz as number, distance(prey, { x: scene.data.sx as number, z: scene.data.sz as number }) > 30 ? 3.6 : 1.4, dt, 3);
+      // The crocodile holds off in deeper water, only the eyes showing.
+      this.set(croc, 'lurk'); croc.jaw = 0; this.move(croc, wx(9), wz(9), 1.2, dt, 2, true);
+      if (gap < 0.9) { prey.speed = 0; this.go(scene, 'drink'); }
+      else if (scene.t > 70) this.finish(scene);
+    } else if (scene.phase === 'drink') {
+      // The drinker lowers its head; the crocodile creeps in without a ripple, slows and lies still a few metres off.
+      this.stand(prey, dt); this.set(prey, monkey ? 'graze' : 'drink'); this.face(prey, centre.x, centre.z, dt, 1.5);
+      const gap = distance(croc, { x: prey.x, z: prey.z }); this.set(croc, 'lurk'); croc.jaw = 0;
+      const lieAt = wx(2.4), lieZ = wz(2.4);
+      if (gap > 5.5) this.move(croc, lieAt, lieZ, gap > 14 ? 1.5 : 0.45, dt, 2.5, true);
+      else { croc.speed *= Math.max(0, 1 - dt * 3); this.face(croc, prey.x, prey.z, dt, 2); }
+      if (gap <= 5.5 && scene.data.still === undefined) scene.data.still = scene.t;
+      if (scene.data.still !== undefined && scene.t - (scene.data.still as number) > 2.2 + (scene.total % 2)) { scene.data.tx = prey.x; scene.data.tz = prey.z; this.go(scene, 'lunge'); }
+      else if (scene.t > 60) { this.finish(scene); }
+    } else if (scene.phase === 'lunge') {
+      // A burst from the water; the jaws gape wide.
+      this.set(croc, 'lunge'); croc.jaw = 1;
+      const reach = this.move(croc, scene.data.tx as number, scene.data.tz as number, 9, dt, 9, true);
+      if (scene.t < 0.12) { this.addSplash(croc.x, surface, croc.z, 1.1, 12); this.sound(croc, 'roar', viewer, 1, hooks); }
+      if (outcome === 'miss') {
+        // The drinker's head snaps up and it bounds backward from the bank just as the jaws close.
+        this.set(prey, 'run'); pTag.headLow = undefined; this.flee(prey, croc, 9, dt); prey.elevation = Math.max(0, Math.sin(clamp(scene.t / 0.45, 0, 1) * Math.PI)) * 0.55;
+        if (scene.t < dt * 2) this.sound(prey, 'alarm', viewer, 1, hooks);
+        if (reach < 1.2 || scene.t > 0.9) this.go(scene, 'snap');
+      } else if (distance(croc, prey) < 1.7 || scene.t > 1.2) { this.go(scene, 'grab'); this.sound(prey, 'alarm', viewer, 1, hooks); this.addSplash(prey.x, surface, prey.z, 0.9, 10); }
+      else this.set(prey, monkey ? 'alert' : 'alert');
+    } else if (scene.phase === 'snap') {
+      // The jaws slam on empty water; the crocodile sinks back and swims off, the drinker runs from the bank.
+      pTag.headLow = undefined; prey.elevation = 0; this.set(croc, 'lunge'); croc.jaw = Math.max(0, 1 - scene.t * 6); croc.speed *= Math.max(0, 1 - dt * 5);
+      if (scene.t < dt * 2) { this.addSplash(croc.x, surface, croc.z, 0.8, 8); this.sound(croc, 'alarm', viewer, 0.7, hooks); }
+      this.set(prey, scene.t < 3.5 ? 'run' : 'walk'); this.flee(prey, croc, scene.t < 3.5 ? 8.5 : 2.2, dt);
+      if (scene.t > 0.8) { this.set(croc, 'swim'); croc.jaw = 0; this.move(croc, centre.x, centre.z, 1.6, dt, 3, true); }
+      if (scene.t > 7) this.finish(scene);
+    } else if (scene.phase === 'grab') {
+      // The jaws close on the drinker's head, neck or leg; it braces against the bank and thrashes.
+      this.set(croc, 'lunge'); croc.jaw = 0.05; croc.speed = 0.4; this.set(prey, 'walk'); prey.speed = 0.3; pTag.headLow = 0.2; pTag.roll = Math.sin(scene.t * 11) * 0.22; cTag.roll = Math.sin(scene.t * 9) * 0.2;
+      croc.x = prey.x - Math.sin(out ?? 0) * 1.5; croc.z = prey.z - Math.cos(out ?? 0) * 1.5; croc.heading = Math.atan2(prey.x - croc.x, prey.z - croc.z);
+      if (Math.floor(scene.t * 3) !== Math.floor((scene.t - dt) * 3)) { this.sound(prey, 'alarm', viewer, 0.9, hooks); this.addSplash(prey.x - Math.sin(out ?? 0) * 0.8, surface, prey.z - Math.cos(out ?? 0) * 0.8, 0.5, 5); }
+      if (scene.t > (outcome === 'escape' ? 3.2 : 1.8)) { pTag.roll = cTag.roll = undefined; this.go(scene, outcome === 'escape' ? 'break' : 'drag'); }
+    } else if (scene.phase === 'break') {
+      // The prey rips free (bleeding, one leg favoured) and bolts; the crocodile is left with a mouthful of water.
+      pTag.headLow = undefined; pTag.limp = prey.kind === 'baboon' || prey.kind === 'vervet' ? undefined : 1; this.set(prey, 'run'); this.flee(prey, croc, scene.t < 4 ? 8.5 : 3, dt);
+      this.set(croc, 'lunge'); croc.jaw = Math.max(0, 1 - scene.t * 3); croc.speed *= Math.max(0, 1 - dt * 4);
+      if (scene.t < dt * 2) { this.addBlood(prey.x - Math.sin(out ?? 0) * 1, surface + 0.04, prey.z - Math.cos(out ?? 0) * 1, 1.2); this.addSplash(croc.x, surface, croc.z, 1, 10); }
+      if (scene.t > 1) { this.set(croc, 'swim'); croc.jaw = 0; this.move(croc, centre.x, centre.z, 1.8, dt, 3, true); }
+      if (scene.t > 8) { pTag.limp = undefined; this.finish(scene); }
+    } else if (scene.phase === 'drag') {
+      // Hauled backward into the water by the crocodile, which backs away with the drinker in its jaws.
+      this.set(croc, 'lunge'); croc.jaw = 0.05; this.set(prey, 'walk'); pTag.roll = Math.sin(scene.t * 10) * 0.3; pTag.headLow = 0.3;
+      const gone = this.move(croc, centre.x, centre.z, 1.5 + scene.t * 0.5, dt, 1.2, true);
+      croc.heading = Math.atan2(centre.x - croc.x, centre.z - croc.z);
+      prey.x = croc.x + Math.sin(croc.heading + Math.PI) * 1.4; prey.z = croc.z + Math.cos(croc.heading + Math.PI) * 1.4; prey.heading = croc.heading; prey.speed = 0;
+      const deep = Math.max(0.5, this.depth(prey.x, prey.z, hole)), sink = clamp((scene.t - 1.2) / 2.2, 0, 1);
+      prey.elevation = -sink * (deep + 0.7); pTag.hidden = sink >= 1;
+      if (Math.floor(scene.t * 2.5) !== Math.floor((scene.t - dt) * 2.5)) this.addSplash(croc.x, surface, croc.z, 0.7, 6);
+      if (sink >= 1 || gone < 2) { this.addBlood(croc.x, surface + 0.04, croc.z, 2.2); pTag.roll = undefined; this.go(scene, 'roll'); }
+    } else if (scene.phase === 'roll') {
+      // The death roll and the tearing: spray, a spreading stain, the water boils.
+      pTag.hidden = true; this.set(croc, 'lunge'); croc.jaw = 0.05; croc.speed = 0; cTag.roll = scene.t * 7; cTag.lift = -0.1;
+      if (Math.floor(scene.t * 4) !== Math.floor((scene.t - dt) * 4)) { this.addSplash(croc.x + (this.random() - 0.5), surface, croc.z + (this.random() - 0.5), 1, 8); }
+      if (scene.t > 4.5) { cTag.roll = undefined; cTag.lift = undefined; this.addBlood(croc.x, surface + 0.04, croc.z, 3); this.go(scene, 'eat'); }
+    } else if (scene.phase === 'eat') {
+      // The crocodile floats with the remains and swallows; the scene ends and the drinker is gone for good (another of its kind turns up elsewhere).
+      this.set(croc, 'lurk'); croc.jaw = 0; croc.speed *= Math.max(0, 1 - dt * 3);
+      if (scene.t > 5) {
+        const spot = this.field.spot(this.random); prey.x = spot.x; prey.z = spot.z; prey.elevation = 0; pTag.hidden = false; pTag.roll = undefined; this.finish(scene);
+      }
+    } else this.finish(scene);
+  }
+
+  /** (i) A buffalo charges a crocodile lying on the bank and tosses it on its horns, or the crocodile slides into the water in time. */
+  private stepBuffaloCroc(scene: Scene, dt: number, viewer: THREE.Vector3, hooks?: SavannaHooks): void {
+    const [buffalo, croc] = scene.actors, hole = scene.data.hole as number, outcome = scene.data.outcome as string, bTag = this.tagOf(buffalo), cTag = croc.scene;
+    const gap = distance(buffalo, croc), centre = this.field.holes[hole], surface = this.field.waterSurface(hole);
+    if (scene.phase === 'approach') {
+      this.set(buffalo, 'walk'); bTag.headLow = 0.3;
+      this.move(buffalo, croc.x, croc.z, gap > 40 ? 3 : 1.4, dt, 2.5);
+      if (gap < 18) { bTag.headLow = 0.5; this.tag(croc, scene, 'prey'); this.set(croc, 'bask'); this.go(scene, 'charge'); this.sound(buffalo, 'roar', viewer, 1, hooks); }
+      else if (scene.t > 60) { bTag.headLow = undefined; this.finish(scene); }
+    } else if (cTag && scene.phase === 'charge') {
+      this.set(buffalo, 'run'); bTag.headLow = 0.6; this.move(buffalo, croc.x, croc.z, 8, dt, 4);
+      if (outcome === 'slip') {
+        // The crocodile hears it coming and scuttles for the water with a hissing gape.
+        this.set(croc, 'walk'); croc.jaw = 1; this.move(croc, centre.x, centre.z, 2.6, dt, 4, true);
+        if (this.field.holeAt(croc.x, croc.z) >= 0 || distance(buffalo, croc) < 3 || scene.t > 8) this.go(scene, 'stop');
+      } else {
+        this.set(croc, 'bask'); croc.speed = 0;
+        if (gap < 2.4) { this.go(scene, 'gore'); this.sound(croc, 'alarm', viewer, 1, hooks); }
+        else if (scene.t > 12) { bTag.headLow = undefined; this.finish(scene); }
+      }
+    } else if (cTag && scene.phase === 'stop') {
+      // The buffalo skids to a halt at the water's edge, snorting and stamping; the crocodile swims off.
+      this.set(croc, 'swim'); croc.jaw = 0; this.move(croc, centre.x, centre.z, 1.8, dt, 3, true);
+      this.set(buffalo, 'alert'); this.stand(buffalo, dt); bTag.headLow = 0.45; this.face(buffalo, croc.x, croc.z, dt, 2);
+      if (scene.t > 6) { bTag.headLow = undefined; this.finish(scene); }
+    } else if (cTag && scene.phase === 'gore') {
+      // Head down, horns under the crocodile's belly, up and away.
+      bTag.headLow = -0.5; this.set(buffalo, 'walk'); buffalo.speed = 1; this.stand(buffalo, dt);
+      cTag.lift = 0.3; scene.data.vy = 7.5; scene.data.vx = Math.sin(buffalo.heading) * 4.2; scene.data.vz = Math.cos(buffalo.heading) * 4.2;
+      this.addBlood(croc.x, this.field.ground(croc.x, croc.z) + 0.04, croc.z, 1); this.go(scene, 'toss'); this.sound(buffalo, 'alarm', viewer, 1, hooks);
+    } else if (cTag && scene.phase === 'toss') {
+      bTag.headLow = -0.4;
+      const vy = (scene.data.vy as number) - 13 * dt; scene.data.vy = vy;
+      const nx = croc.x + (scene.data.vx as number) * dt, nz = croc.z + (scene.data.vz as number) * dt; if (this.field.walkable(nx, nz) || this.field.holeAt(nx, nz) >= 0) { croc.x = nx; croc.z = nz; }
+      cTag.lift = (cTag.lift ?? 0) + vy * dt; cTag.roll = (cTag.roll ?? 0) + 8 * dt; cTag.pitch = Math.sin(scene.t * 6) * 0.5; croc.speed = 0;
+      if ((cTag.lift ?? 0) <= 0 && vy < 0) { cTag.lift = undefined; cTag.pitch = 0; cTag.roll = Math.PI; if (this.field.holeAt(croc.x, croc.z) >= 0) this.addSplash(croc.x, surface, croc.z, 1.3, 14); this.go(scene, 'land'); }
+    } else if (cTag && scene.phase === 'land') {
+      // The crocodile lies stunned on its back; the buffalo snorts over it and turns away. The crocodile then rolls upright and crawls for the water.
+      cTag.roll = scene.t < 4 ? Math.PI : Math.PI * Math.max(0, 1 - (scene.t - 4) / 1.2); cTag.pitch = 0; croc.speed = 0; this.set(croc, 'bask');
+      this.set(buffalo, scene.t < 2.5 ? 'alert' : 'walk'); bTag.headLow = scene.t < 2.5 ? 0.4 : undefined; if (scene.t < 2.5) this.stand(buffalo, dt); else this.flee(buffalo, croc, 1.6, dt);
+      if (scene.t > 6) { cTag.roll = undefined; cTag.pitch = undefined; bTag.headLow = undefined; this.finish(scene); }
+    } else { bTag.headLow = undefined; this.finish(scene); }
   }
 }

@@ -560,14 +560,31 @@ export function animateAnimal(animal: AnimalInstance, elapsed: number, moving: b
   const rear = animal.mesh.userData.rear as THREE.Group | undefined;
   let standing = 0;
   // A body that turns on the spot (the walk flag is off) shuffles its feet and swings the neck round, and does not spin on frozen legs. `pivotRate` is set by `turnAnimal` and used up here.
-  const pivotRate = (animal.mesh.userData.pivotRate as number | undefined) ?? 0; animal.mesh.userData.pivotRate = 0;
+  // Animals that are steered some other way (a tortoise, a roaring wolf) are caught by watching their heading change from frame to frame.
+  const data0 = animal.mesh.userData, yawNow = animal.mesh.rotation.y, yawBefore = data0.yawSeen as number | undefined, timeBefore = data0.yawSeenAt as number | undefined;
+  const measured = yawBefore !== undefined && timeBefore !== undefined && elapsed - timeBefore > 1e-4 && elapsed - timeBefore < 0.5 ? Math.atan2(Math.sin(yawNow - yawBefore), Math.cos(yawNow - yawBefore)) / (elapsed - timeBefore) : 0;
+  data0.yawSeen = yawNow; data0.yawSeenAt = elapsed;
+  const steered = (data0.pivotRate as number | undefined) ?? 0, pivotRate = steered !== 0 || isBird(animal.kind) ? steered : measured; data0.pivotRate = 0;
   const turn = turnPose({ yawRate: pivotRate, speed: moving ? 1 : 0, length: animal.kind === 'bear' || isElk(animal.kind) ? 2 : 1 }), pivoting = !moving && turn.pivot && !isSlug(animal.kind);
   const rearing = rearPoseOf(animal.kind);
+  // The feet keep stepping a moment after the turn rate drops under the threshold, and ease off, rather than freezing in mid-stride.
+  {
+    const data = animal.mesh.userData, previous = data.stepTime as number | undefined;
+    const blend = previous === undefined || elapsed < previous ? 1 : 1 - Math.exp(-(elapsed - previous) * 6);
+    data.stepAmount = THREE.MathUtils.lerp((data.stepAmount as number | undefined) ?? 0, pivoting ? turn.stepScale : 0, blend); data.stepTime = elapsed;
+    if (pivoting) data.stepYaw = pivotRate;
+  }
+  const shuffle = moving ? 0 : (animal.mesh.userData.stepAmount as number), stepYaw = (animal.mesh.userData.stepYaw as number | undefined) ?? 1;
   if (rear) {
     const previous = animal.mesh.userData.rearTime as number | undefined;
     const towering = animal.kind === 'wolf' || animal.kind === 'bear';
     // Wolves and bears stay up on their hind legs for the whole warning; other callers rise only while calling.
-    const target = animal.warning && !animal.warning.complete && (towering || animal.warning.elapsed % animalCallInterval < rearing.duration) ? 1 : 0;
+    // A fox first turns to face the walker on its four feet, and only then rises: its first rise counts from the moment it faces the walker.
+    const data = animal.mesh.userData, warning = animal.warning && !animal.warning.complete ? animal.warning : undefined;
+    if (!warning) data.facedAt = undefined;
+    else if (data.facedAt === undefined && (towering || Math.abs((data.turnRemaining as number | undefined) ?? 0) < 0.5)) data.facedAt = warning.elapsed;
+    const start = warning && warning.elapsed < animalCallInterval ? (data.facedAt as number | undefined) ?? Infinity : 0;
+    const target = warning && warning.elapsed >= start && (towering || (warning.elapsed - start) % animalCallInterval < rearing.duration) ? 1 : 0;
     const blend = previous === undefined || elapsed < previous ? 1 : 1 - Math.exp(-(elapsed - previous) * 7);
     standing = THREE.MathUtils.lerp((animal.mesh.userData.rearBlend as number | undefined) ?? 0, target, blend);
     animal.mesh.userData.rearBlend = standing; animal.mesh.userData.rearTime = elapsed;
@@ -580,8 +597,16 @@ export function animateAnimal(animal: AnimalInstance, elapsed: number, moving: b
     const bounding = isFox(animal.kind) && animal.mood === 'fleeing' && moving, bound = leg.pivot.userData.boundPhase as number | undefined;
     if (bounding && bound !== undefined) { leg.pivot.rotation.x = Math.sin(elapsed * foxBoundRate + bound) * 0.95; if (leg.lower) leg.lower.rotation.x = Math.max(0, -Math.cos(elapsed * foxBoundRate + bound)) * 0.9; continue; }
     const stride = elapsed * (moving ? (animal.kind === 'hare' ? 19 : 13) * gait : 4 + 5 * turn.phaseRate) + leg.phase;
-    const swing = moving ? 1 : pivoting ? 0.5 * turn.stepScale : 0;
+    const swing = moving ? 1 : shuffle * 0.6;
     leg.pivot.rotation.x = Math.sin(stride) * 0.62 * Math.sqrt(moving ? gait : 1) * swing;
+    // Turning on the spot: each foot lifts and steps sideways along the circle round the body (front and hind feet in opposite directions), so the feet are re-placed instead of marching in place.
+    // A foot on the ground travels against the body's turn: forward on one side, back on the other, and across for the front and hind pairs.
+    leg.pivot.rotation.z = 0;
+    if (!moving && swing > 0.001) {
+      const at = leg.pivot.position, aside = Math.sign(-stepYaw * at.x) || 1, across = Math.sign(-stepYaw * at.z) || 1;
+      leg.pivot.rotation.x = Math.sin(stride) * 0.3 * aside * shuffle;
+      leg.pivot.rotation.z = Math.sin(stride) * 0.3 * across * shuffle;
+    }
     if (isBird(animal.kind) && !moving) { const lift = legIndex % 2 ? birdLegWatch.stepR : birdLegWatch.stepL; leg.pivot.rotation.x += lift * 0.5; if (leg.lower) leg.lower.rotation.x -= lift * 0.7; }
     // A skinned leg folds at the knee or hock while it swings forward.
     if (leg.lower) leg.lower.rotation.x = Math.max(0, -Math.cos(stride)) * 0.85 * Math.sqrt(moving ? gait : 1) * swing;

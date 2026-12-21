@@ -44,9 +44,13 @@ export function animateSquirrel(animal: AnimalInstance, elapsed: number, moving:
   const heightTarget = pose === 'low' && scanRun ? scanRun.digHeight : pose === 'run' && scanRun ? scanRun.height : pose === 'sit' ? 0.083 : pose === 'climb' ? 0.1 : 0.1;
   smoothed.height += (heightTarget - smoothed.height) * follow(10);
   smoothed.reach += ((pose === 'climb' ? (scanRun?.climbReach ?? 0.07) : 0) - smoothed.reach) * follow(10);
+  // A squirrel sitting up turns round in little hops of its hind feet, not as a statue on a turntable.
+  const yaw = animal.mesh.rotation.y, seen = data.yawSeen as number | undefined, spin = seen === undefined || step <= 1e-4 || step > 0.5 ? 0 : Math.atan2(Math.sin(yaw - seen), Math.cos(yaw - seen)) / step;
+  data.yawSeen = yaw; data.hopping = (((data.hopping as number | undefined) ?? 0) * (1 - follow(8))) + Math.min(1, Math.abs(spin) / 2) * follow(8);
+  const hopping = pose === 'sit' && !activity ? data.hopping as number : 0, hop = Math.abs(Math.sin(elapsed * 13)) * hopping;
   const bound = pose === 'run' ? Math.sin(beat) : 0;
   body.rotation.x = smoothed.pitch - bound * (scanRun && pose === 'run' ? scanRun.rock : 0.13);
-  body.position.set(0, smoothed.height + Math.max(0, bound) * (scanRun && pose === 'run' ? scanRun.lift : 0.035), smoothed.reach);
+  body.position.set(0, smoothed.height + Math.max(0, bound) * (scanRun && pose === 'run' ? scanRun.lift : 0.035) + hop * 0.014, smoothed.reach);
 
   // Legs: bounding gait when running, alternating grips when climbing, tucked haunches and raised paws when sitting.
   legs.forEach((leg, index) => {
@@ -55,7 +59,7 @@ export function animateSquirrel(animal: AnimalInstance, elapsed: number, moving:
     if (pose === 'run' && scanRun) target = front ? scanRun.front + Math.sin(beat) * scanRun.frontSwing : scanRun.hind + Math.sin(beat + 0.9) * scanRun.hindSwing;
     else if (pose === 'run') target = front ? Math.sin(beat) * 0.75 - 0.1 : Math.sin(beat + 0.9) * 0.8 + 0.1;
     else if (pose === 'climb') target = (front ? -0.5 : 0.35) + Math.sin(elapsed * 9 + leg.phase * 2 + index) * 0.4 * (moving ? 1 : 0.1);
-    else if (pose === 'sit') target = front ? (activity === 'eat' ? -0.85 : 0.3 + Math.sin(elapsed * 0.9 + animal.phase) * 0.04) : 0.74;
+    else if (pose === 'sit') target = front ? (activity === 'eat' ? -0.85 : 0.3 + Math.sin(elapsed * 0.9 + animal.phase) * 0.04 - hop * 0.3) : 0.74 + hop * 0.25;
     else if (pose === 'low' && scanRun) target = front ? scanRun.digFront + (activity === 'dig' ? Math.sin(elapsed * 17 + index * Math.PI) * scanRun.digSwing : 0) : scanRun.hind;
     else target = front ? (activity === 'dig' ? Math.sin(elapsed * 17 + index * 1.7) * 0.8 - 0.1 : -0.5) : 0.18;
     smoothed.legs[index] += (target - smoothed.legs[index]) * follow(pose === 'run' ? 30 : 14);

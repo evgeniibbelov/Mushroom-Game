@@ -82,9 +82,9 @@ const foxPalettes: Record<'red' | 'dark', FoxPalette> = {
 /** Red fox with a slim body, pointed muzzle, upright ears, dark socks and a long brush; `dark` is the brown-black colour morph. */
 export function buildFox(rig: Rig, dark: boolean): void {
   const { head } = rig;
-  // `pivot` sits at the hind paws so the whole body can pitch up around them when the fox rears to call.
-  const pivot = new THREE.Group(); pivot.position.set(0, 0, -0.15); rig.animal.add(pivot);
-  const animal = new THREE.Group(); animal.position.set(0, 0, 0.15); pivot.add(animal); animal.add(head);
+  // `pivot` sits at the hind hip joints so the body pitches up around them when the fox rears to call: the hind legs stay straight beneath it and the paws on the ground.
+  const pivot = new THREE.Group(); pivot.position.set(0, 0.3, -0.15); rig.animal.add(pivot);
+  const animal = new THREE.Group(); animal.position.set(0, -0.3, 0.15); pivot.add(animal); animal.add(head);
   rig.animal.userData.rear = pivot;
   rig = { ...rig, animal };
   const palette = foxPalettes[dark ? 'dark' : 'red'];

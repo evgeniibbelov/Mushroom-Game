@@ -150,6 +150,8 @@ export interface PhotoWildlife {
   rig: Quadruped;
   /** Hind-foot z in metres, the pivot a rearing animal pitches about. */
   hindZ: number;
+  /** Hip height in metres: a fox pitches up about its hip joints, so the hind paws stay planted under them. */
+  hipY: number;
   key: PhotoKey;
   pose?: { neck: number; skull: number; drop: number; reach: number };
   /** Where the muzzle lands while feeding: forward of the body centre, and its height above the ground. */
@@ -201,16 +203,18 @@ export function createPhotoWildlife(kind: string, cow = false): PhotoWildlife | 
   if (muzzleAt(high).y > 0.07) low = high; else for (let step = 0; step < 14; step++) { const mid = (low + high) / 2; if (muzzleAt(mid).y > 0.07) low = mid; else high = mid; }
   const pose = base && { ...base, neck: low }, muzzle = muzzleAt(low);
   neck.rotation.x = 0; neck.position.copy(home); rig.root.updateMatrixWorld(true);
-  return { rig, key: choice.key, pose, muzzle: { reach: muzzle.z, height: muzzle.y }, hindZ: spec.hind[1] * choice.size, jaw: !!spec.mouth };
+  return { rig, key: choice.key, pose, muzzle: { reach: muzzle.z, height: muzzle.y }, hindZ: spec.hind[1] * choice.size, hipY: spec.hipY * choice.size, jaw: !!spec.mouth };
 }
 
 /** Wire a skinned scan into an animal group so `animateAnimal` drives it like any procedural animal. */
 export function dressPhotoAnimal(animal: THREE.Group, photo: PhotoWildlife, kind: string): void {
-  const { rig } = photo, rears = choose(kind, false)?.rears;
+  const { rig } = photo, rears = choose(kind, false)?.rears, key = (k: string) => choose(k, false)?.key;
   if (rears) {
     // A calling wolf, bear or fox pitches up about its hind paws.
-    const pivot = new THREE.Group(); pivot.position.z = photo.hindZ; animal.add(pivot);
-    rig.root.position.z = -photo.hindZ; pivot.add(rig.root);
+    // Wolves and bears pitch about the hind paws (and stretch the legs); a fox pitches about its hip joints so the hind legs stay straight under the body and the paws on the ground.
+    const lift = key(kind) === 'fox' ? photo.hipY : 0;
+    const pivot = new THREE.Group(); pivot.position.set(0, lift, photo.hindZ); animal.add(pivot);
+    rig.root.position.set(0, -lift, -photo.hindZ); pivot.add(rig.root);
     animal.userData.rear = pivot;
   } else animal.add(rig.root);
   const legs = rig.legs.map((leg, index) => {

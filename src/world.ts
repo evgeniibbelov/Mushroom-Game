@@ -3110,8 +3110,8 @@ export class ForestWorld {
       } else if (animal.mood === 'alert') {
         // Turns to face the walker smoothly (a quick head-first look, then the body), not in one snap.
         const wanted = Math.atan2(-away.x, -away.z), remaining = turnAnimal(animal, wanted, delta);
-        // A big turn is made with small shuffling steps of the feet, not by swivelling the body on the spot.
-        if (Math.abs(remaining) > 0.5 && !isBird(animal.kind) && !isSlug(animal.kind)) walking = true;
+        // A big turn is made with small shuffling steps of the feet (see `animateAnimal`), not by swivelling the body on the spot. Only the hare hops round.
+        if (Math.abs(remaining) > 0.5 && animal.kind === 'hare') walking = true;
         animal.wander = undefined;
       } else {
         // Animals lying in a bush get up after a while and go about their day.

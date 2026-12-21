@@ -147,7 +147,7 @@ interface Leaf { mesh: THREE.Mesh; velocity: THREE.Vector3; period: number; offs
 /** Everything the pose code moves. Kept in `mesh.userData.hedgehog`. */
 export interface HedgehogRig {
   model: THREE.Group; body: THREE.Group; core: THREE.Mesh; head: THREE.Group; nose: THREE.Mesh; legs: THREE.Group[]; coat: SpineCoat; leaves: Leaf[]; leafGroup: THREE.Group;
-  juvenile: boolean; lastTime: number; walk: number; pitch: number; yaw: number; dig: number; gait: number; bodyYaw: number;
+  juvenile: boolean; lastTime: number; lastYaw: number; spin: number; walk: number; pitch: number; yaw: number; dig: number; gait: number; bodyYaw: number;
 }
 
 export function createHedgehog(juvenile: boolean): THREE.Group {
@@ -203,7 +203,7 @@ export function createHedgehog(juvenile: boolean): THREE.Group {
     leafGroup.add(mesh);
     leaves.push({ mesh, velocity: new THREE.Vector3((leafRandom() - 0.5) * 0.28, 0.1 + leafRandom() * 0.1, -0.05 - leafRandom() * 0.2), period: 0.6 + leafRandom() * 0.5, offset: leafRandom(), spin: 4 + leafRandom() * 6 });
   }
-  const rig: HedgehogRig = { model, body, core, head, nose, legs, coat, leaves, leafGroup, juvenile, lastTime: Number.NaN, walk: 0, pitch: 0.1, yaw: 0, dig: 0, gait: 0, bodyYaw: 0 };
+  const rig: HedgehogRig = { model, body, core, head, nose, legs, coat, leaves, leafGroup, juvenile, lastTime: Number.NaN, lastYaw: Number.NaN, spin: 0, walk: 0, pitch: 0.1, yaw: 0, dig: 0, gait: 0, bodyYaw: 0 };
   root.userData.hedgehog = rig;
   // Shadows come from the core; thousands of spikes would double the cost of the shadow pass for little.
   poseHedgehog(root, 0, newHedgehogBehavior(new THREE.Vector3(), 0), false);
@@ -331,6 +331,10 @@ export function poseHedgehog(mesh: THREE.Group, elapsed: number, b: HedgehogBeha
   const puff = b.mode === 'huff' || b.mode === 'ball' ? puffStrength(elapsed, b.cryAt) : 0;
   const digging = b.mode === 'dig' ? 1 : 0, sniffing = b.mode === 'sniff' ? 1 : 0, huffing = b.mode === 'huff' ? 1 : 0;
   const phase = (mesh.id % 17) * 0.7;
+  // Turning on the spot (towards the walker, or round to a new heading) is done with little steps of the feet, not on frozen legs.
+  const yaw = mesh.rotation.y, turned = Number.isNaN(rig.lastYaw) ? 0 : Math.atan2(Math.sin(yaw - rig.lastYaw), Math.cos(yaw - rig.lastYaw));
+  rig.spin = smoothTo(rig.spin, delta > 1e-3 ? turned / delta : 0, 10, delta); rig.lastYaw = yaw;
+  const stepping = moving || (Math.abs(rig.spin) > 0.25 && curl < 0.5);
 
   // Head: nose to the ground while foraging, up and towards the walker while huffing.
   const pitchTarget = (digging ? 0.95 + Math.sin(elapsed * 11 + phase) * 0.22 : sniffing ? 0.72 + Math.sin(elapsed * 5.5 + phase) * 0.12 : moving ? 0.34 + Math.sin(elapsed * 4.2 + phase) * 0.14 : huffing ? -0.18 - puff * 0.12 : 0.12);
@@ -343,8 +347,8 @@ export function poseHedgehog(mesh: THREE.Group, elapsed: number, b: HedgehogBeha
   nose.scale.set(0.0092, 0.0078 * (1 + (sniffing || moving || digging ? Math.sin(elapsed * 34 + phase) * 0.14 : 0)), 0.0085);
 
   // Gait: small quick steps, diagonal pairs, with the body bobbing a little.
-  rig.gait = smoothTo(rig.gait, moving ? 1 : 0, 8, delta);
-  rig.walk += delta * (moving ? 15 : 0);
+  rig.gait = smoothTo(rig.gait, stepping ? 1 : 0, 8, delta);
+  rig.walk += delta * (stepping ? 15 : 0);
   const raking = rig.dig = smoothTo(rig.dig, digging, 6, delta);
   legs.forEach((leg, index) => {
     const front = index < 2, swing = Math.sin(rig.walk + (index === 0 || index === 3 ? 0 : Math.PI)) * 0.55 * rig.gait;

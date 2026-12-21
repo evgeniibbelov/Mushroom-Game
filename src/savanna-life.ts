@@ -835,7 +835,12 @@ export class SavannaLife {
         const s = this.field.shore(this.random, hole, this.random() < 0.4 ? 0.9 : -1.5 - this.random() * 4); c.slot = { x: s.x - group.x, z: s.z - group.z }; c.timer = 12 + this.random() * 20;
         if (this.random() < 0.3) { c.state = 'walk'; c.slot = { x: s.x - group.x, z: s.z - group.z }; }
       }
-      this.steer(c, target, c.state === 'walk' ? 0.8 : 0.5, delta, 1.2, c.state === 'walk' ? () => false : inWater);
+      // A crocodile that lost the walker on land (still in 'swim') crawls back to the water: `inWater` blocks every land step, so without this it would stand there paddling.
+      const onLand = !wet;
+      if (onLand && c.state !== 'walk' && this.field.holeAt(group.x + c.slot.x, group.z + c.slot.z) !== hole) {
+        const s = this.field.shore(this.random, hole, -1.5 - this.random() * 4); c.slot = { x: s.x - group.x, z: s.z - group.z };
+      }
+      this.steer(c, this.toward(c, group.x + c.slot.x, group.z + c.slot.z), c.state === 'walk' || onLand ? 0.8 : 0.5, delta, 1.2, c.state === 'walk' || onLand ? () => false : inWater);
       if (c.state === 'walk' && Math.hypot(group.x + c.slot.x - c.x, group.z + c.slot.z - c.z) < 1.5) this.settleState(c, 'bask', 25 + this.random() * 30);
     }
   }

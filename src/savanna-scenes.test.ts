@@ -39,6 +39,8 @@ describe('savanna scenes', () => {
     porcupine: () => [make('leopard', 80, 60, 'cat'), make('porcupine', 100, 70, 'grazer')],
     'hippo-croc': () => [make('hippo', 8, 0, 'wader'), make('crocodile', -8, 6, 'croc')],
     'hippo-rhino': () => [make('hippo', 8, 0, 'wader'), make('rhino', 60, -30, 'heavy')],
+    'croc-ambush': () => [make('impala', 60, 40, 'grazer'), make('crocodile', -8, 6, 'croc')],
+    'buffalo-croc': () => [make('buffalo', 70, 40, 'heavy'), make('crocodile', 30, 5, 'croc')],
   };
   for (const name of Object.keys(setups) as SceneName[]) {
     it(`${name} starts, ends and hands its actors back`, () => {
@@ -108,6 +110,34 @@ describe('savanna scenes', () => {
     expect(director.active).toBeNull();
     expect(world.creatures.every(c => !c.scene)).toBe(true);
     expect(world.creatures.every(c => Number.isFinite(c.x + c.z))).toBe(true);
+  });
+
+  it('croc ambush: each outcome plays through to the end and hands the actors back', () => {
+    const want: Record<string, string[]> = { drown: ['drink', 'lunge', 'grab', 'drag', 'roll', 'eat'], escape: ['drink', 'lunge', 'grab', 'break'], miss: ['drink', 'lunge', 'snap'] };
+    for (const outcome of Object.keys(want)) {
+      const world = { creatures: setups['croc-ambush']() }, director = new SavannaScenes(new THREE.Group(), bank, counter(17));
+      expect(director.begin('croc-ambush', world, { x: 60, z: 60 }, outcome)).toBe(true);
+      const seen = new Set<string>(); let hidden = false, stains = 0;
+      for (let t = 0; t < 200 && director.active; t += 0.05) { director.update(0.05, new THREE.Vector3(60, 0, 60), world); seen.add(director.active?.phase ?? 'end'); stains = Math.max(stains, director.stains); if (world.creatures[0].scene?.hidden) hidden = true; }
+      expect([...seen]).toEqual(expect.arrayContaining(want[outcome]));
+      expect(hidden).toBe(outcome === 'drown');
+      expect(stains > 0).toBe(outcome !== 'miss');
+      expect(director.active).toBeNull();
+      expect(world.creatures.every(c => !c.scene && c.animal.mesh.visible && Number.isFinite(c.x + c.z + c.elevation))).toBe(true);
+    }
+  });
+
+  it('buffalo croc: the buffalo tosses the crocodile, or the crocodile slips away', () => {
+    for (const outcome of ['toss', 'slip']) {
+      const world = { creatures: setups['buffalo-croc']() }, director = new SavannaScenes(new THREE.Group(), bank, counter(19));
+      expect(director.begin('buffalo-croc', world, { x: 60, z: 60 }, outcome)).toBe(true);
+      const seen = new Set<string>(); let high = 0;
+      for (let t = 0; t < 200 && director.active; t += 0.05) { director.update(0.05, new THREE.Vector3(60, 0, 60), world); seen.add(director.active?.phase ?? 'end'); high = Math.max(high, world.creatures[1].scene?.lift ?? 0); }
+      expect([...seen]).toEqual(expect.arrayContaining(outcome === 'toss' ? ['charge', 'gore', 'toss', 'land'] : ['charge', 'stop']));
+      expect(high > 1).toBe(outcome === 'toss');
+      expect(director.active).toBeNull();
+      expect(world.creatures.every(c => !c.scene && Number.isFinite(c.x + c.z))).toBe(true);
+    }
   });
 
   it('hyena revenge: the hyena is crippled, lies dying, then the scene ends', () => {

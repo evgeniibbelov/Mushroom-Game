@@ -348,6 +348,8 @@ type Goal = { kind: 'perch'; perch: FrogPerch } | { kind: 'shore'; x: number; z:
 export interface Frog {
   mesh: THREE.Group; animal: AnimalInstance; index: number; seed: number; state: FrogState;
   x: number; y: number; z: number; heading: number; pitch: number; roll: number;
+  /** Last heading seen by the pose and how fast the frog is turning (rad/s, smoothed): a frog turning on the spot shuffles round in little hops. */
+  seenHeading?: number; spin?: number; poseAt?: number;
   home: { x: number; z: number }; habitat: 'pond' | 'river';
   jump?: Jump; goal?: Goal; perch?: FrogPerch; hopTarget?: { x: number; z: number; kind: 'water' | 'home' };
   /** True from the moment the walker came within a metre until the frog is on a perch (or back on land): it moves fast and keeps its head low. */
@@ -762,8 +764,13 @@ export class FrogLife {
   private pose(frog: Frog): void {
     const { mesh } = frog, t = this.elapsed + frog.seed, call = this.elapsed - frog.croakAt;
     const swimming = frog.state === 'swim', airborne = frog.state === 'jump';
-    mesh.position.set(frog.x, frog.y, frog.z);
-    mesh.rotation.set(frog.pitch, frog.heading, frog.roll);
+    // Turning on the spot: a sitting frog shuffles round in small hops, rocking from one hand to the other, instead of swivelling like a statue.
+    const step = Math.min(0.1, Math.max(1e-3, this.elapsed - (frog.poseAt ?? this.elapsed - 1 / 60)));
+    frog.poseAt = this.elapsed;
+    frog.spin = (frog.spin ?? 0) + ((frog.seenHeading === undefined ? 0 : angleDifference(frog.heading, frog.seenHeading) / step) - (frog.spin ?? 0)) * Math.min(1, step * 10); frog.seenHeading = frog.heading;
+    const shuffling = !swimming && !airborne && (frog.state === 'rest' || frog.state === 'sit') ? Math.min(1, Math.max(0, (Math.abs(frog.spin) - 0.3) / 0.8)) : 0, beat = this.elapsed * 9 + frog.seed;
+    mesh.position.set(frog.x, frog.y + Math.abs(Math.sin(beat)) * 0.012 * shuffling, frog.z);
+    mesh.rotation.set(frog.pitch - Math.max(0, Math.sin(beat)) * 0.08 * shuffling, frog.heading, frog.roll + Math.sin(beat) * 0.07 * shuffling * Math.sign(frog.spin));
     const calling = call >= 0 && call < frogCallLength;
     const quiet = !swimming && !airborne;
     poseFrog(mesh, {

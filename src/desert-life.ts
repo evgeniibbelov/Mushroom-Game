@@ -78,7 +78,7 @@ export interface Scorpion extends Base {
 export interface Critter extends Base {
   rig: LizardRig | CrawlerRig | SuslikRig; /** How long to stay below once the dive into the hole is done. */ divePause?: number; /** Tarantula: how far it has reared up (0..1) and how many warnings it has given. */ raise?: number; warned?: number; clock?: number; hide: number; burrow: number; fleeTarget?: { x: number; z: number }; sentinel: number; flick: number; calls: number;
   /** Ground squirrels: their colony, the burrow they are running for, whether they dive in on arrival, whether they come up from another hole, and how they stand and call. */
-  colony?: Colony; goal?: number; hideAfter?: boolean; transit?: boolean; crouch?: number; headYaw?: number; callAt?: number; pitch?: number; yawRate?: number; lastHeading?: number;
+  colony?: Colony; goal?: number; hideAfter?: boolean; transit?: boolean; outings?: number; nextTurn?: number; crouch?: number; headYaw?: number; callAt?: number; pitch?: number; yawRate?: number; lastHeading?: number;
 }
 /** `x`, `z` are the mouth of the hole (where an animal comes out) and `y` the ground beside it; `top` is how high the mouth sits on the mound. */
 export interface Burrow { x: number; z: number; y: number; top: number; mesh: THREE.Group; owner?: Critter; colony?: Colony }
@@ -158,7 +158,12 @@ export class DesertLife {
   private addBurrow(spot: { x: number; z: number }, index: number, colony?: Colony, scale = 1): number {
     const mesh = createBurrow(index + 1), ground = this.field.ground(spot.x, spot.z), turn = this.random() * TAU, raw = mesh.userData.entrance as { x: number; z: number; top: number }, entrance = { x: raw.x * scale, z: raw.z * scale, top: raw.top * scale };
     mesh.scale.setScalar(scale);
-    mesh.position.set(spot.x, ground, spot.z); mesh.rotation.y = turn; this.group.add(mesh);
+    // Lay the mound on the slope: tilted to the ground's plane and sunk in a little (more on a steep face), so it grows out of the dune instead of hanging off it.
+    const reach = 0.5 * scale, gx = (this.field.ground(spot.x + reach, spot.z) - this.field.ground(spot.x - reach, spot.z)) / (2 * reach), gz = (this.field.ground(spot.x, spot.z + reach) - this.field.ground(spot.x, spot.z - reach)) / (2 * reach);
+    const steep = Math.hypot(gx, gz), sink = (0.025 + 0.05 * Math.min(1, steep * 1.5)) * scale;
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-gx, 1, -gz).normalize()).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn));
+    mesh.position.set(spot.x, ground - sink, spot.z); this.group.add(mesh);
+    entrance.top = Math.max(0, entrance.top - sink);
     // The mouth's place in the world: the burrow turned about the vertical axis.
     const x = spot.x + entrance.x * Math.cos(turn) + entrance.z * Math.sin(turn), z = spot.z - entrance.x * Math.sin(turn) + entrance.z * Math.cos(turn);
     this.burrows.push({ x, z, y: ground, top: entrance.top, mesh, colony });
@@ -669,8 +674,8 @@ export class DesertLife {
       const goal = this.burrows[c.goal ?? c.burrow], run = c.hideAfter || colony.alarm > 0, arrived = this.walkTo(c, goal.x, goal.z, run ? 4.8 : 2.8, run ? 9 : 6, delta);
       if (arrived) {
         c.burrow = c.goal ?? c.burrow; c.x = goal.x; c.z = goal.z; c.speed = 0;
-        if (c.hideAfter || c.transit) { c.state = 'dive'; c.divePause = c.transit ? 1.4 + this.random() * 2.6 : 4 + this.random() * 6; c.hide = 0; }
-        else { c.state = 'idle'; c.timer = 1.5 + this.random() * 3; }
+        if (c.hideAfter || c.transit) { c.state = 'dive'; c.divePause = c.transit ? 6 + this.random() * 8 : 10 + this.random() * 25; c.hide = 0; }
+        else { c.state = 'look'; c.timer = 3 + this.random() * 4; c.outings = (c.outings ?? 0) + 1; }
       }
     }
     void hole;
@@ -689,22 +694,31 @@ export class DesertLife {
       return;
     }
     if (c.state === 'forage') {
+      // A quick dart to a new spot.
       const goal = c.fleeTarget;
-      if (!goal || this.walkTo(c, goal.x, goal.z, 0.95, 4, delta) || c.timer <= 0) { c.state = 'nibble'; c.speed = 0; c.timer = 3 + this.random() * 5; }
+      if (!goal || this.walkTo(c, goal.x, goal.z, 3.2, 9, delta) || c.timer <= 0) { c.speed = 0; c.state = 'look'; c.timer = 3 + this.random() * 5; c.outings = (c.outings ?? 0) + 1; }
       return;
     }
-    if (c.state === 'nibble') { c.speed = 0; if (c.timer <= 0) { c.state = 'idle'; c.timer = 1 + this.random() * 3; } return; }
+    if (c.state === 'look') {
+      // Stops dead, stands up and looks about; sometimes turns right round.
+      c.speed = 0;
+      if (this.elapsed > (c.nextTurn ?? 0)) { c.heading += (this.random() - 0.5) * 2.4; c.nextTurn = this.elapsed + 1.2 + this.random() * 2; }
+      if (c.timer <= 0) { c.state = 'idle'; c.timer = 0; }
+      return;
+    }
+    if (c.state === 'nibble') { c.speed = 0; if (c.timer <= 0) { c.state = 'look'; c.timer = 2 + this.random() * 3; } return; }
     c.speed = 0; c.hide = Math.max(0, c.hide - delta * 4);
     if (c.timer > 0) return;
+    // After three or four outings it goes below to rest for a good while.
+    if ((c.outings ?? 0) >= 3 + Math.floor(c.seed % 2)) { c.outings = 0; this.dashTo(c, this.nearestHole(colony, c.x, c.z, undefined), true); return; }
     const roll = this.random();
-    if (roll < 0.38) {
-      // Feed on the sparse scrub within a few metres of the holes.
-      const hole = this.burrows[colony.burrows[Math.floor(this.random() * colony.burrows.length)]], spot = this.pick({ x: hole.x, z: hole.z }, 3.2, 0.8);
-      c.fleeTarget = spot; c.state = 'forage'; c.timer = 6 + this.random() * 5;
-    } else if (roll < 0.62) this.dashTo(c, this.nearestHole(colony, c.x + (this.random() - 0.5) * 9, c.z + (this.random() - 0.5) * 9, undefined, c.burrow), false, true);
-    else if (roll < 0.8) this.dashTo(c, this.nearestHole(colony, c.x + (this.random() - 0.5) * 9, c.z + (this.random() - 0.5) * 9, undefined, c.burrow), false);
-    else if (roll < 0.9) this.dashTo(c, this.nearestHole(colony, c.x, c.z, undefined), true);   // slips below and looks out later
-    else { c.timer = 2 + this.random() * 5; c.heading += (this.random() - 0.5) * 1.5; }
+    if (roll < 0.55) {
+      // Dart to a spot on the sparse scrub a few metres away, in a fresh direction.
+      const hole = this.burrows[colony.burrows[Math.floor(this.random() * colony.burrows.length)]], spot = this.pick({ x: hole.x, z: hole.z }, 4, 1.2);
+      c.fleeTarget = spot; c.state = 'forage'; c.timer = 5;
+    } else if (roll < 0.75) { c.state = 'nibble'; c.timer = 3 + this.random() * 5; }
+    else if (roll < 0.87) this.dashTo(c, this.nearestHole(colony, c.x + (this.random() - 0.5) * 9, c.z + (this.random() - 0.5) * 9, undefined, c.burrow), false);
+    else { c.state = 'look'; c.timer = 3 + this.random() * 4; }
     void viewer;
   }
 
@@ -810,7 +824,7 @@ export class DesertLife {
 
   private poseSuslik(c: Critter, rig: SuslikRig, t: number, moving: boolean, delta: number): void {
     if (rig.photo) { this.poseScannedSuslik(c, rig, t, moving, delta); return; }
-    const upright = c.state === 'sentinel' || c.state === 'alert' ? 1 : 0, bound = moving ? Math.abs(Math.sin(c.phase * TAU * 2)) : 0;
+    const upright = c.state === 'sentinel' || c.state === 'look' || c.state === 'alert' ? 1 : 0, bound = moving ? Math.abs(Math.sin(c.phase * TAU * 2)) : 0;
     rig.body.rotation.x += ((-1.2 * upright + (moving ? Math.sin(c.phase * TAU * 2) * 0.12 : 0)) - rig.body.rotation.x) * 0.25;
     rig.body.position.y = (rig.stand ?? 0.075) + upright * 0.045 + bound * 0.03;
     rig.head.rotation.x = 0.5 * upright + (c.state === 'idle' ? Math.max(0, Math.sin(t * 0.8)) * 0.4 : 0);
@@ -827,7 +841,7 @@ export class DesertLife {
    * so a colony never moves in step. On watch it stands tall; nibbling it bends over its paws; running it stretches out.
    */
   private poseScannedSuslik(c: Critter, rig: SuslikRig, t: number, moving: boolean, delta: number): void {
-    const running = (c.state === 'dash' && c.speed > 3) || c.state === 'dive', alert = c.state === 'sentinel' || c.state === 'alert' || c.state === 'watch' || c.state === 'peek' || c.state === 'emerge';
+    const running = (c.state === 'dash' && c.speed > 3) || c.state === 'dive', alert = c.state === 'sentinel' || c.state === 'look' || c.state === 'alert' || c.state === 'watch' || c.state === 'peek' || c.state === 'emerge';
     const sitting = c.state === 'idle' || c.state === 'hidden', stand = rig.stand ?? 0.09, calling = this.elapsed - (c.callAt ?? -10) < 0.55;
     const personal = c.seed % 1, tone = 0.15 + (c.seed * 7 % 1) * 0.2;   // how deep this one sits
     // Each squirrel at ease runs its own slow cycle of rising, sitting and resting low.

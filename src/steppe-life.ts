@@ -44,7 +44,7 @@ interface Creature {
   slot: { x: number; z: number };
   /** Place in the group of its kind: decides how far to one side it looks when it faces the walker. */
   rank: number;
-  /** 0 above ground, 1 sunk right down into the hole (burrowers). */ hide: number; burrow?: number; hiddenUntil: number; callAt: number; fleeUntil: number; head: number; headYaw: number; watch: number; paw: number; crouch: number;
+  /** 0 above ground, 1 sunk right down into the hole (burrowers). */ hide: number; burrow?: number; hiddenUntil: number; callAt: number; fleeUntil: number; goal?: { x: number; z: number }; outUntil?: number; head: number; headYaw: number; watch: number; paw: number; crouch: number;
 }
 interface Burrow { x: number; z: number; mound: THREE.Object3D; /** Height of the mouth above the ground, and the mound's scale. */ top: number; size: number }
 
@@ -211,7 +211,7 @@ export class SteppeLife {
       // Going down nose first, or coming up out of the hole: the animal sinks or rises through the mouth, never blinks in or out.
       if (c.state === 'dive') {
         c.speed = 0; c.hide = Math.min(1, c.hide + delta * 2.6);
-        if (c.hide >= 0.99) { c.state = 'hidden'; c.hiddenUntil = this.elapsed + 14 + this.random() * 18; c.animal.mesh.visible = false; }
+        if (c.hide >= 0.99) { c.state = 'hidden'; c.hiddenUntil = this.elapsed + 20 + this.random() * 30; c.animal.mesh.visible = false; }
         else this.pose(c, delta);
         continue;
       }
@@ -329,16 +329,31 @@ export class SteppeLife {
           return;
         }
         case 'sentinel': {
-          c.speed *= 0.8;
-          if (c.timer <= 0) { c.state = 'forage'; c.timer = 5 + this.random() * 9; c.heading = this.random() * TAU; }
+          // Up on the hind legs, looking about: still for several seconds, then a short dart, a nibble, or home for a rest.
+          c.speed *= 0.7;
+          if (c.timer > 0) return;
+          if (!c.outUntil) c.outUntil = this.elapsed + 40 + this.random() * 50;
+          const burrow = this.burrows[c.burrow ?? 0], home = burrow ?? { x: c.x, z: c.z }, away = Math.hypot(home.x - c.x, home.z - c.z), size = c.kind === 'steppe-marmot' ? marmotSize : 1;
+          if (this.elapsed > c.outUntil) { c.outUntil = 0; this.startRun(c, viewer); c.animal.mood = 'idle'; c.fleeUntil = this.elapsed + 20; return; }
+          if (this.random() < 0.6) {
+            const wanted = away > 7 * size ? this.toward(c, home.x, home.z) : c.heading + (this.random() - 0.5) * 3.2, len = (1.5 + this.random() * 3.5) * size;
+            c.goal = { x: c.x + Math.sin(wanted) * len, z: c.z + Math.cos(wanted) * len };
+            if (!this.field.walkable(c.goal.x, c.goal.z)) { c.timer = 1.5; return; }
+            c.state = 'walk'; c.timer = 4;
+          } else { c.state = 'forage'; c.timer = 3 + this.random() * 4; }
+          return;
+        }
+        case 'walk': {
+          // A quick dart to a new spot, then it stops and looks round.
+          const goal = c.goal ?? { x: c.x, z: c.z }, gap = Math.hypot(goal.x - c.x, goal.z - c.z);
+          this.steer(c, this.toward(c, goal.x, goal.z), 3.4, delta, 8);
+          if (gap < 0.25 || c.timer <= 0) { c.speed *= 0.3; c.state = 'sentinel'; c.timer = 3 + this.random() * 5; }
           return;
         }
         default: {
-          // Short scurries between nibbles, never far from the burrow.
-          const burrow = this.burrows[c.burrow ?? 0], home = burrow ?? { x: c.x, z: c.z }, away = Math.hypot(home.x - c.x, home.z - c.z);
-          const walking = Math.sin(this.elapsed * 0.9 + c.seed) > 0.2;
-          if (walking) this.steer(c, away > 7 ? this.toward(c, home.x, home.z) : c.heading + Math.sin(this.elapsed * 0.7 + c.seed) * 0.5, 1.4, delta, 3); else c.speed *= 0.7;
-          if (c.timer <= 0) { c.state = 'sentinel'; c.timer = 4 + this.random() * 8; }
+          // 'forage': stands in place nibbling, then lifts its head to look.
+          c.speed *= 0.6;
+          if (c.timer <= 0) { c.state = 'sentinel'; c.timer = 3 + this.random() * 5; }
           return;
         }
       }
@@ -420,7 +435,7 @@ export class SteppeLife {
   }
 
   private poseSuslik(c: Creature, rig: SusRig, t: number, blend: number, delta: number): void {
-    const turn = turnPose({ yawRate: c.yawRate, speed: c.speed, length: 0.25 }), moving = c.speed > 0.08 || (turn.pivot && c.state !== 'sentinel') || c.state === 'dive', running = c.state === 'run' || c.state === 'dive';
+    const turn = turnPose({ yawRate: c.yawRate, speed: c.speed, length: 0.25 }), moving = c.speed > 0.08 || (turn.pivot && c.state !== 'sentinel') || c.state === 'dive', running = c.state === 'run' || c.state === 'dive' || (c.state === 'walk' && c.speed > 0.5);
     // Sitting up (pitch 0) when on watch; dropped forward onto all fours to nibble and scurry.
     const upright = c.state === 'sentinel' || c.state === 'alert';
     const pitchTarget = upright ? 0 : running ? 1.12 : c.state === 'forage' && !moving ? 0.9 : 1.0;

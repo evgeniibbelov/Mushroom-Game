@@ -100,8 +100,10 @@ export class HornetNest {
   private readonly hole = new THREE.Vector3();
   private readonly glow: THREE.Mesh;
   private elapsed = 0;
-  private raidTimer = 8;
-  private raider: Hornet | null = null;
+  private raidTimer = 20;
+  /** Hornets out on a raid; a new wave leaves only when all are home again. `waiting` are hornets of the wave still to climb out, with the seconds to wait. */
+  private readonly raiders = new Set<Hornet>();
+  private readonly waiting: { h: Hornet; delay: number }[] = [];
   private readonly spots = new Map<Hornet, LabelSpot>();
   private readonly tmp = new THREE.Vector3(); private readonly tmpB = new THREE.Vector3(); private readonly tmpC = new THREE.Vector3();
 
@@ -176,13 +178,22 @@ export class HornetNest {
     if (!visible) { this.hornets.forEach(h => { h.model.group.visible = false; h.crumb.visible = false; }); this.glow.visible = false; return; }
     delta = Math.min(delta, 0.05); this.elapsed += delta;
     // A raid every so often while the walker is near the bees; the first soon after arriving.
-    if (!this.raider) {
+    // The clock runs only while the walker is within sight of the hollow, so a watcher sees the first wave about 20 s after arriving, then another every minute or so: one to three hornets at a time.
+    if (!this.hive.active) { if (this.raiders.size === 0 && this.waiting.length === 0) this.raidTimer = Math.min(this.raidTimer, 20); }
+    else if (this.raiders.size === 0 && this.waiting.length === 0) {
       this.raidTimer -= delta;
       if (this.raidTimer <= 0) {
-        const ready = this.hornets.find(h => h.state === 'nest');
-        if (ready) { this.raider = ready; ready.catches = 0; this.begin(ready); this.raidTimer = 45 + this.random() * 60; }
-        else this.raidTimer = 10;
+        const ready = this.hornets.filter(h => h.state === 'nest');
+        if (ready.length) {
+          const count = Math.min(ready.length, 1 + Math.floor(this.random() * 3));
+          for (let n = 0; n < count; n++) { this.raiders.add(ready[n]); this.waiting.push({ h: ready[n], delay: n * (2.5 + this.random() * 3) }); }
+          this.raidTimer = 50 + this.random() * 40;
+        } else this.raidTimer = 10;
       }
+    }
+    for (let n = this.waiting.length - 1; n >= 0; n--) {
+      const w = this.waiting[n]; w.delay -= delta;
+      if (w.delay <= 0) { w.h.catches = 0; this.begin(w.h); this.waiting.splice(n, 1); }
     }
     for (const h of this.hornets) this.step(h, delta);
     this.hornets.forEach(h => {
@@ -279,7 +290,7 @@ export class HornetNest {
       case 'descend': {
         // Folds its wings and drops back into the hole.
         h.t += delta; position.set(this.hole.x, this.hole.y + 0.1 - Math.min(1, h.t / 0.9) * 0.25, this.hole.z); this.pose(h, false);
-        if (h.t >= 1) { h.state = 'nest'; h.model.group.visible = false; this.raider = null; }
+        if (h.t >= 1) { h.state = 'nest'; h.model.group.visible = false; this.raiders.delete(h); }
         return;
       }
       case 'ball': {
@@ -324,7 +335,7 @@ export class HornetNest {
       }
       case 'fallen': {
         h.timer -= delta; this.pose(h, false, true);
-        if (h.timer <= 0) { h.state = 'gone'; h.timer = 60; m.group.visible = false; this.raider = null; }
+        if (h.timer <= 0) { h.state = 'gone'; h.timer = 60; m.group.visible = false; this.raiders.delete(h); }
         return;
       }
     }

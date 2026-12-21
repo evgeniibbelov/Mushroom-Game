@@ -197,7 +197,16 @@ function leafTufts(parts: TreePart[], cell = 1.2, minTriangles = 14): { geometry
       const key = `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
       (cells.get(key) ?? cells.set(key, []).get(key)!).push(t);
     }
-    for (const triangles of cells.values()) {
+    const middle = (t: number, into: THREE.Vector3) => into.set(0, 0, 0).add(new THREE.Vector3(position.getX(t), position.getY(t), position.getZ(t))).add(new THREE.Vector3(position.getX(t + 1), position.getY(t + 1), position.getZ(t + 1))).add(new THREE.Vector3(position.getX(t + 2), position.getY(t + 2), position.getZ(t + 2))).divideScalar(3);
+    for (const all of cells.values()) {
+      if (all.length < minTriangles) continue;
+      // Stray leaves at the far edge of a cell would hang in the air once the tuft sits on a twig tip: keep only the dense core of the cell.
+      const spot = new THREE.Vector3(), mean = new THREE.Vector3();
+      for (const t of all) mean.add(middle(t, spot));
+      mean.divideScalar(all.length);
+      const distances = all.map(t => middle(t, spot).distanceTo(mean)), sorted = [...distances].sort((a, b) => a - b);
+      const reach = Math.min(cell * 0.55, sorted[Math.floor(sorted.length * 0.8)] * 1.1);
+      const triangles = all.filter((_, index) => distances[index] <= reach);
       if (triangles.length < minTriangles) continue;
       const geometry = new THREE.BufferGeometry(), centre = new THREE.Vector3();
       for (const t of triangles) for (let k = 0; k < 3; k++) centre.add(new THREE.Vector3(position.getX(t + k), position.getY(t + k), position.getZ(t + k)));
@@ -303,7 +312,7 @@ function buildTree(site: BeeSite, ground: (x: number, z: number) => number, rand
   const bark = barkTexture(), rings = crownParts ? Math.round(top / 0.12) : 28, segments = crownParts ? 48 : 24;
   if (bark) bark.repeat.set(3, 3.5);
   // The opening of the hollow: an old limb scar, an oval hole in the trunk itself, ringed by a low lip of healed bark.
-  const open = 0.7, sx = 0.5, sy = 0.85, sz = 0.3, sink = -0.13, depth = 0.32;
+  const open = 0.7, sx = 0.72, sy = 0.85, sz = 0.3, sink = -0.13, depth = 0.32;
   const holeX = sx * Math.sin(open) * 0.9, holeY = sy * Math.sin(open) * 0.9;
   // A trunk that swells at the base, leans a little and thins towards the broken crown.
   const positions: number[] = [], uvs: number[] = [], indices: number[] = [];
@@ -388,6 +397,8 @@ function buildTree(site: BeeSite, ground: (x: number, z: number) => number, rand
     innerMaterial.side = THREE.BackSide; return new THREE.Mesh(g, innerMaterial);
   })() : shell(0.88, THREE.BackSide, innerMaterial);
   hollow.add(outer, inner);
+  // A warm glow inside so the combs, queen, drones and brood can be seen through the opening even in shade.
+  const glow = new THREE.PointLight('#ffb862', 1.6, 3.2, 1.6); glow.position.set(0, 0.05, 0.3); hollow.add(glow);
   const rimRadiusX = sx * Math.sin(open), rimRadiusY = sy * Math.sin(open), rimZ = sz * Math.cos(open) - sink;
   const rim = new THREE.Mesh(new THREE.TorusGeometry(1, 0.07, 8, 36), barkMaterial.clone()); rim.scale.set(rimRadiusX * 0.97, rimRadiusY * 0.97, 1.4); rim.position.z = rimZ; hollow.add(rim);
   // The back wall of the cavity, just in front of the trunk's surface so that no bark shows through.
@@ -412,7 +423,7 @@ function buildTree(site: BeeSite, ground: (x: number, z: number) => number, rand
 
 // --- The bees ---------------------------------------------------------------------------------------------------
 
-type Phase = 'inside' | 'out' | 'forage' | 'back' | 'enter' | 'fan' | 'guard' | 'crawl' | 'queen' | 'court' | 'drone' | 'victim' | 'gone' | 'ball' | 'fall' | 'lie' | 'porter';
+type Phase = 'inside' | 'out' | 'forage' | 'back' | 'enter' | 'fan' | 'guard' | 'loop' | 'crawl' | 'queen' | 'court' | 'drone' | 'victim' | 'gone' | 'ball' | 'fall' | 'lie' | 'porter';
 interface Bee {
   phase: Phase; timer: number; from: THREE.Vector3; to: THREE.Vector3; mid: THREE.Vector3; t: number; duration: number;
   position: THREE.Vector3; heading: number; seed: number; pollen: number; side: number; u: number; v: number; dir: number;
@@ -644,6 +655,11 @@ export class BeeTree {
         const fan = bee.phase === 'fan', victim = bee.phase === 'victim';
         if (victim && this.elapsed - bee.timer > 30) { bee.phase = 'guard'; bee.pause = 0; continue; }
         bee.pause -= delta;
+        if (bee.pause <= 0 && !victim && !fan && this.random() < 0.4) {
+          // Orientation flight: lifts off the rim and loops in front of the opening, then alights again.
+          bee.phase = 'loop'; bee.t = 0; bee.duration = 7 + this.random() * 9; bee.heading = this.random() * TAU; bee.side = this.random() < 0.5 ? -1 : 1; bee.pause = 0;
+          continue;
+        }
         if (bee.pause <= 0 && !victim) {
           const roll = this.random();
           bee.walk = fan ? (roll < 0.2 ? (roll < 0.1 ? -1 : 1) : 0) : (roll < 0.65 ? (roll < 0.33 ? -1 : 1) : 0);
@@ -668,6 +684,22 @@ export class BeeTree {
         bee.position.copy(position);
         aim(forward.x, forward.y, forward.z, 1, this.out);
         emit(bee, fan || (!victim && Math.sin(this.elapsed * 0.35 + bee.seed) > 0.96) || victim);
+      } else if (bee.phase === 'loop') {
+        // Loops and figure-eights in front of the hollow, rising and dropping, wings blurring; lifts off from and settles back on the rim.
+        bee.t += delta;
+        const u = bee.t / bee.duration;
+        if (u >= 1) { bee.phase = 'guard'; bee.pause = 1 + this.random() * 3; bee.walk = 0; continue; }
+        const w = bee.t * (1.5 + (bee.seed % 1) * 0.6) + bee.heading, side = bee.side;
+        lateral.set(-this.out.z, 0, this.out.x);
+        previous.copy(bee.position);
+        position.copy(this.entrance).addScaledVector(this.out, 0.3 + 0.18 * Math.cos(w * 1.3) + 0.08 * Math.sin(w * 3.1));
+        position.addScaledVector(lateral, side * (0.55 * Math.sin(w) + 0.12 * Math.sin(w * 2.7 + bee.seed)));
+        position.y += 0.1 + 0.4 * Math.sin(w * 2) + 0.15 * Math.sin(w * 0.7 + bee.seed) + 0.04 * Math.sin(this.elapsed * 21 + bee.seed);
+        const env = THREE.MathUtils.smoothstep(u, 0, 0.1) * (1 - THREE.MathUtils.smoothstep(u, 0.9, 1));
+        this.rimAt(bee.ang, ahead);
+        bee.position.copy(ahead).lerp(position, env);
+        aim(bee.position.x - previous.x, bee.position.y - previous.y, bee.position.z - previous.z, 0.8);
+        emit(bee, true);
       } else if (bee.phase === 'crawl') {
         // Wanders over the face of the front comb.
         bee.dir += (Math.sin(this.elapsed * 0.8 + bee.seed) * 1.4) * delta;
@@ -692,7 +724,7 @@ export class BeeTree {
         this.combAt(bee.u, bee.v, position); bee.position.copy(position);
         ahead.set(Math.cos(bee.dir), Math.sin(bee.dir), 0).transformDirection(world);
         aim(ahead.x, ahead.y, ahead.z, 1, this.out);
-        if (queen) emit(bee, false, 1, 1.5, 1.05, '#ffd486'); else emit(bee, false, 1.05, 1.1, 1.4, '#6e5b4a');
+        if (queen) emit(bee, false, 2.3, 1.55, 1.05, '#ffcf6a'); else emit(bee, false, 1.8, 1.1, 1.4, '#5a4636');
         const spot = (queen ? this.queenSpot : this.droneSpots[bee.index - (flyers + fanners + guards + crawlers + queens + courtiers)]);
         if (spot) { spot.x = position.x; spot.y = position.y; spot.z = position.z; }
       } else if (bee.phase === 'court') {

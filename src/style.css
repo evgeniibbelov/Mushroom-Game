@@ -226,3 +226,10 @@ html[lang="ru"] #animal-score-value::after{content:' оч.'}
 #binoculars-buttons button{width:44px;height:44px;border-radius:50%;border:1px solid #ffffff55;background:#000a;color:#f3f7ea;font-size:22px;line-height:1;cursor:pointer}
 body[data-binoculars] .topbar,body[data-binoculars] #minimap,body[data-binoculars] #animal-scores,body[data-binoculars] #location-bar,body[data-binoculars] #crosshair,body[data-binoculars] .inspect-prompt,body[data-binoculars] #animal-discovery-marks,body[data-binoculars] #fine-hud{visibility:hidden}
 body[data-binoculars] #animal-identification{z-index:7;top:auto;bottom:calc(7% + 34px)}
+
+.map-search{position:sticky;top:0;z-index:2;background:#f2f6ec;padding:0 0 6px}
+.map-search input{width:100%;box-sizing:border-box;padding:6px 10px;border:1px solid #49634c;border-radius:14px;background:#fff;color:#193b29;font:inherit;font-size:13px}
+.map-search-none{display:block;font-size:12px;color:#8a4a3a;padding:4px 6px}
+.map-legend-item[hidden]{display:none}
+#map-markers.map-searching .map-marker:not(.map-player):not(.map-found){opacity:.12;pointer-events:none}
+#map-markers.map-searching .map-marker.map-found{z-index:6;transform:translate(-50%,-50%) scale(1.5);border-color:#fff7a8;box-shadow:0 0 0 4px #fff7a8aa,0 0 14px 6px #ffe45acc}

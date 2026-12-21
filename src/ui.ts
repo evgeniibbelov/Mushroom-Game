@@ -273,6 +273,35 @@ function applyHighlight(): void {
   markers.querySelectorAll<HTMLElement>('.map-marker').forEach(node => node.classList.toggle('map-hit', highlightKind !== null && node.dataset.kind === highlightKind));
   document.querySelectorAll<HTMLElement>('.map-legend-item').forEach(item => item.classList.toggle('active', highlightKind !== null && item.dataset.kind === highlightKind));
 }
+let mapQuery = '';
+const searchKey = (text: string): string => text.toLowerCase().replace(/ё/g, 'е');
+// Search: legend rows and markers whose kind does not match the typed text are hidden or dimmed.
+function applySearch(): void {
+  const query = searchKey(mapQuery.trim());
+  const matching = new Set<string>();
+  document.querySelectorAll<HTMLElement>('.map-legend-item').forEach(item => {
+    const hit = !query || item.dataset.kind === 'player' || searchKey(item.textContent ?? '').includes(query);
+    item.hidden = !hit; if (hit && query) matching.add(item.dataset.kind ?? '');
+  });
+  const markers = element('map-markers');
+  markers.classList.toggle('map-searching', query !== '');
+  markers.querySelectorAll<HTMLElement>('.map-marker').forEach(node => {
+    const kind = node.dataset.kind ?? '';
+    node.classList.toggle('map-found', query !== '' && kind !== 'player' && (matching.has(kind) || searchKey(node.dataset.name ?? '').includes(query)));
+  });
+  const none = document.querySelector<HTMLElement>('.map-search-none');
+  if (none) none.hidden = !query || [...matching].some(kind => kind !== 'player') || markers.querySelector('.map-found') !== null;
+}
+function ensureMapSearch(legend: Element): void {
+  if (legend.querySelector('.map-search')) return;
+  const box = document.createElement('div'); box.className = 'map-search';
+  const input = document.createElement('input'); input.type = 'search'; input.id = 'map-search-input'; input.autocomplete = 'off';
+  input.placeholder = language === 'ru' ? 'Поиск…' : 'Search…'; input.setAttribute('aria-label', input.placeholder);
+  input.addEventListener('input', () => { mapQuery = input.value; applySearch(); });
+  input.addEventListener('keydown', event => { event.stopPropagation(); if (event.key === 'Escape' && input.value) { event.preventDefault(); input.value = ''; mapQuery = ''; applySearch(); } });
+  const none = document.createElement('span'); none.className = 'map-search-none'; none.hidden = true; none.textContent = language === 'ru' ? 'Ничего не найдено' : 'Nothing found';
+  box.append(input, none); legend.prepend(box);
+}
 function wireMapTip(): void {
   const markers = element('map-markers'), tip = element('map-tip');
   if (markers.dataset.tip) return; markers.dataset.tip = '1';
@@ -410,7 +439,9 @@ export function updateForestMap(world: ForestWorld, player: { x: number; z: numb
     }
     for (const [kind, count] of counts) entries.push({ symbol: mushroomSymbols[kind as MushroomKind], name: `${mushroomName(kind as MushroomKind)} (${count})`, color: species[kind as MushroomKind].cap, kind: `m-${kind}` });
   }
-  const legend = document.querySelector('.map-legend')!; legend.replaceChildren();
+  const legend = document.querySelector('.map-legend')!; ensureMapSearch(legend); legend.querySelectorAll('.map-legend-item').forEach(node => node.remove());
+  const searchInput = legend.querySelector<HTMLInputElement>('#map-search-input')!; searchInput.value = ''; mapQuery = '';
+  searchInput.placeholder = language === 'ru' ? 'Поиск…' : 'Search…'; legend.querySelector<HTMLElement>('.map-search-none')!.textContent = language === 'ru' ? 'Ничего не найдено' : 'Nothing found';
   for (const entry of entries) {
     const item = document.createElement('span'); item.className = 'map-legend-item'; item.dataset.kind = entry.kind;
     item.addEventListener('pointerenter', () => { highlightKind = entry.kind; applyHighlight(); });
@@ -419,7 +450,7 @@ export function updateForestMap(world: ForestWorld, player: { x: number; z: numb
     item.append(chip, entry.name); legend.append(item);
   }
   if (mode === 'animals' && world.forester.mode !== 'absent') marker(t('Forester'), 'forester', world.forester.position.x, world.forester.position.z, 'F');
-  applyHighlight();
+  applyHighlight(); applySearch();
   const total = [...counts.values()].reduce((sum, value) => sum + value, 0);
   element('map-status').textContent = mode === 'fish' ? t('Fish live in two haunts each. Row to a marked patch and cast there. Each fish is worth 20 points.') : mode === 'berries' ? (language === 'ru' ? `Кустов с ягодами: ${total}. Красная рамка: ядовитые` : `${total} berry plants with fruit. Red ring: poisonous`) : mode === 'tracks' ? (language === 'ru' ? `Цепочек следов: ${total}. Цвет метки: трава, грязь, песок или снег. Подойдите и посмотрите на след, чтобы узнать, чей он` : `${total} trails of footprints. Marker colour: grass, mud, sand or snow. Walk up and look at a print to learn whose it is`) : mode === 'droppings' ? (language === 'ru' ? `Куч помёта: ${total}. Подойдите и посмотрите на помёт, чтобы узнать, чей он` : `${total} droppings. Walk up and look at one to learn whose it is`) : mode === 'mushrooms' ? (language === 'ru' ? `Грибов на земле: ${total}` : `${total} mushrooms on the ground`) : language === 'ru' ? `Животных: ${world.animalTotal} · Лесник ${world.forester.mode === 'absent' ? 'не на обходе' : 'на обходе'}` : `${world.animalTotal} animals · Forester ${world.forester.mode === 'absent' ? 'not on patrol' : 'on patrol'}`;
 }

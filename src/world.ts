@@ -916,6 +916,8 @@ export class ForestWorld {
   private readonly treeGroups: { meshes: THREE.InstancedMesh[]; indices: number[] }[] = [];
   private lastCull = -1;
   private lowQuality = false;
+  /** Where the walker's camera points, with pitch; the hornets raid when it rests on the bees' hollow. */
+  readonly lookDirection = new THREE.Vector3(0, 0, -1);
   private readonly lastViewPosition = new THREE.Vector3(0, 0, 26);
   private runSeed = Math.floor(Math.random() * 2147483647);
   private streamTexture: THREE.CanvasTexture | null = null;
@@ -2004,6 +2006,11 @@ export class ForestWorld {
   /** The binoculars lying on the lookout's rail (never carried off). */
   binoculars: THREE.Group | null = null;
   /** The point to aim at to pick them up, in world space. */
+  /** Looking through binoculars from the platform, the rails, posts and roof are not drawn, so they never hide the eyrie; the floor stays. */
+  setTowerSeeThrough(on: boolean): void {
+    const tower = this.tower; if (!tower) return;
+    tower.group.children.forEach((child, index) => { if (index !== 1) child.visible = !on; });
+  }
   get binocularsPoint(): THREE.Vector3 | null { return this.binoculars ? this.binoculars.getWorldPosition(new THREE.Vector3()) : null; }
 
   /** A big old linden with a hollow full of wild bees, in the open ground within sight of the lookout tower and well clear of the eyrie. The hollow faces the tower. */
@@ -2955,7 +2962,7 @@ export class ForestWorld {
     this.lakeFrogs?.update(delta, cameraPosition, this.frogHooks);
     this.anthill?.update(delta, cameraPosition);
     this.beeTree?.update(delta, cameraPosition);
-    this.hornets?.update(delta, cameraPosition);
+    this.hornets?.update(delta, cameraPosition, this.lookDirection);
     this.insects?.update(delta, cameraPosition, { discover: animal => { this.discoveries.discover(animal); } });
     this.lakeSnakes?.update(delta, cameraPosition, this.turtleHooks);
     this.steppeLife?.update(delta, cameraPosition, this.turtleHooks);

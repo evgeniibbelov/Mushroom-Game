@@ -100,7 +100,7 @@ export class HornetNest {
   private readonly hole = new THREE.Vector3();
   private readonly glow: THREE.Mesh;
   private elapsed = 0;
-  private raidTimer = 20;
+  private raidTimer = 0; private watch = 0; private wasRaiding = false;
   /** Hornets out on a raid; a new wave leaves only when all are home again. `waiting` are hornets of the wave still to climb out, with the seconds to wait. */
   private readonly raiders = new Set<Hornet>();
   private readonly waiting: { h: Hornet; delay: number }[] = [];
@@ -172,23 +172,32 @@ export class HornetNest {
     h.model.group.rotation.set(pitch, h.heading, 0, 'YXZ');
   }
 
-  update(delta: number, viewer: THREE.Vector3): void {
+  update(delta: number, viewer: THREE.Vector3, viewDirection?: THREE.Vector3): void {
     const near = Math.hypot(viewer.x - this.site.x, viewer.z - this.site.z), visible = this.hive.active || near < 120;
     this.group.visible = near < 160;
     if (!visible) { this.hornets.forEach(h => { h.model.group.visible = false; h.crumb.visible = false; }); this.glow.visible = false; return; }
     delta = Math.min(delta, 0.05); this.elapsed += delta;
     // A raid every so often while the walker is near the bees; the first soon after arriving.
-    // The clock runs only while the walker is within sight of the hollow, so a watcher sees the first wave about 20 s after arriving, then another every minute or so: one to three hornets at a time.
-    if (!this.hive.active) { if (this.raiders.size === 0 && this.waiting.length === 0) this.raidTimer = Math.min(this.raidTimer, 20); }
-    else if (this.raiders.size === 0 && this.waiting.length === 0) {
-      this.raidTimer -= delta;
-      if (this.raidTimer <= 0) {
-        const ready = this.hornets.filter(h => h.state === 'nest');
-        if (ready.length) {
-          const count = Math.min(ready.length, 1 + Math.floor(this.random() * 3));
-          for (let n = 0; n < count; n++) { this.raiders.add(ready[n]); this.waiting.push({ h: ready[n], delay: n * (2.5 + this.random() * 3) }); }
-          this.raidTimer = 50 + this.random() * 40;
-        } else this.raidTimer = 10;
+    // A wave comes when the walker has been looking towards the hollow for about 4 s (binoculars or not), and at most 15-35 s after the last wave ended.
+    const idle = this.raiders.size === 0 && this.waiting.length === 0;
+    if (!this.hive.active) { this.watch = 0; }
+    else {
+      if (viewDirection) {
+        this.hive.lipWorld(this.tmp).sub(viewer);
+        const distance = this.tmp.length(), facing = distance > 1 ? this.tmp.divideScalar(distance).dot(viewDirection) : 1;
+        this.watch = facing > 0.94 && distance < 140 ? this.watch + delta : Math.max(0, this.watch - delta * 0.5);
+      } else this.watch += delta;
+      if (idle && this.wasRaiding) { this.wasRaiding = false; this.raidTimer = 15 + this.random() * 20; }
+      else if (idle) {
+        this.raidTimer -= delta;
+        if (this.raidTimer <= 0 && this.watch >= 4) {
+          const ready = this.hornets.filter(h => h.state === 'nest');
+          if (ready.length) {
+            const count = Math.min(ready.length, 1 + Math.floor(this.random() * 3));
+            for (let n = 0; n < count; n++) { this.raiders.add(ready[n]); this.waiting.push({ h: ready[n], delay: n * (2.5 + this.random() * 3) }); }
+            this.wasRaiding = true;
+          } else this.raidTimer = 10;
+        }
       }
     }
     for (let n = this.waiting.length - 1; n >= 0; n--) {
@@ -218,9 +227,9 @@ export class HornetNest {
         position.set(this.hole.x + Math.sin(this.site.facing) * 0.06 * Math.min(1, h.t), this.hole.y - 0.12 + Math.min(1, h.t / 1.3) * 0.14, this.hole.z + Math.cos(this.site.facing) * 0.06 * Math.min(1, h.t));
         this.face(h, tmp.set(Math.sin(this.site.facing), 0, Math.cos(this.site.facing)));
         this.pose(h, false);
-        if (h.t > 2.4) {
+        if (h.t > 1.2) {
           hive.lipWorld(tmp).addScaledVector(hive.outward, 1.3); tmp.y += 0.4;
-          this.fly(h, 'go', tmp.clone(), 5.5, 4);
+          this.fly(h, 'go', tmp.clone(), 8.5, 3);
         }
         return;
       }
@@ -231,7 +240,7 @@ export class HornetNest {
         position.x += Math.sin(this.elapsed * 9 + h.seed) * 0.03; position.y += Math.sin(this.elapsed * 12 + h.seed) * 0.025;
         this.face(h, tmp.copy(position).sub(this.tmpB)); this.pose(h, true);
         if (t >= 1) {
-          if (h.state === 'go') { h.state = 'hover'; h.timer = 2.5 + this.random() * 3; h.t = 0; }
+          if (h.state === 'go') { h.state = 'hover'; h.timer = 1.2 + this.random() * 1.8; h.t = 0; }
           else if (h.state === 'return') { h.state = 'descend'; h.t = 0; }
           else { this.beginBall(h); }
         }

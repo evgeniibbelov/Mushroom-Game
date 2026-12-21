@@ -206,6 +206,7 @@ function enterBinoculars(): void {
 	binoView.show(binoView.zoom);
 	applyBinocularZoom();
 	if (world.binoculars) world.binoculars.visible = false;   // they are in the walker's hands now
+	world.setTowerSeeThrough(true);
 	document.body.dataset.binoculars = 'on'; binoKey = ''; binoMisses = 0; binoClock = 1;
 	audio.binocularsRaise(true); audio.setBinocularBreath(true);
 	needsRender = true;
@@ -215,6 +216,7 @@ function exitBinoculars(sound = true): void {
 	binoView.hide();
 	player.camera.fov = baseFov; player.camera.updateProjectionMatrix(); player.sway.set(0, 0); player.syncCamera(0);
 	if (world.binoculars) world.binoculars.visible = true;
+	world.setTowerSeeThrough(false);
 	delete document.body.dataset.binoculars;
 	audio.setBinocularBreath(false); if (sound) audio.binocularsRaise(false);
 	hideAnimalName(); needsRender = true;
@@ -702,6 +704,7 @@ async function boot(): Promise<void> {
 				inspection.updateTarget();
 				berryAim = inspection.inspecting ? null : world.berryTarget(player.camera);
 				player.camera.getWorldDirection(world.viewDirection).setY(0).normalize();
+				player.camera.getWorldDirection(world.lookDirection);
 				world.update(delta, player.camera.position);
 				world.updateForester(delta, player.camera.position, player.moving, player.quiet, player.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize());
 				if (world.encounter && inspection.collection.endWalk(world.encounter === 'tarantula' ? 'scorpion' : world.encounter)) {

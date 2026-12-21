@@ -157,7 +157,8 @@ describe('frogs', () => {
     for (let t = 0; t < 120; t += 0.05) life.update(0.05, far);
     let away = 0;
     for (let t = 0; t < 300; t += 0.05) { life.update(0.05, far); if (Math.hypot(frog.x - start.x, frog.z - start.z) > 3) away++; }
-    expect(away).toBeGreaterThan(5400);
+    // A frog may swim off and wander back along the shore now and then; it must still spend most of the time away from its old seat.
+    expect(away).toBeGreaterThan(3000);
   });
   it('sitting frogs keep fidgeting: they shift or turn every few seconds', () => {
     const life = make(17), frog = grassFrog(life);

@@ -449,7 +449,7 @@ export function createSavannaBird(kind: SavannaBird): SavannaBirdRig | undefined
     curveNeck: (pitch = rig.neck.rotation.x) => { neckChain.forEach((bone, i) => { bone.rotation.x = pitch * (i === 0 ? 1 : 0.7); }); },
   };
   if (kind === 'flamingo') rig.wings = addFlamingoWings(body, k);
-  if (kind === 'shoebill') rig.wings = addFlamingoWings(body, k, { semi: 1.0, chord: 0.34, inner: '#8896a2', outer: '#2c353d', shoulder: [0.14, 0.16, 0.02] });
+  if (kind === 'shoebill') rig.wings = addShoebillWings(body, [0.14, 0.16, 0.02]);
   return rig;
 }
 
@@ -464,6 +464,67 @@ function addFlamingoWings(body: THREE.Bone, k: number, look: { semi: number; cho
   return [-1, 1].map(side => {
     const pivot = new THREE.Group(), blade = new THREE.Mesh(geometry, material);
     blade.position.x = side * look.semi; blade.castShadow = true; pivot.add(blade); pivot.position.set(side * look.shoulder[0], look.shoulder[1], look.shoulder[2]); pivot.visible = false; body.add(pivot);
+    return pivot;
+  });
+}
+
+
+/** One flight feather: a quill along +x with a vane that is broader behind (-z) than in front, a rounded tip, a little droop and a darker tip. */
+function featherGeometry(length: number, width: number, base: THREE.Color, tip: THREE.Color): THREE.BufferGeometry {
+  const nu = 7, nv = 2, positions: number[] = [], colours: number[] = [], index: number[] = [], mix = new THREE.Color();
+  for (let i = 0; i <= nu; i++) {
+    const u = i / nu, round = u < 0.72 ? 1 : Math.sqrt(Math.max(0, 1 - ((u - 0.72) / 0.28) ** 2)) * 0.92 + 0.08, root = 0.45 + 0.55 * smooth01(u, 0, 0.2), half = width * round * root;
+    for (let j = 0; j <= nv; j++) {
+      const v = j / nv, z = half * (0.2 - v * 1.0);
+      positions.push(u * length, -0.07 * length * u * u + (j === 1 ? 0.004 : 0), z);
+      mix.copy(base).lerp(tip, smooth01(u, 0.55, 1) * 0.8).multiplyScalar(j === 1 ? 0.9 : 1); colours.push(mix.r, mix.g, mix.b);
+    }
+  }
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = i * (nv + 1) + j, b = a + 1, c = a + nv + 1, d = c + 1; index.push(a, b, c, b, d, c); }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3)); geometry.setIndex(index); geometry.computeVertexNormals();
+  return geometry;
+}
+
+/**
+ * Two real wings for a flying shoebill: an arm (shoulder, elbow, wrist, each its own joint) carrying rows of coverts, 14 secondaries along the forearm and ten separated, fanned primaries
+ * at the wrist, whose tips splay like fingers. Each wing pivot carries `userData.elbow`, `wrist` and `primaries` for the pose to flex.
+ */
+function addShoebillWings(body: THREE.Bone, shoulder: [number, number, number]): THREE.Group[] {
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide });
+  let seed = 7; const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const feather = (parent: THREE.Object3D, x: number, y: number, angle: number, length: number, width: number, base: string, tip: string): THREE.Mesh => {
+    const jitter = 0.92 + rand() * 0.16, mesh = new THREE.Mesh(featherGeometry(length, width, new THREE.Color(base).multiplyScalar(jitter), new THREE.Color(tip).multiplyScalar(jitter)), material);
+    mesh.position.set(x, y, 0); mesh.rotation.y = angle; mesh.castShadow = true; mesh.userData.base = angle; parent.add(mesh); return mesh;
+  };
+  const upper = 0.2, fore = 0.34;
+  return [-1, 1].map(side => {
+    const pivot = new THREE.Group(), mirror = new THREE.Group(), elbow = new THREE.Group(), wrist = new THREE.Group(), primaries: THREE.Mesh[] = [], secondaries: THREE.Mesh[] = [];
+    mirror.scale.x = side; elbow.position.x = upper; wrist.position.x = fore;
+    pivot.add(mirror); mirror.add(elbow); elbow.add(wrist);
+    // Leading edge: the arm's skin and the small coverts over the bones.
+    feather(mirror, 0, -0.002, -0.02, upper + 0.05, 0.12, '#77848f', '#6c7983');
+    feather(elbow, 0, -0.002, -0.02, fore + 0.05, 0.12, '#77848f', '#6c7983');
+    // Tertials and secondaries: trailing edge from the body out to the wrist, angled slightly outward toward the wrist.
+    for (let i = 0; i < 14; i++) {
+      const t = i / 13, along = -upper + 0.04 + t * (upper + fore - 0.02), angle = 1.52 - t * 0.3, length = 0.46 - t * 0.04 + (i < 3 ? -0.03 * (3 - i) : 0);
+      const holder = along < 0 ? mirror : elbow, x = along < 0 ? upper + along : along;
+      secondaries.push(feather(holder, x, -0.006 - i * 0.0004, angle, length, 0.075, '#5c6974', '#323c45'));
+    }
+    // Two rows of coverts hide the quill bases.
+    for (let row = 0; row < 2; row++) for (let i = 0; i < 9; i++) {
+      const t = i / 8, along = -upper + 0.05 + t * (upper + fore - 0.05), angle = 1.45 - t * 0.35 + row * 0.05, holder = along < 0 ? mirror : elbow, x = along < 0 ? upper + along : along;
+      feather(holder, x, 0.002 + row * 0.003, angle, 0.24 - row * 0.07, 0.07, row ? '#8794a0' : '#7a8893', row ? '#7a8893' : '#5c6974');
+    }
+    // Ten primaries fan out from the wrist, the longest in the middle; the outer ones point almost straight on.
+    for (let i = 0; i < 10; i++) {
+      const t = i / 9, angle = -0.06 + t * 0.95, length = 0.5 + 0.2 * Math.sin(Math.min(1, t * 1.25 + 0.15) * Math.PI * 0.8) + (i === 0 ? -0.04 : 0);
+      primaries.push(feather(wrist, 0.01, -0.004 - i * 0.0005, angle, length, 0.058, '#2f3a43', '#161c21'));
+    }
+    // Primary coverts over their bases.
+    for (let i = 0; i < 8; i++) { const t = i / 7; feather(wrist, 0.0, 0.004, -0.02 + t * 0.9, 0.22, 0.05, '#6a7782', '#4a5762'); }
+    pivot.position.set(side * shoulder[0], shoulder[1], shoulder[2]); pivot.visible = false; body.add(pivot);
+    pivot.userData = { elbow, wrist, primaries, secondaries };
     return pivot;
   });
 }

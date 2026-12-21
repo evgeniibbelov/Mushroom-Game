@@ -96,7 +96,18 @@ function poseQuad(c: Creature, rig: Quadruped, t: number, blend: number, delta: 
   switch (c.state) {
     case 'graze': case 'browse': {
       [neck, pitch] = post.graze; neck += Math.sin(t * 0.8) * 0.05; yaw = Math.sin(t * 0.3) * 0.15; if (c.state === 'browse' && (kind === 'kudu')) { neck = 0.1; pitch = 0.1; }
-      if (c.state === 'browse' && kind === 'giraffe') {
+      if (kind === 'elephant' || kind === 'elephant-calf') {
+        const elephantCycle = ((t * 0.16) % 1);
+        if (c.state === 'browse') {
+          // Reaching up with the trunk, pulling a branch down with a few tugs, then drawing it to the mouth and chewing.
+          const reach = smooth(elephantCycle, 0.0, 0.25) * (1 - smooth(elephantCycle, 0.55, 0.7)), tug = reach * Math.max(0, Math.sin(t * 4.2)) * (elephantCycle < 0.5 ? 1 : 0);
+          neck = 0.15 - 0.45 * reach + tug * 0.12; pitch = 0.05 - 0.3 * reach + tug * 0.18; yaw = Math.sin(t * 0.3) * 0.1; jaw = 0.07 * (0.5 + 0.5 * Math.sin(t * 5)) * smooth(elephantCycle, 0.65, 0.75);
+        } else {
+          // Grass is torn up with the trunk: head low and sweeping, then up to the mouth, chewing, then down again.
+          const down = 1 - smooth(elephantCycle, 0.55, 0.62) * (1 - smooth(elephantCycle, 0.85, 0.95)), sweep = Math.sin(t * 0.9) * 0.2 * down;
+          neck = post.graze[0] * (0.55 + 0.45 * down) + Math.sin(t * 2.6) * 0.03 * down; pitch = post.graze[1] * (0.4 + 0.6 * down); yaw = sweep; jaw = down < 0.6 ? 0.07 * (0.5 + 0.5 * Math.sin(t * 5)) : 0;
+        }
+      } else if (c.state === 'browse' && kind === 'giraffe') {
         // Reaching up into the crown: the neck is raised and the jaw works side to side on a mouthful of leaves.
         neck = -0.14 + Math.sin(t * 0.5) * 0.06; pitch = -0.04; yaw = Math.sin(t * 0.37) * 0.2; jaw = 0.06 * (0.5 + 0.5 * Math.sin(t * 5));
       } else if (!c.group.members.some(other => other !== c && other.state === 'alert') && kind !== 'hippo') {
@@ -269,7 +280,11 @@ function poseFlamingo(c: Creature, rig: SavannaBirdRig, t: number, blend: number
   // Which leg is tucked up: the sleepers and some of the watchers stand on one, changing foot every minute or so.
   const oneLeg = !flying && !moving && (sleeping || (watching && ((t * 0.04 + c.seed * 0.3) % 1) < 0.65)), tucked = Math.floor(t / (45 + c.seed % 25) + c.seed) % 2;
   rig.legs.forEach((leg, index) => {
-    if (flying) { placeLeg(leg, leg.origin.z - 0.85 * legTop, leg.origin.y - 0.2 * legTop, 0.4); return; }
+    if (flying) {
+      // Legs trail straight out behind, a touch below the line of the body, and ride the wingbeat: the thighs bob a little and the feet, lagging, droop and swing.
+      const beat = c.phase * TAU - index * 0.5;
+      placeLeg(leg, leg.origin.z - (0.9 + 0.03 * Math.sin(beat - 0.6)) * legTop, leg.origin.y - (0.3 + 0.06 * Math.sin(beat - 0.9)) * legTop, 0.55 + 0.25 * Math.sin(beat - 1.4)); return;
+    }
     let targetZ = leg.origin.z, liftNow = 0;
     if (moving) {
       const u = (c.phase + index * 0.5) % 1, half = stride / 2, way = turn.pivot ? Math.sign(leg.origin.x || 1) * Math.sign(c.yawRate) : 1;
@@ -317,13 +332,28 @@ function poseShoebill(c: Creature, rig: SavannaBirdRig, t: number, blend: number
   c.head = chain[0].rotation.x; c.headYaw += (yaw - c.headYaw) * Math.min(1, delta * 4);
   chain[0].rotation.y = c.headYaw * 0.3; rig.head.rotation.x += (pitch + headShake - rig.head.rotation.x) * Math.min(1, delta * (headShake ? 30 : speed)); rig.head.rotation.y = c.headYaw * 0.6; rig.head.rotation.z = 0;
   rig.tail.rotation.x = flying ? -0.15 : 0;
-  rig.wings?.forEach((wing, index) => { wing.visible = flying; const side = index ? 1 : -1; wing.rotation.z = side * (Math.sin(c.phase * TAU) * 0.65 + 0.1); wing.rotation.y = -side * Math.cos(c.phase * TAU) * 0.12; });
+  rig.wings?.forEach((wing, index) => {
+    wing.visible = flying; const side = index ? 1 : -1, ph = c.phase * TAU, flap = Math.sin(ph), rise = Math.cos(ph);
+    wing.rotation.z = side * (flap * 0.7 + 0.12); wing.rotation.y = -side * rise * 0.12;
+    const joints = wing.userData as { elbow?: THREE.Object3D; wrist?: THREE.Object3D; primaries?: THREE.Object3D[]; secondaries?: THREE.Object3D[] };
+    if (!joints.elbow || !joints.wrist) return;
+    // Elbow and wrist trail the shoulder: the hand bends down on the upstroke (the wing partly folds) and straightens, tips lagging up, on the downstroke.
+    joints.elbow.rotation.z = -rise * 0.22 - 0.04; joints.wrist.rotation.z = -rise * 0.55 - 0.08 - Math.max(0, rise) * 0.2; joints.wrist.rotation.x = rise * 0.12;
+    // The primaries close up on the upstroke and splay wide, fingered, on the downstroke.
+    const spread = 1 - 0.32 * Math.max(0, rise) + 0.12 * Math.max(0, -rise);
+    joints.primaries?.forEach(feather => { feather.rotation.y = feather.userData.base * spread; feather.rotation.x = rise * 0.05 * (feather.userData.base + 0.2); });
+    joints.secondaries?.forEach(feather => { feather.rotation.y = feather.userData.base * (1 - 0.1 * Math.max(0, rise)); });
+  });
   rig.body.position.y = stand + (moving && !flying ? Math.abs(Math.sin(c.phase * TAU)) * 0.01 * stand : 0);
   rig.body.rotation.x = 0; rig.body.rotation.z = 0;
   const bodyY = rig.body.position.y, legTop = Math.min(...rig.legs.map(leg => leg.a + leg.b));
   // Weight shifts while standing: one foot is lifted a little and put down again, a minute apart.
   rig.legs.forEach((leg, index) => {
-    if (flying) { placeLeg(leg, leg.origin.z - 0.85 * legTop, leg.origin.y - 0.2 * legTop, 0.4); return; }
+    if (flying) {
+      // Legs trail straight out behind, a touch below the line of the body, and ride the wingbeat: the thighs bob a little and the feet, lagging, droop and swing.
+      const beat = c.phase * TAU - index * 0.5;
+      placeLeg(leg, leg.origin.z - (0.9 + 0.03 * Math.sin(beat - 0.6)) * legTop, leg.origin.y - (0.3 + 0.06 * Math.sin(beat - 0.9)) * legTop, 0.55 + 0.25 * Math.sin(beat - 1.4)); return;
+    }
     let targetZ = leg.origin.z, liftNow = 0;
     if (moving) {
       const u = (c.phase + index * 0.5) % 1, half = stride / 2, way = turn.pivot ? Math.sign(leg.origin.x || 1) * Math.sign(c.yawRate) : 1;

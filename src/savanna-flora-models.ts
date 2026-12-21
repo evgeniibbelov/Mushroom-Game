@@ -106,6 +106,34 @@ class Mesher {
     }
   }
 
+  /**
+   * A flat, layered pad of acacia foliage: a thin ragged disc (flat underneath, gently domed on top) covered in many small narrow leaflets that lie
+   * along its surface, so the crown reads as feathery fine-leaved layers and not as a lumpy blob with big leaf shards. Leaflets are darker below, lighter on top.
+   */
+  pad(centre: THREE.Vector3, radii: THREE.Vector3, base: THREE.Color, cards: number, cardLength: number): void {
+    let geometry: THREE.BufferGeometry = new THREE.IcosahedronGeometry(1, 1);
+    geometry.deleteAttribute('normal'); geometry.deleteAttribute('uv'); geometry = mergeVertices(geometry, 1e-4);
+    const position = geometry.getAttribute('position'), first = this.position.length / 3, seed = this.random() * 100, local = new THREE.Vector3();
+    for (let index = 0; index < position.count; index++) {
+      local.fromBufferAttribute(position, index);
+      const k = 0.7 + hash3(local.x * 3 + seed, local.y * 3, local.z * 3) * 0.45, below = local.y < 0 ? 0.35 : 1;
+      const p = new THREE.Vector3(local.x * k * radii.x, local.y * k * radii.y * below, local.z * k * radii.z).add(centre);
+      this.vertex(p, this.mix.copy(base).multiplyScalar(0.8 + 0.2 * Math.max(0, local.y)).clone());
+    }
+    const idx = geometry.getIndex()!;
+    for (let i = 0; i < idx.count; i++) this.index.push(first + idx.getX(i));
+    const dark = base.clone().multiplyScalar(0.8), light = base.clone().offsetHSL(0.01, 0.04, 0.08);
+    for (let card = 0; card < cards; card++) {
+      // A random point on the upper skin of the ellipsoid (a few on the underside, so the pad has a leafy lower edge).
+      const u = new THREE.Vector3(this.random() * 2 - 1, 0, this.random() * 2 - 1);
+      const flat = Math.min(1, u.length()); u.y = Math.sqrt(Math.max(0, 1 - flat * flat)) * (this.random() < 0.9 ? 1 : -0.4);
+      const edge = Math.min(1, flat * 1.05), at = new THREE.Vector3(u.x * radii.x, u.y * radii.y, u.z * radii.z).multiplyScalar(0.92 + this.random() * 0.2).add(centre);
+      const dir = new THREE.Vector3(u.x + (this.random() - 0.5) * 1.6, 0.18 + this.random() * 0.5 - (u.y < 0 ? 0.6 : 0), u.z + (this.random() - 0.5) * 1.6).normalize();
+      const tone = (u.y < 0 ? dark : dark.clone().lerp(light, 0.35 + 0.65 * u.y * (1 - edge * 0.4))).clone().lerp(base, this.random() * 0.3);
+      this.leaf(at, dir, cardLength * (0.75 + this.random() * 0.5), cardLength * 0.17, tone, 0.1);
+    }
+  }
+
   build(): THREE.BufferGeometry {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.position, 3));
@@ -129,7 +157,7 @@ const taper = (count: number, from: number, to: number) => Array.from({ length: 
  */
 export function createAcaciaGeometry(seed = 11): THREE.BufferGeometry {
   const random = seeded(seed), m = new Mesher(random);
-  const bark = new THREE.Color('#5c4a3b'), barkLight = new THREE.Color('#7a6552'), leafA = new THREE.Color('#6f7f3b'), leafB = new THREE.Color('#83903f'), thornColour = new THREE.Color('#d9d2c0');
+  const bark = new THREE.Color('#5c4a3b'), barkLight = new THREE.Color('#7a6552'), leafA = new THREE.Color('#566b30'), leafB = new THREE.Color('#72833c'), thornColour = new THREE.Color('#d9d2c0');
   const lean = (random() - 0.5) * 0.14, forkHeight = 0.34 + random() * 0.1;
   const trunkTop = new THREE.Vector3(lean, forkHeight, lean * 0.4);
   const trunkPath = curve(new THREE.Vector3(0, -0.04, 0), trunkTop, new THREE.Vector3(-lean * 0.6, 0, 0.02), 6);
@@ -160,7 +188,7 @@ export function createAcaciaGeometry(seed = 11): THREE.BufferGeometry {
   }
   for (const clump of clumps) {
     const colour = leafA.clone().lerp(leafB, random());
-    m.clump(clump.at, new THREE.Vector3(clump.size * 1.35, clump.size * 0.5, clump.size * 1.35), colour, 34, 0.15);
+    m.pad(clump.at, new THREE.Vector3(clump.size * 1.5, clump.size * 0.42, clump.size * 1.5), colour, 240, 0.078);
   }
   return m.build();
 }

@@ -4,6 +4,7 @@ import type { AnimalKind } from './wildlife';
 import { synthEagleSound } from './eagle-voice';
 import type { EagleSound } from './eagle-voice';
 import { synthHedgehogHuff } from './hedgehog-voice';
+import { synthHippoRoar } from './hippo-voice';
 import { synthSnakeHiss, synthTailSlap, synthTortoiseCall, synthTurtleCall } from './turtle-voice';
 import { synthFrogCall } from './frog-voice';
 import { synthLakesideCall } from './lakeside-voice';
@@ -177,6 +178,8 @@ export class ForestAudio {
       this.animalBuffers.set('agama', this.animalBuffers.get('monitor')!);
       this.animalBuffers.set('tarantula', this.animalBuffers.get('monitor')!);
       this.animalBuffers.set('suslik', Promise.resolve(clips(synthSuslikWhistle)));
+      this.animalBuffers.set('hippo', Promise.resolve(clips((rate, seed, seconds) => synthHippoRoar(rate, seed, seconds))));
+      this.animalBuffers.set('hippo-calf', Promise.resolve(clips((rate, seed, seconds) => synthHippoRoar(rate, seed, seconds, true))));
       for (const [kind, sound] of [['bactrian-camel', 'bactrian-bleat'], ['bactrian-calf', 'camel-calf'], ['dromedary', 'dromedary-groan'], ['dromedary-calf', 'camel-calf'], ['scorpion-large', 'scorpion-rattle'], ['scorpion', 'scorpion-rattle'], ['scorpion-small', 'scorpion-rattle']] as const) this.animalBuffers.set(kind, Promise.resolve(clips(desertSynth[sound])));
     }
     for (const [kind, proxy] of Object.entries(savannaVoiceProxy)) if (!this.animalBuffers.has(kind as AnimalKind) && this.animalBuffers.has(proxy as AnimalKind)) this.animalBuffers.set(kind as AnimalKind, this.animalBuffers.get(proxy as AnimalKind)!);
@@ -399,7 +402,7 @@ export class ForestAudio {
         const source = context.createBufferSource(), gain = context.createGain();
         source.buffer = clips[Math.floor(Math.random() * clips.length)];
         source.playbackRate.value = (0.94 + Math.random() * 0.12) * (kind === 'frog' ? 0.9 + Math.random() * 0.22 : 1) * (kind === 'boar-piglet' ? 1.75 : kind === 'elk-calf' ? 1.55 : kind === 'hedgehog-juvenile' ? 1.4 : 1);
-        gain.gain.value = (0.8 + Math.random() * 0.4) * (kind === 'bear' || kind === 'wolf' ? 1.3 : isFox(kind) ? 1.25 : kind === 'squirrel' ? Math.max(0.8, 1.15 - distance / 150) : isBird(kind) ? Math.max(0.12, 0.5 * (1 - distance / 75)) : kind === 'hedgehog' || kind === 'hedgehog-juvenile' ? Math.max(0.3, 1.1 - distance / 14) : kind === 'frog' ? 0.5 * volume * Math.max(0.1, 1 - distance / 55) : Math.max(0.55, 1 - distance / 90));
+        gain.gain.value = (0.8 + Math.random() * 0.4) * (kind === 'bear' || kind === 'wolf' || kind === 'hippo' ? 1.3 : isFox(kind) ? 1.25 : kind === 'squirrel' ? Math.max(0.8, 1.15 - distance / 150) : isBird(kind) ? Math.max(0.12, 0.5 * (1 - distance / 75)) : kind === 'hedgehog' || kind === 'hedgehog-juvenile' ? Math.max(0.3, 1.1 - distance / 14) : kind === 'frog' ? 0.5 * volume * Math.max(0.1, 1 - distance / 55) : Math.max(0.55, 1 - distance / 90));
         source.connect(gain).connect(this.animalMaster!);
         this.animalSources.add(source);
         source.onended = () => { this.animalSources.delete(source); source.disconnect(); gain.disconnect(); };

@@ -236,6 +236,8 @@ export class SavannaLife {
       const heading = desired + offset, reach = Math.max(1.2, speed * 0.4 + c.spec.length);
       if (!blocked(c.x + Math.sin(heading) * reach, c.z + Math.cos(heading) * reach)) { chosen = heading; break; }
     }
+    // An animal already standing where the blocker says no (a charge carried it out of the shallows or onto the bank) must be free to walk back out, or it freezes for good.
+    if (chosen === null && blocked(c.x, c.z)) chosen = desired;
     if (chosen === null) { c.speed *= 0.8; return false; }
     const diff = angleDifference(chosen, c.heading);
     c.heading += Math.sign(diff) * Math.min(Math.abs(diff), delta * turnRate * (1 + speed * 0.12));
@@ -537,6 +539,8 @@ export class SavannaLife {
     switch (c.state) {
       case 'roar':
       case 'alert': {
+        // A calmed hippo on the bank (its charge fell short) stops glaring at the walker and heads back to the water.
+        if (c.state === 'alert' && style === 'wader' && c.kind.startsWith('hippo') && this.elapsed < c.calmUntil && !c.animal.warning && this.field.holeAt(c.x, c.z) !== (group.plan.hole ?? 0)) { c.state = 'walk'; c.timer = 40; return; }
         c.speed *= 0.8; this.face(c, toViewer, delta, 2.2); c.head += (-0.2 - c.head) * Math.min(1, delta * 4);
         if (!c.animal.warning && c.animal.mood !== 'fleeing' && distance > rule.alert) this.settleState(c, style === 'cat' && c.kind !== 'hyena' ? 'rest' : 'graze', 4 + this.random() * 6);
         else if (!c.animal.warning && c.animal.mood === 'idle' && c.state === 'roar') this.settleState(c, 'alert', 3);
@@ -566,18 +570,33 @@ export class SavannaLife {
     } else {
       if (c.state === 'graze' || c.state === 'browse') {
         // Grazers never stand rooted: they crop a few mouthfuls, take a step or two and crop on, drifting slowly across the grass.
-        const tree = c.state === 'browse' && c.kind === 'giraffe' ? this.nearestTree(c, 16) : undefined;
-        if (tree) { this.face(c, this.toward(c, tree.x, tree.z), delta, 0.7); c.speed *= 0.8; }
+        const elephant = c.kind === 'elephant' || c.kind === 'elephant-calf';
+        const tree = c.state === 'browse' && (c.kind === 'giraffe' || elephant) ? this.nearestTree(c, elephant ? 14 : 16) : undefined;
+        if (tree && elephant) {
+          // An elephant walks up to the acacia, stops a trunk's length from it and pulls at the branches.
+          const gap = Math.hypot(tree.x - c.x, tree.z - c.z) - tree.r;
+          if (gap > 3.2) this.steer(c, this.toward(c, tree.x, tree.z), 0.7, delta, 1.2);
+          else { this.face(c, this.toward(c, tree.x, tree.z), delta, 0.5); c.speed *= 0.7; }
+        }
+        else if (tree) { this.face(c, this.toward(c, tree.x, tree.z), delta, 0.7); c.speed *= 0.8; }
+        else if (style === 'heavy') {
+          // Heavy bodies stand still while they feed, then take a few real steps in a gentle arc: they never shuffle on the spot.
+          const on = Math.sin(this.elapsed * 0.17 + c.seed * 2) > 0.1;
+          if (on) this.steer(c, c.heading + Math.sin(this.elapsed * 0.11 + c.seed) * 0.35, 0.5, delta, 0.5);
+          else { c.speed *= 0.85; c.x += Math.sin(c.heading) * c.speed * delta; c.z += Math.cos(c.heading) * c.speed * delta; }
+        }
         else {
-          const creep = (c.seed % 3 < 1.4 ? 0.5 : 0.3) * (style === 'heavy' ? 0.7 : 1) * (Math.sin(this.elapsed * 0.35 + c.seed * 2) > -0.2 ? 1 : 0);
+          const creep = (c.seed % 3 < 1.4 ? 0.5 : 0.3) * (Math.sin(this.elapsed * 0.35 + c.seed * 2) > -0.2 ? 1 : 0);
           this.steer(c, c.heading + Math.sin(this.elapsed * 0.23 + c.seed) * 0.5, creep, delta, 1.0);
         }
       } else { c.speed *= 0.85; c.x += Math.sin(c.heading) * c.speed * delta; c.z += Math.cos(c.heading) * c.speed * delta; }
       if (off > 7 || (c.timer <= 0 && off > 3.2)) { c.state = 'walk'; c.timer = 4; }
       else if (c.timer <= 0) {
         const roll = this.random();
-        c.state = atWater ? (roll < 0.6 ? 'drink' : 'rest') : roll < 0.7 ? (style === 'browser' ? 'browse' : 'graze') : roll < 0.85 ? 'rest' : 'walk';
-        c.timer = 5 + this.random() * 11; c.heading += (this.random() - 0.5) * 1.6;
+        const elephant = c.kind === 'elephant' || c.kind === 'elephant-calf', browsing = style === 'browser' || (elephant && !!this.nearestTree(c, 14) && this.random() < 0.5);
+        c.state = atWater ? (roll < 0.6 ? 'drink' : 'rest') : roll < 0.7 ? (browsing ? 'browse' : 'graze') : roll < 0.85 ? 'rest' : 'walk';
+        c.timer = 5 + this.random() * 11; c.heading += (this.random() - 0.5) * (style === 'heavy' ? 0.4 : 1.6);
+        if (elephant && c.state === 'browse') c.timer = 12 + this.random() * 14;
         if (c.state === 'walk') { c.timer = 3; c.slot = { x: c.slot.x + (this.random() - 0.5) * 3, z: c.slot.z + (this.random() - 0.5) * 3 }; }
       }
     }
@@ -655,9 +674,14 @@ export class SavannaLife {
     if (c.kind === 'shoebill') { this.stepShoebill(c, delta, viewer, distance); return; }
     const group = c.group, hole = group.plan.hole ?? 0, rule = animalRules[c.kind];
     const shallow = (x: number, z: number) => this.field.holeAt(x, z) === hole && this.depthOk(x, z, hole);
+    // A hippo that charged out of the lake and lost the walker turns round slowly and plods back to the water and its calf; it never stands about on the bank.
+    const onBank = !shallow(c.x, c.z);
+    if (onBank && c.state !== 'walk' && c.state !== 'alert' && c.state !== 'roar') { c.state = 'walk'; c.timer = 40; }
+    if (onBank && c.state === 'alert' && !c.animal.warning && c.animal.mood !== 'fleeing') { c.state = 'walk'; c.timer = 40; }
     if (c.state === 'walk') {
-      this.steer(c, this.toward(c, group.x + c.slot.x, group.z + c.slot.z), 0.9, delta, 2, (x, z) => !shallow(x, z));
-      if (Math.hypot(group.x + c.slot.x - c.x, group.z + c.slot.z - c.z) < 1.8 || c.timer <= 0) this.settleState(c, 'feed', 6 + this.random() * 10);
+      this.steer(c, this.toward(c, group.x + c.slot.x, group.z + c.slot.z), onBank ? 1.6 : 0.9, delta, 2, (x, z) => !shallow(x, z));
+      if (!onBank && (Math.hypot(group.x + c.slot.x - c.x, group.z + c.slot.z - c.z) < 1.8 || c.timer <= 0)) this.settleState(c, 'feed', 6 + this.random() * 10);
+      else if (onBank && c.timer <= 0) c.timer = 40;
     } else {
       c.speed *= 0.8;
       if (c.timer <= 0) {
@@ -866,8 +890,19 @@ export class SavannaLife {
       c.sink += ((wet ? 1 : 0) - c.sink) * Math.min(1, delta * 2.5);
       ground = ground + (level - ground) * c.sink;
     }
+    // A hippo in deep water floats instead of standing on the bed: the back rides just awash, so the nostrils, eyes and ears stay in the air for breathing.
+    // The mouth may open only above the surface: a yawn or roar first lifts the front of the body clear (`sink` is the lift here), then the jaw drops.
+    const hippoH = c.kind === 'hippo' ? 1.45 : c.kind === 'hippo-calf' ? 0.72 : 0, floating = hippoH > 0 && wet && c.rig.type === 'quad';
+    const bed = ground; if (floating) ground = Math.max(ground, waterY! - hippoH * (0.8 - 0.42 * c.sink));
     c.y = ground;
     poseCreature(c, this.rigContext(), t, blend, delta, this.elapsed, c.group.style === 'croc' ? waterY : undefined);
+    if (floating && c.rig.type === 'quad') {
+      const rig = c.rig.rig, gape = rig.jaw.rotation.x, submerged = waterY! - bed > hippoH * 0.45;
+      c.sink += ((gape > 0.12 && submerged ? 1 : 0) - c.sink) * Math.min(1, delta * 2.2);
+      const allowed = THREE.MathUtils.smoothstep(c.sink, 0.7, 0.95);
+      if (submerged) { rig.jaw.rotation.x = gape * allowed; if (!c.scene) { rig.neck.rotation.x = Math.min(rig.neck.rotation.x, 0.08); rig.head.rotation.x = Math.min(rig.head.rotation.x, 0.05); } }
+      const mouth = rig.head.userData.mouth as THREE.Object3D[] | undefined; if (mouth) for (const part of mouth) part.visible = rig.jaw.rotation.x > 0.08;
+    } else if (hippoH > 0) c.sink += (0 - c.sink) * Math.min(1, delta * 2.5);
     const root = c.animal.mesh;
     root.position.set(c.x, c.y + c.elevation, c.z); root.rotation.y = c.shown ?? c.heading;
     const facing = c.shown ?? c.heading, reach = Math.max(0.5, c.spec.length * 0.5), ahead = this.field.ground(c.x + Math.sin(facing) * reach, c.z + Math.cos(facing) * reach), behind = this.field.ground(c.x - Math.sin(facing) * reach, c.z - Math.cos(facing) * reach);

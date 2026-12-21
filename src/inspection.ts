@@ -27,7 +27,8 @@ const stemRadius = { bolete: 0.032, funnel: 0.014, russula: 0.034, frond: 0.03, 
 const baseHeldScale = 0.55;
 
 /** Where each berry lies on the palm, as a fraction of the heap's spacing across and along it. */
-const berryLayout = [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]];
+// Three fruit in a tight triangle in the hollow of the palm, the fourth resting on top of them.
+const berryLayout = [[-0.5, -0.3], [0.5, -0.3], [0, 0.55], [0, 0.05]];
 
 export class InspectionController {
   readonly meshes = new Map<number, THREE.Group>();
@@ -153,7 +154,7 @@ export class InspectionController {
     this.heldDisplay.clear();
     const geometry = buildBerryGeometry(pick.kind), material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: species.roughness });
     // Big fruit (melons, prickly pears) are shown smaller than twice life size so four still fit on the palm.
-    const scale = Math.min(Math.max(species.size * 2.6, 0.0125) * (species.shape === 'drupelets' ? 0.5 : species.shape === 'strawberry' ? 0.72 : 0.92), 0.032 / (species.stretch ?? 1) ** 0.5);
+    const scale = Math.min(Math.max(species.size * 2.6, 0.0125) * (species.shape === 'drupelets' ? 0.5 : species.shape === 'strawberry' ? 0.72 : 0.92), 0.022 / (species.stretch ?? 1));
     const gap = Math.max(0.02, scale * 2.3);
     // Palm axes in the hand's frame: x runs across the palm (up and down on screen), y along it towards the fingers.
     const offsets = [[-gap * 0.4, -gap * 0.55], [gap * 0.4, -gap * 0.5], [-gap * 0.05, gap * 0.6], [gap * 0.5, gap * 0.55]];
@@ -226,12 +227,15 @@ export class InspectionController {
       return top;
     };
     const kids = display.children as THREE.Mesh[], local = new THREE.Vector3();
-    const radii = kids.map(berry => { berry.updateMatrixWorld(true); const size = new THREE.Box3().setFromObject(berry).getSize(local); return (size.x + size.y + size.z) / 6.6; });
+    const radii = kids.map(berry => { berry.updateMatrixWorld(true); const size = new THREE.Box3().setFromObject(berry).getSize(local); return Math.max(size.x, size.y, size.z) * 0.42; });
     // A tight heap in the middle of the palm: neighbours just touch, sized by the largest berry.
-    const unit = Math.max(...radii) * 1.8;
+    const unit = Math.max(...radii) * 1.45;
+    let base = -Infinity;
     kids.forEach((berry, index) => {
       const radius = radii[index], pattern = berryLayout[index % berryLayout.length], a = pattern[0] * unit, b = pattern[1] * unit;
-      const height = surface(a, b, radius);
+      let height = surface(a, b, radius);
+      if (index < 3 && Number.isFinite(height)) base = Math.max(base, height);
+      if (index === 3 && Number.isFinite(base)) height = base + radius * 0.8;
       const world = frame.origin.clone().addScaledVector(frame.across, a).addScaledVector(frame.along, b).addScaledVector(frame.normal, Number.isFinite(height) ? height : 0);
       berry.position.copy(world.applyMatrix4(toLocal));
     });

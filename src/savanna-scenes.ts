@@ -64,7 +64,7 @@ export class SavannaScenes {
   /** Ends any scene at once and clears the stains. */
   reset(): void {
     if (this.active) this.finish(this.active);
-    for (const pool of this.blood) { this.group.remove(pool.mesh); pool.mesh.geometry.dispose(); (pool.mesh.material as THREE.Material).dispose(); }
+    for (const pool of this.blood) { this.group.remove(pool.mesh); (pool.mesh.material as THREE.Material).dispose(); }
     for (const splash of [...this.splashes]) this.removeSplash(splash);
     this.blood.length = 0; this.clock = 0; this.nextAt = 50 + this.random() * 70;
   }
@@ -285,17 +285,54 @@ export class SavannaScenes {
   /** Number of splashes alive (for tests). */
   get splashCount(): number { return this.splashes.length; }
 
+  /** Procedural blotchy blood textures (irregular soft edge, dark-to-bright red mottling), built once and shared. */
+  private static bloodTextures: THREE.CanvasTexture[] | undefined;
+  private static bloodGeometry: THREE.PlaneGeometry | undefined;
+  private static makeBloodTextures(): THREE.CanvasTexture[] {
+    const size = 128, textures: THREE.CanvasTexture[] = [];
+    for (let variant = 0; variant < 3; variant++) {
+      const seed = variant * 37.7 + 11.3;
+      const hash = (x: number, y: number): number => { const v = Math.sin(x * 127.1 + y * 311.7 + seed) * 43758.5453; return v - Math.floor(v); };
+      const noise = (x: number, y: number): number => {
+        const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+        return (hash(ix, iy) * (1 - ux) + hash(ix + 1, iy) * ux) * (1 - uy) + (hash(ix, iy + 1) * (1 - ux) + hash(ix + 1, iy + 1) * ux) * uy;
+      };
+      const fbm = (x: number, y: number): number => noise(x, y) * 0.5 + noise(x * 2.1, y * 2.1) * 0.3 + noise(x * 4.3, y * 4.3) * 0.2;
+      const canvas = document.createElement('canvas'); canvas.width = canvas.height = size;
+      const ctx = canvas.getContext('2d'); if (!ctx) continue;
+      const image = ctx.createImageData(size, size);
+      for (let py = 0; py < size; py++) for (let px = 0; px < size; px++) {
+        const x = (px + 0.5) / size * 2 - 1, y = (py + 0.5) / size * 2 - 1, r = Math.hypot(x, y), a = Math.atan2(y, x);
+        // Ragged outline: the radius wobbles with the angle and with noise.
+        const edge = 0.62 + (fbm(Math.cos(a) * 1.6 + 5, Math.sin(a) * 1.6 + 5) - 0.5) * 0.7 + Math.sin(a * 3 + seed) * 0.05;
+        const soft = Math.min(1, Math.max(0, (edge - r) / 0.2));
+        const mottle = fbm(x * 3 + 20, y * 3 + 20), swirl = fbm(x * 6 + 50, y * 6 + 50);
+        // Dark clots in the middle, brighter thin red toward the rim, uneven in between.
+        const t = Math.min(1, Math.max(0, mottle * 1.25 + (r / Math.max(edge, 0.1)) * 0.35 - 0.25));
+        const red = 70 + t * 130 + swirl * 25, green = 6 + t * 22, blue = 8 + t * 14;
+        const alpha = soft * (0.55 + 0.45 * (1 - t * 0.5)) * (0.75 + swirl * 0.4);
+        const i = (py * size + px) * 4;
+        image.data[i] = red; image.data[i + 1] = green; image.data[i + 2] = blue; image.data[i + 3] = Math.min(255, alpha * 255);
+      }
+      ctx.putImageData(image, 0, 0);
+      const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace; textures.push(texture);
+    }
+    return textures;
+  }
   private addBlood(x: number, y: number, z: number, radius: number): void {
-    const mesh = new THREE.Mesh(new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#7a1012', transparent: true, opacity: 0.7, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
-    mesh.position.set(x, y, z); mesh.scale.set(0.05, 1, 0.05); mesh.renderOrder = 3; this.group.add(mesh);
-    this.blood.push({ mesh, age: 0, max: radius, hold: 25 + this.random() * 10 });
+    SavannaScenes.bloodTextures ??= SavannaScenes.makeBloodTextures();
+    SavannaScenes.bloodGeometry ??= new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
+    const textures = SavannaScenes.bloodTextures, map = textures[Math.floor(this.random() * textures.length) % textures.length];
+    const mesh = new THREE.Mesh(SavannaScenes.bloodGeometry, new THREE.MeshBasicMaterial({ map, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    mesh.position.set(x, y, z); mesh.rotation.y = this.random() * Math.PI * 2; mesh.scale.set(0.05, 1, 0.05); mesh.renderOrder = 3; this.group.add(mesh);
+    this.blood.push({ mesh, age: 0, max: radius * 1.5, hold: 25 + this.random() * 10 });
   }
   private updateBlood(delta: number): void {
     for (let index = this.blood.length - 1; index >= 0; index--) {
       const pool = this.blood[index]; pool.age += delta;
       const grow = clamp(pool.age / 6, 0, 1), size = pool.max * (1 - (1 - grow) * (1 - grow)), fade = clamp((pool.age - pool.hold) / 10, 0, 1);
-      pool.mesh.scale.set(size * 1.15, 1, size); (pool.mesh.material as THREE.MeshBasicMaterial).opacity = 0.7 * (1 - fade);
-      if (fade >= 1) { this.group.remove(pool.mesh); pool.mesh.geometry.dispose(); (pool.mesh.material as THREE.Material).dispose(); this.blood.splice(index, 1); }
+      pool.mesh.scale.set(size * 1.1, 1, size * 0.9); (pool.mesh.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - fade);
+      if (fade >= 1) { this.group.remove(pool.mesh); (pool.mesh.material as THREE.Material).dispose(); this.blood.splice(index, 1); }
     }
   }
   /** Number of stains alive (for tests). */

@@ -131,9 +131,9 @@ const photoGraze: Partial<Record<PhotoKey, { neck: number; skull: number; drop: 
 
 const sources: Partial<Record<PhotoKey, PhotoSource>> = {};
 
-/** Load every mesh once. A mesh that fails to load leaves its animal on the procedural model. */
-export async function loadWildlifeModels(loader: GLTFLoader): Promise<void> {
-  await Promise.all((Object.keys(specs) as PhotoKey[]).map(async key => {
+/** Load every mesh once (except those in `skip`). A mesh that fails to load leaves its animal on the procedural model. */
+export async function loadWildlifeModels(loader: GLTFLoader, skip: PhotoKey[] = []): Promise<void> {
+  await Promise.all((Object.keys(specs) as PhotoKey[]).filter(key => !skip.includes(key)).map(async key => {
     try {
       const gltf = await loader.loadAsync(specs[key].url);
       let mesh: THREE.Mesh | undefined;

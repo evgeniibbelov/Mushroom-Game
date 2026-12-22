@@ -19,10 +19,14 @@ import { buildWolf, buildBear, buildBoar, buildSquirrel, buildFox, buildHare } f
 import { buildBird } from './animal-birds';
 import { attachBirdPhoto, hasBirdPhoto } from './bird-photo';
 import { dressPhotoSquirrel } from './squirrel-photo';
+import { animateRiggedSquirrel, dressRiggedSquirrel } from './squirrel-rig';
+import type { SquirrelMixer } from './squirrel-rig';
 import { buildElk } from './animal-elk';
 import { createPhotoWildlife, dressPhotoAnimal } from './wildlife-photo';
 import { hareBound, hareTime, poseHare } from './hare-hop';
 import type { HareRig } from './hare-hop';
+import { animateRiggedHare, dressRiggedHare } from './hare-rig';
+import type { HareMixer } from './hare-rig';
 import { animateIdleLife, isPredator } from './animal-life';
 import type { BrowseState } from './browsing';
 import type { ElkVariant } from './animal-elk';
@@ -255,7 +259,7 @@ export interface AnimalInstance {
   hedgehog?: HedgehogBehavior;
   rooting?: RootingState;
   tortoise?: { target: THREE.Vector3; until: number; hidden: boolean; refuge?: Bush; leaveAt?: number };
-  squirrel?: { state: 'ground' | 'running' | 'climbing' | 'branch' | 'perched'; descending?: boolean; perchedAt?: number; forage?: SquirrelForage; trunk: THREE.Vector3; perch: THREE.Vector3; calls: number; nextCallAt: number; climb?: { surface: TreeClimbSurface; route: BarkRoute; matrix: THREE.Matrix4; inverse: THREE.Matrix4; segment: number; progress: number } };
+  squirrel?: { state: 'ground' | 'running' | 'climbing' | 'branch' | 'perched'; descending?: boolean; perchedAt?: number; forage?: SquirrelForage; trunk: THREE.Vector3; perch: THREE.Vector3; calls: number; nextCallAt: number; climb?: { surface: TreeClimbSurface; route: BarkRoute; matrix: THREE.Matrix4; inverse: THREE.Matrix4; segment: number; progress: number; /** Route length to skip at once (m): a squirrel that leapt onto the trunk starts that far up. */ skip?: number }; /** The jump onto the trunk at the end of a dash. */ leap?: { from: THREE.Vector3; t: number; height: number; duration: number } };
 }
 
 /** What a ground squirrel is doing with acorns; `activity` drives its pose, `holding` shows the acorn in its mouth. */
@@ -347,9 +351,10 @@ function furTexture(color: string, seed: number): THREE.CanvasTexture {
 
 function createDetailedAnimal(kind: Exclude<AnimalKind, 'rodent' | 'slug' | 'orange-slug'>, animal: THREE.Group, variant: ElkVariant = {}): THREE.Group {
   // Scanned meshes, when loaded, stand in for the procedural mammals (birds and squirrels are handled separately).
+  if (kind === 'hare' && dressRiggedHare(animal)) return animal;
   const photo = isBird(kind) || kind === 'squirrel' ? undefined : createPhotoWildlife(kind, !!variant.cow);
   if (photo) { dressPhotoAnimal(animal, photo, kind); return animal; }
-  if (kind === 'squirrel' && dressPhotoSquirrel(animal)) return animal;
+  if (kind === 'squirrel' && (dressRiggedSquirrel(animal) || dressPhotoSquirrel(animal))) return animal;
   const head = new THREE.Group(); animal.add(head);
   const rig = createRig(animal, head);
   if (isBird(kind)) buildBird(rig, kind, birdSpecies[kind]);
@@ -567,7 +572,12 @@ export function animateAnimal(animal: AnimalInstance, elapsed: number, moving: b
     wing.rotation.set(0, moving ? 0 : side * 1.45, moving ? side * Math.sin(elapsed * 36) * 0.95 : 0);
     roll.rotation.x = moving ? 0 : -1.35 + Math.sin(elapsed * 2.1 + animal.phase) * 0.025;
   });
-  if (animal.kind === 'squirrel') { animateSquirrel(animal, elapsed, moving, callMouth(animal, elapsed)); animateEars(animal, elapsed); return; }
+  if (animal.kind === 'squirrel') {
+    const squirrelMixer = animal.mesh.userData.squirrelMixer as SquirrelMixer | undefined;
+    if (squirrelMixer) animateRiggedSquirrel(animal, squirrelMixer, elapsed, moving, callMouth(animal, elapsed));
+    else animateSquirrel(animal, elapsed, moving, callMouth(animal, elapsed));
+    animateEars(animal, elapsed); return;
+  }
   const legs = animal.mesh.userData.legs as { pivot: THREE.Group; phase: number; lower?: THREE.Object3D }[] | undefined;
   const rear = animal.mesh.userData.rear as THREE.Group | undefined;
   let standing = 0;
@@ -630,6 +640,11 @@ export function animateAnimal(animal: AnimalInstance, elapsed: number, moving: b
       leg.pivot.rotation.x = THREE.MathUtils.lerp(leg.pivot.rotation.x, hind ? rearing.angle : rearing.front, standing);
       if (hind && !leg.lower && (animal.kind === 'wolf' || animal.kind === 'bear')) leg.pivot.scale.set(1, 1 + 0.22 * standing, 1 - 0.85 * standing);
     }
+  }
+  const hareMixer = animal.mesh.userData.hareMixer as HareMixer | undefined;
+  if (hareMixer) {
+    const data = animal.mesh.userData;
+    animateRiggedHare(animal.mesh, hareMixer, elapsed, { moving, gait, mood: animal.mood, graze: (data.grazeBlend as number | undefined) ?? 0, leaping: !!data.hareLeap });
   }
   const hareRig = animal.mesh.userData.hareRig as HareRig | undefined;
   if (hareRig) {
@@ -730,7 +745,9 @@ export function animateEars(animal: AnimalInstance, elapsed: number): void {
     const rest = pivot.userData.rest as THREE.Euler, phase = animal.phase * 3.1 + index * 2.37 + 1;
     const scan = Math.sin(elapsed * 0.9 + phase) * 0.16 + Math.sin(elapsed * 2.3 + phase * 1.7) * 0.07;
     const flick = Math.max(0, Math.sin(elapsed * 1.15 + phase * 2.9)) ** 16 * Math.sin(elapsed * 34 + phase) * 0.22;
-    pivot.rotation.set(rest.x - 0.16 * attention * gain + Math.sin(elapsed * 1.1 + phase) * 0.07 * attention * gain, rest.y, rest.z + side * (scan + flick) * attention * gain);
+    // A running hare lays its ears back along its neck.
+    const back = ((animal.mesh.userData.hareMixer as HareMixer | undefined)?.earsBack ?? 0) * 1.15;
+    pivot.rotation.set(rest.x - 0.16 * attention * gain + Math.sin(elapsed * 1.1 + phase) * 0.07 * attention * gain - back, rest.y, rest.z + side * (scan + flick) * attention * gain * (1 - back * 0.6));
   });
 }
 

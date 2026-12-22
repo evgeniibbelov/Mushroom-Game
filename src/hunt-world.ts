@@ -159,6 +159,7 @@ export class HuntDirector {
     }
     hm.position.set(r.x, ground + r.air, r.z); hm.rotation.set(-r.pitch, r.heading, 0);
     hare.mood = frozen ? 'idle' : 'fleeing';
+    hm.userData.hareLeap = r.pose === 'leap';
     animateAnimal(hare, now, r.pose !== 'frozen', 2.1);
     if (r.pose === 'leap' && !hm.userData.hareRig) {
       for (const leg of (hm.userData.legs as { pivot: THREE.Group }[] | undefined) ?? []) {
@@ -175,6 +176,7 @@ export class HuntDirector {
       hm.visible = false; this.dead.push({ animal: hare, until: this.host.elapsed() + 60 + this.random() * 60, scale: active.hareScale });
       return;
     }
+    hm.userData.hareLeap = false;
     hare.hunt = false; hare.mood = 'idle'; hare.wander = undefined; hare.home.copy(hm.position); hm.rotation.set(0, hm.rotation.y, 0); hm.rotation.order = 'XYZ'; hm.scale.setScalar(active.hareScale);
   }
 

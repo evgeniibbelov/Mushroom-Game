@@ -45,8 +45,10 @@ import { TermiteColony, buildDissection, loadTermiteModels, moundHeight, moundRa
 import type { Dissection } from './termites';
 import type { SavannaFlora, SavannaSite } from './savanna-flora';
 import { loadWildlifeModels } from './wildlife-photo';
+import { hareRigLoaded, loadHareRig } from './hare-rig';
 import { loadBirdModels } from './bird-photo';
 import { loadSquirrelModel, squirrelScale, hasSquirrelScan } from './squirrel-photo';
+import { loadSquirrelRig, riggedSquirrelBarkGap, squirrelRigLoaded } from './squirrel-rig';
 import { SteppeLife, isSteppeCreature, steppePopulation } from './steppe-life';
 import { buildSteppeFlora, planSteppeSites, steppeFlora, steppePlantNames } from './steppe-flora';
 import { WaterSpray } from './waterfall';
@@ -1058,9 +1060,11 @@ export class ForestWorld {
     const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);
     const textures = new THREE.TextureLoader(manager);
     this.assetLoader = loader;
-    await loadWildlifeModels(loader);
+    await loadHareRig(loader);
+    await loadWildlifeModels(loader, hareRigLoaded() ? ['hare'] : []);
     await loadBirdModels(loader);
-    await loadSquirrelModel(loader);
+    await loadSquirrelRig(loader);
+    if (!squirrelRigLoaded()) await loadSquirrelModel(loader);
     await loadFrogModel(loader);
     const [treeModels, fern, glove, handModel, basket, rodent, foresterModel, floor, floorNormal, mud, mudNormal, ...shrubs] = await Promise.all([
       loadTreeModels(loader),
@@ -2921,7 +2925,7 @@ export class ForestWorld {
   }
 
   /** Distance from a trunk's bark to the climbing squirrel's origin, which grows with the animal so its belly and paws still touch the bark. */
-  private squirrelBarkGap(): number { return hasSquirrelScan() ? 0.22 * squirrelScale / 1.8 : 0.22; }
+  private squirrelBarkGap(): number { return squirrelRigLoaded() ? riggedSquirrelBarkGap : hasSquirrelScan() ? 0.22 * squirrelScale / 1.8 : 0.22; }
 
   private updateSquirrel(animal: AnimalInstance, delta: number, camera: THREE.Vector3): void {
     const position = animal.mesh.position;
@@ -2944,12 +2948,27 @@ export class ForestWorld {
       return remaining <= speed * delta + 0.01;
     };
     if (state.state === 'running') {
-      const target = state.trunk.clone(); target.y = position.y;
-      if (travel(target, 3.2)) { state.state = 'climbing'; position.copy(state.trunk); }
-      else position.y = groundHeight(position.x, position.z);
+      const leap = state.leap;
+      if (leap) {
+        // In the air: an arc from the take-off to a spot on the bark a little above the ground, where the climb carries on.
+        leap.t = Math.min(1, leap.t + delta / leap.duration);
+        const landing = state.trunk.clone(); landing.y += leap.height;
+        position.lerpVectors(leap.from, landing, leap.t); position.y += Math.sin(Math.PI * leap.t) * 0.12;
+        moving = true;
+        if (leap.t >= 1) { state.leap = undefined; animal.mesh.userData.squirrelLeap = false; state.state = 'climbing'; if (state.climb) state.climb.skip = leap.height; }
+      } else {
+        const target = state.trunk.clone(); target.y = position.y;
+        const near = Math.hypot(state.trunk.x - position.x, state.trunk.z - position.z);
+        // The rigged squirrel ends its dash with a jump onto the trunk instead of running up the bark from the ground.
+        if (animal.mesh.userData.squirrelMixer && delta > 0 && near < 0.9 && near > 0.35) {
+          state.leap = { from: position.clone(), t: 0, height: 0.3, duration: 0.28 }; animal.mesh.userData.squirrelLeap = true; moving = true;
+        } else if (travel(target, 3.2)) { state.state = 'climbing'; position.copy(state.trunk); }
+        else position.y = groundHeight(position.x, position.z);
+      }
     } else if ((state.state === 'climbing' || state.state === 'branch') && state.climb) {
       const climb = state.climb, points = climb.route.points;
-      let remaining = delta * (state.state === 'climbing' ? 1.5 : 1.1);
+      let remaining = delta * (state.state === 'climbing' ? 1.5 : 1.1) + (climb.skip ?? 0);
+      climb.skip = 0;
       while (remaining > 0 && climb.segment < points.length - 1) {
         const first = points[climb.segment].position.clone().applyMatrix4(climb.matrix), next = points[climb.segment + 1].position.clone().applyMatrix4(climb.matrix);
         const length = Math.max(0.00001, first.distanceTo(next)), step = Math.min(remaining, length * (1 - climb.progress));
@@ -3233,7 +3252,8 @@ export class ForestWorld {
           if (back) { position.x = back.x; position.z = back.z; }
         }
         else if (groundSteepness(position.x, position.z) <= steepLimit) data.lastGentle = { x: position.x, z: position.z }; }
-      position.y = groundHeight(position.x, position.z) + (animal.kind === 'hare' ? (moving || walking ? hareBound(hareTime(animal.mesh.userData, this.elapsed, true), walking && !moving ? 0.4 : 1).lift : 0)
+      // The rigged hare's clips lift its body themselves; only the older scan is raised through its bound here.
+      position.y = groundHeight(position.x, position.z) + (animal.kind === 'hare' ? (!animal.mesh.userData.hareMixer && (moving || walking) ? hareBound(hareTime(animal.mesh.userData, this.elapsed, true), walking && !moving ? 0.4 : 1).lift : 0)
         : moving ? (isFox(animal.kind) ? Math.max(0, Math.sin(this.elapsed * foxBoundRate + 0.9)) * 0.24 : Math.abs(Math.sin(this.elapsed * 13 + animal.phase)) * 0.035) : 0);
       if (animal.mood === 'fleeing') animal.resting = undefined;
       else if (alreadyFleeing && animal.mood === 'idle' && !isSlug(animal.kind) && animal.kind !== 'red-deer' && !isElk(animal.kind)) animal.resting = bushAt(this.bushes, position.x, position.z, 0.7);
@@ -3331,6 +3351,7 @@ export class ForestWorld {
       animal.warning = undefined;
       abandonBrowse(animal, { claims: this.mushroomClaims, elapsed: this.elapsed, random: random });
       animal.browse = undefined; abandonRooting(animal, { field: this.acorns, elapsed: this.elapsed, random }); animal.rooting = undefined;
+      animal.mesh.userData.squirrelLeap = false;
       animal.squirrel = undefined; animal.tortoise = undefined; animal.hedgehog = undefined; animal.wander = undefined; animal.mesh.rotation.x = 0;
       animal.mesh.visible = !isRemoteAnimal(animal.kind);
       animal.direction.set(0, 0, 1);

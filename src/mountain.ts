@@ -37,8 +37,14 @@ export function noise(x: number, z: number): number {
 /** Outline wobble: the mountain is not a circular cone. */
 export function wobble(angle: number): number { return 1 + 0.05 * sine(angle * 3 + 1) + 0.03 * sine(angle * 5 + 2); }
 
-/** Radius (from the summit) → height, through control points chosen so each zone has its own steepness. */
-const knots: [number, number][] = ([[0, 28], [6, 25.5], [11, 21.3], [14.5, 16.2], [19, 10.6], [25, 5.6], [30, 1.2], [34, 0]] as [number, number][]).map(([radius, height]) => [radius * mountain.radius / 34, height * mountain.height / 28]);
+/**
+ * Radius (from the summit) → height, through control points given as fractions of the radius and of the height. The points sit on the zone
+ * limits, so each belt has a chosen width: snow r 0–43 m, rock 43–67 m (wide, so the highland animals have room), meadow 67–86 m,
+ * shrub 86–104 m, forest 104–130 m, with a rounded summit and a foot that eases out into the plain.
+ */
+const knots: [number, number][] = ([
+  [0, 1], [0.154, 0.94], [0.331, zoneLimits.rock], [0.515, zoneLimits.meadow], [0.662, zoneLimits.shrub], [0.8, zoneLimits.forest], [0.908, 0.05], [1, 0],
+] as [number, number][]).map(([radius, height]) => [radius * mountain.radius, height * mountain.height]);
 const slopes = (() => {
   const result: number[] = [], secants = knots.slice(1).map((knot, index) => (knot[1] - knots[index][1]) / (knot[0] - knots[index][0]));
   knots.forEach((_, index) => {

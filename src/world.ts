@@ -70,7 +70,7 @@ import { bog, bogBlend, bogField, bogOffset, hummockHeight, hummocks, inBog, poo
 import type { BerryPlant } from './berries';
 import { regionsAt } from './ambience';
 import type { Regions } from './ambience';
-import { altitude, ringRadius, brookHalfWidth, createMountain, iceAt, inMountainArea, mountain, mountainBlend, mountainScale, noise, snowLine, zoneAt, zoneLimits } from './mountain';
+import { altitude, ringRadius, brookHalfWidth, createMountain, iceAt, inMountainArea, mountain, mountainBlend, mountainScale, noise, snowLine, zoneAt, zoneLevel, zoneLimits } from './mountain';
 import type { MountainZone } from './mountain';
 import { createBridge, createLookout, signBoard } from './lookout';
 import { t } from './i18n';
@@ -2647,7 +2647,7 @@ export class ForestWorld {
       walkable: (x, z) => {
         if (!inWorld(x, z, 4) || !inMountainArea(x, z)) return false;
         const q = altitude(x, z);
-        if (q < 0.36 || zoneAt(x, z) === null) return false;
+        if (q < zoneLevel('shrub', 0.9) || zoneAt(x, z) === null) return false;
         return !lookouts.some(spot => Math.hypot(spot.x - x, spot.z - z) < (spot.summit ? 2.6 : 3.2)) && streamDistance(x, z) > 1.2;
       },
     }, randomGenerator(this.runSeed + 4217));

@@ -418,11 +418,11 @@ describe('expanded woodland', () => {
   it('has a 216-metre-wide playable area', () => {
     expect(worldLimit * 2).toBe(216);
   });
-  it('raises a 380-metre mountain whose trails and summit lie inside the playable world', () => {
-    expect(mountain.height).toBe(380);
+  it('raises a 300-metre mountain whose trails and summit lie inside the playable world', () => {
+    expect(mountain.height).toBe(300);
     expect(mountain.radius).toBe(130);
     expect(mountainScale).toBeCloseTo(130 / 38, 5);
-    expect(groundHeight(mountain.x, mountain.z)).toBeGreaterThan(370);
+    expect(groundHeight(mountain.x, mountain.z)).toBeGreaterThan(290);
     expect(inWorld(mountain.x, mountain.z, 0)).toBe(true);
     expect(inWorld(0, 0, 0)).toBe(true);
     expect(inWorld(700, 100, 0)).toBe(false);

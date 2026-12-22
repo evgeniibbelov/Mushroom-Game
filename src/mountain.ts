@@ -7,14 +7,22 @@ import * as THREE from 'three';
  * the mountain just below the snow line; two lookouts stand on that ring and a short trail climbs through the snow to a third on the summit.
  * Two brooks wind down the flank in long slanting runs, crossing the trails on bridges, and join the big river.
  */
-export const mountain = { x: 180, z: -180, radius: 130, height: 380 };
+export const mountain = { x: 180, z: -180, radius: 130, height: 300 };
 /** How much wider the mountain is than the first version (38 m radius): spawn spreads and trail distances scale with it. */
 export const mountainScale = mountain.radius / 38;
 export type MountainZone = 'forest' | 'shrub' | 'meadow' | 'rock' | 'snow';
 
-/** Zone limits as fractions of the mountain's height. */
-export const zoneLimits = { forest: 0.2, shrub: 0.38, meadow: 0.58, rock: 0.76 } as const;
-export const ringRadius = 12.3 * mountainScale;
+/**
+ * Zone limits as fractions of the mountain's height. On the 300 m mountain: forest 0–53 m, shrub 53–101 m, meadow 101–154 m, rock 154–217 m,
+ * snow above. The three lower belts are kept thin so the rock and snow, where the highland animals live, get most of the climb.
+ */
+export const zoneLimits = { forest: 0.177, shrub: 0.336, meadow: 0.513, rock: 0.723 } as const;
+const zoneBounds: Record<MountainZone, [number, number]> = {
+  forest: [0, zoneLimits.forest], shrub: [zoneLimits.forest, zoneLimits.shrub], meadow: [zoneLimits.shrub, zoneLimits.meadow],
+  rock: [zoneLimits.meadow, zoneLimits.rock], snow: [zoneLimits.rock, 1],
+};
+/** A height fraction `t` of the way through a zone (0 its lower edge, 1 its upper), so callers name places by belt, not by raw fraction. */
+export function zoneLevel(zone: MountainZone, t: number): number { const [low, high] = zoneBounds[zone]; return low + (high - low) * t; }
 
 const sine = Math.sin, cosine = Math.cos;
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
@@ -53,6 +61,9 @@ export function radiusAt(level: number): number {
   for (let step = 0; step < 40; step++) { const mid = (low + high) / 2; if (profile(mid) > level) low = mid; else high = mid; }
   return (low + high) / 2;
 }
+
+/** Radius of the ring trail: on the line where bare rock gives way to snow. */
+export const ringRadius = radiusAt(zoneLimits.rock * mountain.height);
 
 /** Distance from the summit measured so the outline wobbles: 1 contour = one radius of the clean profile. */
 export function effectiveRadius(x: number, z: number): number {

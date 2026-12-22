@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mountainScale } from './mountain';
+import { mountainScale, zoneLevel } from './mountain';
 import { createArgali, createLynx, placeLeg } from './highland-models';
 import { turnPose, viewerFacingOffset } from './turning';
 import { createPhotoArgali, createPhotoLynx, createPhotoSnowLeopard } from './highland-photo';
@@ -117,11 +117,11 @@ export class HighlandLife {
 
   reset(): void {
     this.hunt = null; this.huntCooldown = 30 + this.random() * 30;
-    const home = this.spot(0.52, 0.8);
+    const home = this.spot(zoneLevel('meadow', 0.7), zoneLevel('snow', 0.17));
     this.herd = { x: home.x, z: home.z, moveAt: 40 + this.random() * 40 };
-    const lynxHomes = [this.spot(0.42, 0.7, [{ ...home, distance: 24 }])];
-    lynxHomes.push(this.spot(0.42, 0.7, [{ ...home, distance: 24 }, { ...lynxHomes[0], distance: 18 }]));
-    const leopardHome = this.spot(0.5, 0.78, [{ ...home, distance: 26 }, ...lynxHomes.map(spot => ({ ...spot, distance: 22 }))]);
+    const lynxHomes = [this.spot(zoneLevel('meadow', 0.2), zoneLevel('rock', 0.67), [{ ...home, distance: 24 }])];
+    lynxHomes.push(this.spot(zoneLevel('meadow', 0.2), zoneLevel('rock', 0.67), [{ ...home, distance: 24 }, { ...lynxHomes[0], distance: 18 }]));
+    const leopardHome = this.spot(zoneLevel('meadow', 0.6), zoneLevel('snow', 0.08), [{ ...home, distance: 26 }, ...lynxHomes.map(spot => ({ ...spot, distance: 22 }))]);
     let lynxIndex = 0, argaliIndex = 0;
     for (const beast of this.beasts) {
       const place = this.isArgali(beast) ? { x: home.x + (argaliIndex++ % 5 - 2) * 2.2 + this.random(), z: home.z + this.random() * 3 } : beast.kind === 'snow-leopard' ? leopardHome : beast.kind === 'lynx' ? lynxHomes[lynxIndex++ % 2] : { x: lynxHomes[0].x + 1.5, z: lynxHomes[0].z + 1 };
@@ -179,7 +179,7 @@ export class HighlandLife {
     delta = Math.min(delta, 0.05); if (delta <= 0) return;
     this.elapsed += delta;
     if (this.elapsed >= this.herd.moveAt) {
-      const next = this.spot(0.52, 0.8); this.herd = { x: next.x, z: next.z, moveAt: this.elapsed + 45 + this.random() * 60 };
+      const next = this.spot(zoneLevel('meadow', 0.7), zoneLevel('snow', 0.17)); this.herd = { x: next.x, z: next.z, moveAt: this.elapsed + 45 + this.random() * 60 };
     }
     this.huntCooldown = Math.max(0, this.huntCooldown - delta);
     for (const beast of this.beasts) {
@@ -314,7 +314,7 @@ export class HighlandLife {
     }
     if (beast.state === 'rest') {
       beast.speed *= 0.85;
-      if (beast.timer <= 0) { const spot = this.spot(0.4, 0.82); beast.target = spot; beast.state = 'walk'; beast.timer = 40; }
+      if (beast.timer <= 0) { const spot = this.spot(zoneLevel('meadow', 0.1), zoneLevel('snow', 0.25)); beast.target = spot; beast.state = 'walk'; beast.timer = 40; }
     } else if (beast.state === 'walk') {
       const target = beast.target!;
       this.steer(beast, this.toward(beast, target.x, target.z), 1.3, delta, 2.5);

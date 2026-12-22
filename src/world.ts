@@ -17,6 +17,7 @@ import { TurtleLife, createPondProps, poseTortoiseHead } from './turtle';
 import type { TurtleHooks } from './turtle';
 import { SnakeLife, desertSnakePopulation, isSnake, snakePopulation } from './snake';
 import { EagleLife } from './eagles';
+import { createOverhangs } from './mountain-overhangs';
 import { createTower, towerBaseHalf } from './tower';
 import type { Ladder, Tower } from './tower';
 import type { EagleSound } from './eagle-voice';
@@ -1347,6 +1348,14 @@ export class ForestWorld {
       }
       edging.count = used; edging.castShadow = true; edging.receiveShadow = true; edging.instanceMatrix.needsUpdate = true; if (edging.instanceColor) edging.instanceColor.needsUpdate = true;
       this.scene.add(edging);
+    }
+    // Overhangs: cornices, arches and grottoes on the terrace cliffs, mostly along the east spur. Each is solid, so it can be climbed on and sheltered under.
+    {
+      const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97 });
+      for (const piece of createOverhangs({ ground: groundHeight, trailDistance: (x, z) => mountainTerrain.trailDistance(x, z), streamDistance, lookouts: mountainTerrain.lookouts })) {
+        const mesh = new THREE.Mesh(piece.geometry, material); mesh.castShadow = true; mesh.receiveShadow = true; this.scene.add(mesh);
+        this.physics.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(piece.geometry.getAttribute('position').array), new Uint32Array(piece.geometry.index!.array)).setFriction(0.9));
+      }
     }
   }
 

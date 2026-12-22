@@ -134,6 +134,8 @@ const terraceThresholds = terraces.map((terrace, index) => {
   const values = Array.from({ length: 720 }, (_, step) => terracePatch(index, step / 720 * Math.PI * 2)).sort((a, b) => a - b);
   return values[Math.min(719, Math.floor((1 - terrace.cover) * 720))];
 });
+/** A terrace's band of height in metres: it starts at `low` and climbs `span` (face below, shelf, cliff above). */
+export function terraceBand(index: number): { low: number; span: number } { const terrace = terraces[index]; return { low: (terrace.level - terrace.span / 2) * mountain.height, span: terrace.span * mountain.height }; }
 /** How strongly each terrace is present at this angle (0..1). */
 export function terraceStrength(index: number, angle: number): number {
   const threshold = terraceThresholds[index], along = smooth(terracePatch(index, angle), threshold - 0.06, threshold + 0.06);
@@ -195,6 +197,8 @@ export interface MountainTrail { name: string; samples: TrailSample[]; closed: b
 export interface Lookout { name: string; x: number; z: number; yaw: number; height: number; summit: boolean }
 
 type Natural = (x: number, z: number) => number;
+/** The ground position (x, z) on the slope at this angle whose clean-profile contour radius is `radius`, folds and spur included. */
+export function slopePoint(angle: number, radius: number): { x: number; z: number } { const point = polar(angle, radius); return { x: point.x, z: point.z }; }
 /** A point on the slope at this angle whose (folded) contour radius is `radius`: trails and brooks follow the folds instead of cutting through them. */
 const polar = (angle: number, radius: number) => {
   let along = radius; for (let pass = 0; pass < 3; pass++) along = radius + fold(angle, along);

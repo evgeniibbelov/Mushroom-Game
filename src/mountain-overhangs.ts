@@ -36,6 +36,25 @@ export interface OverhangContext {
 
 export interface OverhangPiece { site: OverhangSite; geometry: THREE.BufferGeometry }
 
+/**
+ * The ground an overhang's rock stands on at walking height (feet, props, the brink a cornice is sunk in), as a set of 1.5-metre cells, each
+ * marked with its neighbours too so a walker is kept about a cell clear. Animals that roam the mountain step round them.
+ */
+export class OverhangGround {
+  private readonly cells = new Set<string>();
+  private static key(column: number, row: number): string { return `${column},${row}`; }
+  add(geometry: THREE.BufferGeometry, ground: OverhangContext['ground']): void {
+    const position = geometry.getAttribute('position');
+    for (let index = 0; index < position.count; index += 4) {
+      const x = position.getX(index), y = position.getY(index), z = position.getZ(index), floor = ground(x, z);
+      if (y < floor - 0.3 || y > floor + 1.6) continue;
+      const column = Math.round(x / 1.5), row = Math.round(z / 1.5);
+      for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) this.cells.add(OverhangGround.key(column + dc, row + dr));
+    }
+  }
+  blocks(x: number, z: number): boolean { return this.cells.has(OverhangGround.key(Math.round(x / 1.5), Math.round(z / 1.5))); }
+}
+
 /** Terraces that carry overhangs: the upper meadow ledge, the two wide rock ledges and the snow shoulder. */
 const carrying = [2, 3, 4, 5];
 /** What to set where, in order of preference: most on the east spur, a few round the other flanks. A wish no place fits is skipped. Pieces stand at least `spacing` metres apart, two of a kind more than twice that. */

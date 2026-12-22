@@ -17,7 +17,7 @@ import { TurtleLife, createPondProps, poseTortoiseHead } from './turtle';
 import type { TurtleHooks } from './turtle';
 import { SnakeLife, desertSnakePopulation, isSnake, snakePopulation } from './snake';
 import { EagleLife } from './eagles';
-import { createOverhangs } from './mountain-overhangs';
+import { OverhangGround, createOverhangs } from './mountain-overhangs';
 import { createTower, towerBaseHalf } from './tower';
 import type { Ladder, Tower } from './tower';
 import type { EagleSound } from './eagle-voice';
@@ -940,6 +940,8 @@ export class ForestWorld {
   private streamTexture: THREE.CanvasTexture | null = null;
   /** Viewing platforms on the mountain, for the map. */
   readonly lookouts: { name: string; x: number; z: number; summit: boolean }[] = [];
+  /** Where the overhangs' rock stands at walking height, so the mountain's animals step round it. */
+  private readonly overhangGround = new OverhangGround();
   private pondTexture: THREE.CanvasTexture | null = null;
   fish: FishLife | null = null;
   turtles: TurtleLife | null = null;
@@ -1354,6 +1356,7 @@ export class ForestWorld {
       const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97 });
       for (const piece of createOverhangs({ ground: groundHeight, trailDistance: (x, z) => mountainTerrain.trailDistance(x, z), streamDistance, lookouts: mountainTerrain.lookouts })) {
         const mesh = new THREE.Mesh(piece.geometry, material); mesh.castShadow = true; mesh.receiveShadow = true; this.scene.add(mesh);
+        this.overhangGround.add(piece.geometry, groundHeight);
         this.physics.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(piece.geometry.getAttribute('position').array), new Uint32Array(piece.geometry.index!.array)).setFriction(0.9));
       }
     }
@@ -2661,7 +2664,7 @@ export class ForestWorld {
         if (!inWorld(x, z, 4) || !inMountainArea(x, z)) return false;
         const q = altitude(x, z);
         if (q < zoneLevel('shrub', 0.9) || zoneAt(x, z) === null) return false;
-        return !lookouts.some(spot => Math.hypot(spot.x - x, spot.z - z) < (spot.summit ? 2.6 : 3.2)) && streamDistance(x, z) > 1.2;
+        return !lookouts.some(spot => Math.hypot(spot.x - x, spot.z - z) < (spot.summit ? 2.6 : 3.2)) && streamDistance(x, z) > 1.2 && !this.overhangGround.blocks(x, z);
       },
     }, randomGenerator(this.runSeed + 4217));
     for (const animal of this.highland.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }

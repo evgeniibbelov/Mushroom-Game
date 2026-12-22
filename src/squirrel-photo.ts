@@ -19,7 +19,7 @@ const sitPitch = -0.43;
 const k = 0.13, pivot = { z: 0.28, y: 0.64 }, sitHeight = 0.083;
 const SEGMENTS = 8;
 /** The scan is about half the size of the old procedural squirrel (tail included), so the whole animal is scaled up to match, and then some so a squirrel is easy to look over. */
-export const squirrelScale = 2.5;
+export const squirrelScale = 1.8;
 
 // Landmarks in source units (+z forward, y up from the ground, z measured from the middle of the mesh).
 const tailPath: [number, number][] = [[-0.36, 0.30], [-0.45, 0.70], [-0.40, 1.13], [-0.30, 1.50], [-0.50, 1.62], [-0.75, 1.45], [-0.85, 1.25]];

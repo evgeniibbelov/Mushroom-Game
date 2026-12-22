@@ -354,7 +354,7 @@ export interface TurtleHooks {
   flee(animal: AnimalInstance): void;
 }
 
-const turtleScale = 0.32;
+const turtleScale = 0.22;
 const angleDifference = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 const smooth = (t: number) => t * t * (3 - 2 * t);
 

@@ -19,7 +19,7 @@ export type EagleState = 'soar' | 'scout' | 'stoop' | 'grab' | 'carry' | 'approa
 /** Seconds into the walk when each eagle first hunts, and the pause between later hunts (each eagle hunts only every few minutes). */
 export const huntTiming = { first: [[40, 60], [105, 135]] as [number, number][], between: [150, 270] as [number, number] };
 /** Eagle scale: real golden eagles span about 2.2 m, a little under this. */
-export const eagleScale = 1.25;
+export const eagleScale = 1.05;
 export const eagleCount = 2;
 
 export interface EagleField {

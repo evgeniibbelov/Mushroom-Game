@@ -24,7 +24,9 @@ export interface DesertField {
   /** A random point of open desert. */
   spot(random: () => number): { x: number; z: number };
   /** A place on the oasis bank where an animal can stand to drink, and the way it faces; camels walk there now and then. */
-  drink?(random: () => number): { x: number; z: number; face: number };
+  drink?(random: () => number): { x: number; z: number; face: number; trough?: boolean };
+  /** The trough: where it stands (a walker who lingers near it calls a camel family to drink) and the place `along` metres from its middle where an animal stands to drink. */
+  trough?: { x: number; z: number; spot(along: number): { x: number; z: number; face: number } };
   /** Height of the water surface at a point if it lies over drinkable water (the pond, the trough), else undefined. */
   water?(x: number, z: number): number | undefined;
   /** Wet or fenced-in ground a drinking animal may still step onto: the pond's shallow edge, the strip beside the trough. */
@@ -70,7 +72,7 @@ const turnToward = (heading: number, target: number, rate: number, delta: number
 
 interface Base { kind: DesertCreature; animal: AnimalInstance; x: number; z: number; y: number; heading: number; speed: number; timer: number; seed: number; phase: number; state: string; home: { x: number; z: number } }
 export interface Camel extends Base {
-  kind: CamelKind; rig: CamelRig; leader: Camel | null; slot: { x: number; z: number }; target: { x: number; z: number } | null; /** Set while the family walks to the water: the heading to take once it arrives. */ drinkFace?: number; crouch: number; chew: number; headYaw: number; reach: number; lower: number; call: number; dip: number; bow: number; sip: number; nextSnort: number; nextGulp: number; burstUntil: number; nextPull: number; mouth: THREE.Vector3; callAt: number; nextTalk: number; sniffUntil: number; adult: boolean; group: Camel[]; /** Smoothed turning rate and the heading last frame, so the feet shuffle when the body pivots. */ yawRate?: number; lastHeading?: number;
+  kind: CamelKind; rig: CamelRig; leader: Camel | null; slot: { x: number; z: number }; target: { x: number; z: number } | null; /** Set while the family walks to the water: the heading to take once it arrives. */ drinkFace?: number; /** Leader: the family is on its way to the trough (it ignores the walker until it has drunk). Follower: its own place at the trough. */ thirsty?: boolean; drinkSpot?: { x: number; z: number; face: number }; crouch: number; chew: number; headYaw: number; reach: number; lower: number; call: number; dip: number; bow: number; sip: number; nextSnort: number; nextGulp: number; burstUntil: number; nextPull: number; mouth: THREE.Vector3; callAt: number; nextTalk: number; sniffUntil: number; adult: boolean; group: Camel[]; /** Smoothed turning rate and the heading last frame, so the feet shuffle when the body pivots. */ yawRate?: number; lastHeading?: number;
 }
 export interface Scorpion extends Base {
   kind: ScorpionKind; rig: ScorpionRig; spec: { threat: number; strike: number; volume: number }; swings: number; swingClock: number; lunge: number; stung: boolean; raise: number; calmUntil: number; legPhase: number; yawRate?: number; lastHeading?: number;
@@ -78,7 +80,7 @@ export interface Scorpion extends Base {
 export interface Critter extends Base {
   rig: LizardRig | CrawlerRig | SuslikRig; /** How long to stay below once the dive into the hole is done. */ divePause?: number; /** Tarantula: how far it has reared up (0..1) and how many warnings it has given. */ raise?: number; warned?: number; clock?: number; hide: number; burrow: number; fleeTarget?: { x: number; z: number }; sentinel: number; flick: number; calls: number;
   /** Ground squirrels: their colony, the burrow they are running for, whether they dive in on arrival, whether they come up from another hole, and how they stand and call. */
-  colony?: Colony; goal?: number; hideAfter?: boolean; transit?: boolean; outings?: number; nextTurn?: number; crouch?: number; headYaw?: number; callAt?: number; pitch?: number; yawRate?: number; lastHeading?: number;
+  colony?: Colony; toHole?: boolean; goal?: number; hideAfter?: boolean; transit?: boolean; outings?: number; nextTurn?: number; crouch?: number; headYaw?: number; callAt?: number; pitch?: number; yawRate?: number; lastHeading?: number;
 }
 /** `x`, `z` are the mouth of the hole (where an animal comes out) and `y` the ground beside it; `top` is how high the mouth sits on the mound. */
 export interface Burrow { x: number; z: number; y: number; top: number; mesh: THREE.Group; owner?: Critter; colony?: Colony }
@@ -100,7 +102,7 @@ export class DesertLife {
   private readonly strides = new WeakMap<object, { run: number; side: number }>();
   /** Leaves a print every stride while an animal moves within sight of the walker; a running animal digs deeper and scatters wider. */
   private leavePrints(animal: { x: number; z: number; heading: number; speed: number; kind: string }, key: string, viewer: THREE.Vector3, delta: number, scale = 1): void {
-    if (animal.speed < 0.12 || Math.abs(animal.x - viewer.x) > 70 || Math.abs(animal.z - viewer.z) > 70) return;
+    if (animal.speed < (key === 'snake' ? 0.04 : 0.12) || Math.abs(animal.x - viewer.x) > 70 || Math.abs(animal.z - viewer.z) > 70) return;
     const spec = printSpecs[key]; if (!spec) return;
     const state = this.strides.get(animal) ?? { run: 0, side: 1 }; this.strides.set(animal, state);
     state.run += animal.speed * delta;
@@ -111,6 +113,10 @@ export class DesertLife {
     this.prints.add(animal.x + sx * off - Math.sin(animal.heading) * stride * 0.25, animal.z + sz * off - Math.cos(animal.heading) * stride * 0.25, animal.heading, { ...spec, size: spec.size * scale }, hard);
     // Hoofed and fast animals kick up a second, shorter scuff beside the first when they run.
     if (animal.speed > 3 && key !== 'camel') this.prints.add(animal.x - sx * off * 0.5, animal.z - sz * off * 0.5, animal.heading, { ...spec, size: spec.size * scale * 0.7 }, hard);
+  }
+  /** Snakes that glide over the sand leave a faint wavering drag line. */
+  trackSnakes(snakes: readonly { x: number; z: number; heading: number; speed: number; kind: string }[], viewer: THREE.Vector3, delta: number): void {
+    for (const snake of snakes) this.leavePrints(snake, 'snake', viewer, delta, snake.kind === 'sand-boa' ? 0.8 : 1);
   }
   constructor(parent: THREE.Object3D, field: DesertField, random: () => number) {
     this.field = field; this.random = random; this.group.name = 'desert-life'; parent.add(this.group);
@@ -194,20 +200,48 @@ export class DesertLife {
     camel.animal.mood = 'idle'; delete camel.animal.mesh.userData.discovered; this.poseCamel(camel, 0);
   }
 
+  /** Seconds the walker has stood near the trough, and when each family last drank (the one that drank longest ago comes next). */
+  private visit = 0; private lastDrink = new Map<Camel[], number>(); private cooldown = 0;
+  /** A walker who lingers by the trough sees a camel family come in from the desert to drink there, adults and calf side by side. */
+  private callToTrough(delta: number, viewer: THREE.Vector3): void {
+    const trough = this.field.trough; if (!trough) return;
+    this.cooldown -= delta;
+    this.visit = Math.hypot(viewer.x - trough.x, viewer.z - trough.z) < 14 ? this.visit + delta : Math.max(0, this.visit - delta * 2);
+    if (this.visit < 5 || this.cooldown > 0 || this.camels.some(camel => camel.thirsty)) return;
+    const leaders = this.camels.filter(camel => !camel.leader).sort((a, b) => (this.lastDrink.get(a.group) ?? -1e9) - (this.lastDrink.get(b.group) ?? -1e9) || Math.hypot(a.x - trough.x, a.z - trough.z) - Math.hypot(b.x - trough.x, b.z - trough.z));
+    const lead = leaders[0]; if (!lead) return;
+    // From far off, or with the pond or trees in the way, the family is first brought to the desert edge round the oasis (out of the walker's sight) on a clear line to the trough,
+    // so the walk in takes seconds, not minutes.
+    const spot = trough.spot(0), clear = (x: number, z: number) => { const length = Math.hypot(spot.x - x, spot.z - z); for (let along = 0; along < length - 3; along += 1) if (!this.field.walkable(x + (spot.x - x) * along / length, z + (spot.z - z) * along / length)) return false; return true; };
+    if (Math.hypot(lead.x - trough.x, lead.z - trough.z) > 36 || !clear(lead.x, lead.z)) {
+      const start = this.random() * TAU; let placed = false;
+      for (const radius of [32, 26, 20]) {
+        for (let step = 0; step < 36 && !placed; step++) {
+          const angle = start + step * TAU / 36, x = trough.x + Math.sin(angle) * radius, z = trough.z + Math.cos(angle) * radius;
+          if (Math.hypot(x - viewer.x, z - viewer.z) > 18 && this.field.walkable(x, z) && clear(x, z)) { placed = true; lead.group.forEach(camel => { const index = camel.group.indexOf(camel), place = index === 0 ? { x, z } : this.pick({ x, z }, 2 + index); camel.x = place.x; camel.z = place.z; camel.speed = 0; camel.state = 'stand'; camel.target = null; }); }
+        }
+        if (placed) break;
+      }
+      if (!placed) { this.cooldown = 15; return; }
+    }
+    lead.target = { x: spot.x, z: spot.z }; lead.drinkFace = spot.face; lead.state = 'walk'; lead.thirsty = true; lead.timer = 60;
+    this.lastDrink.set(lead.group, this.elapsed); this.visit = 0; this.cooldown = 45;
+  }
+
   private updateCamel(camel: Camel, delta: number, viewer: THREE.Vector3, hooks: DesertHooks): void {
     const dx = viewer.x - camel.x, dz = viewer.z - camel.z, distance = Math.hypot(dx, dz), toViewer = Math.atan2(dx, dz);
-    const lead = camel.leader ?? camel, curious = distance < 32 || (lead !== camel && Math.hypot(viewer.x - lead.x, viewer.z - lead.z) < 32);
+    const lead = camel.leader ?? camel, curious = !lead.thirsty && (distance < 32 || (lead !== camel && Math.hypot(viewer.x - lead.x, viewer.z - lead.z) < 32));
     const mates = camel.group;
     if (distance < 18) hooks.discover(camel.animal);
     camel.timer -= delta;
     const resting = camel.state === 'rest', wanted = { x: camel.x, z: camel.z }; let desiredSpeed = 0, face = camel.heading, lookAtViewer = false;
     if (!lead.target && lead === camel && !curious && camel.state !== 'rest' && camel.timer <= 0) {
-      camel.drinkFace = undefined;
+      camel.drinkFace = undefined; camel.thirsty = false; mates.forEach(mate => { mate.drinkSpot = undefined; });
       // Leader picks a destination, a grazing spot or a rest.
       const roll = this.random();
       if (roll < 0.22) { camel.state = 'rest'; camel.timer = 14 + this.random() * 20; }
       else if (roll < 0.5) { camel.state = 'graze'; camel.timer = 6 + this.random() * 8; }
-      else if (this.field.drink && roll > 0.82) { const spot = this.field.drink(this.random); camel.target = { x: spot.x, z: spot.z }; camel.drinkFace = spot.face; camel.state = 'walk'; }
+      else if (this.field.drink && roll > 0.82) { const spot = this.field.drink(this.random); camel.target = { x: spot.x, z: spot.z }; camel.drinkFace = spot.face; camel.state = 'walk'; camel.thirsty = !!spot.trough; }
       else { camel.target = this.pick({ x: camel.x, z: camel.z }, 28, 8); camel.state = 'walk'; }
     }
     if (curious) {
@@ -227,8 +261,14 @@ export class DesertLife {
           // At the water's edge: face it and step forward until the muzzle is over the water, then drink.
           if (gap < 0.7 && camel.drinkFace !== undefined) { camel.target = null; camel.state = 'drinkIn'; camel.timer = 10; }
           else if (gap < 1.5 && camel.drinkFace === undefined) { camel.target = null; camel.state = 'stand'; camel.timer = 4 + this.random() * 8; }
-          else { wanted.x = camel.target.x; wanted.z = camel.target.z; desiredSpeed = 1.15; face = Math.atan2(wanted.x - camel.x, wanted.z - camel.z); }
+          else { wanted.x = camel.target.x; wanted.z = camel.target.z; desiredSpeed = camel.thirsty ? 1.5 : 1.15; face = Math.atan2(wanted.x - camel.x, wanted.z - camel.z); }
         } else if (camel.state === 'drinkIn' || camel.state === 'drink') { desiredSpeed = this.drinkRoutine(camel, delta, distance, hooks); face = camel.drinkFace ?? camel.heading; }
+      } else if (lead.thirsty && (lead.state === 'drinkIn' || lead.state === 'drink' || camel.drinkSpot)) {
+        // At the trough each one takes its own place along the log: the calf at one end, the second adult at the other.
+        if (!camel.drinkSpot) { const index = mates.indexOf(camel); camel.drinkSpot = this.field.trough!.spot(index === 1 ? -0.9 : 0.85); camel.drinkFace = camel.drinkSpot.face; }
+        if (camel.state === 'drinkIn' || camel.state === 'drink') { desiredSpeed = this.drinkRoutine(camel, delta, distance, hooks); face = camel.drinkFace ?? camel.heading; }
+        else if (Math.hypot(camel.drinkSpot.x - camel.x, camel.drinkSpot.z - camel.z) < 0.7) { camel.state = 'drinkIn'; camel.timer = 10; camel.nextGulp = 0; }
+        else { wanted.x = camel.drinkSpot.x; wanted.z = camel.drinkSpot.z; desiredSpeed = camel.adult ? 1.5 : 1.8; face = Math.atan2(wanted.x - camel.x, wanted.z - camel.z); camel.state = 'walk'; }
       } else if (lead.state === 'drinkIn' || lead.state === 'drink') {
         // The family drinks together, side by side along the water.
         if (camel.state !== 'drinkIn' && camel.state !== 'drink') { camel.state = 'drinkIn'; camel.timer = 11 + this.random() * 2; camel.drinkFace = lead.drinkFace; camel.nextGulp = 0; }
@@ -251,7 +291,7 @@ export class DesertLife {
     camel.speed += (goal - camel.speed) * Math.min(1, delta * 1.5);
     if (camel.speed > 0.02) {
       const nx = camel.x + Math.sin(camel.heading) * camel.speed * delta, nz = camel.z + Math.cos(camel.heading) * camel.speed * delta;
-      if (this.field.walkable(nx, nz) || ((camel.state === 'drinkIn' || camel.state === 'drink' || camel.drinkFace !== undefined) && this.field.wade?.(nx, nz))) { camel.x = nx; camel.z = nz; } else { camel.speed = 0; if (lead === camel) { camel.target = null; camel.drinkFace = undefined; camel.state = 'stand'; camel.timer = 2; } }
+      if (this.field.walkable(nx, nz) || ((camel.state === 'drinkIn' || camel.state === 'drink' || camel.drinkFace !== undefined) && this.field.wade?.(nx, nz))) { camel.x = nx; camel.z = nz; } else { camel.speed = 0; if (lead === camel) { camel.target = null; camel.drinkFace = undefined; camel.thirsty = false; camel.state = 'stand'; camel.timer = 2; } }
     }
     // Talk: families call and answer; a camel that has just been spoken to replies.
     const standing = camel.speed < 0.3;
@@ -459,12 +499,12 @@ export class DesertLife {
 
   private spawnCritter(kind: Exclude<DesertCreature, CamelKind | ScorpionKind>, index: number): void {
     const rig = kind === 'monitor' || kind === 'agama' ? createLizard(kind, index + 1) : kind === 'tarantula' ? createTarantula() : kind === 'suslik' ? createSuslik(index + 1) : createBeetle(kind);
-    // Monitors of every age: old giants (about a metre and a half), grown lizards and the small ones the scan shows.
-    if (kind === 'monitor') rig.root.scale.setScalar([2.4, 1.6, 1, 2.0, 1.3, 0.8][index % 6]);
+    // Monitors of every age: old giants (about 1.4 m), grown lizards and the small ones the scan shows.
+    if (kind === 'monitor') rig.root.scale.setScalar([1.5, 1.3, 1, 1.4, 1.15, 0.8][index % 6]);
     const colony = kind === 'suslik' ? this.colonies[index % colonyCount] : undefined;
     const burrow = kind === 'suslik' ? colony!.burrows[Math.floor(index / colonyCount) % colony!.burrows.length] : kind === 'monitor' ? colonyCount * burrowsPerColony + index % loneBurrows : kind === 'tarantula' ? colonyCount * burrowsPerColony + loneBurrows + index % tarantulaBurrows : -1, home = burrow >= 0 ? this.burrows[burrow % this.burrows.length] : this.pick();
     const spot = burrow >= 0 ? { x: home.x + (kind === 'tarantula' ? 0.3 : 0.5), z: home.z } : { x: home.x, z: home.z };
-    if (kind === 'tarantula') rig.root.scale.setScalar(1.8);
+    if (kind === 'tarantula') rig.root.scale.setScalar(1.3);
     const critter: Critter = {
       kind, animal: this.instance(kind, rig.root, spot.x, spot.z), rig, x: spot.x, z: spot.z, y: 0, heading: this.random() * TAU, speed: 0, timer: 1 + this.random() * 8, seed: this.random() * 50, phase: this.random(), state: 'idle', home: { x: spot.x, z: spot.z },
       hide: 0, burrow: burrow >= 0 ? burrow % this.burrows.length : -1, sentinel: 0, flick: 0, calls: 0, colony, crouch: 0, headYaw: 0, callAt: -10, pitch: 0.88 + this.random() * 0.3,
@@ -485,23 +525,21 @@ export class DesertLife {
     const flighty = c.kind === 'suslik' || c.kind === 'monitor' || c.kind === 'agama', range = this.ranges(c.kind), burrow = c.burrow >= 0 ? this.burrows[c.burrow] : null;
     c.timer -= delta;
     if (flighty) {
-      if (c.state === 'hidden') {
-        // Underground until the walker has gone.
-        c.hide = Math.min(1, c.hide + delta * 4); c.speed = 0;
-        if (distance > range.alert + 6 && c.timer <= 0) { c.state = 'emerge'; c.timer = 1; c.animal.mood = 'idle'; c.animal.warning = undefined; }
-        this.poseCritter(c, delta); return;
-      }
+      if (c.state === 'dive' || c.state === 'hidden' || c.state === 'peek' || c.state === 'emerge') { this.updateHoleDweller(c, delta, distance, toViewer, range); this.poseCritter(c, delta); return; }
       const wasWarning = !!c.animal.warning, call = hooks.advance(c.animal, distance, delta);
       if (call) { c.calls++; if (c.kind === 'suslik') hooks.sound('suslik-whistle', distance, 1, 1); else if (c.kind === 'monitor') hooks.sound('monitor-hiss', distance, 1, 0.9); hooks.cry(c.animal, distance, c.calls === 1); hooks.discover(c.animal); }
       if (!c.animal.warning && !wasWarning && c.animal.mood === 'idle') c.calls = 0;
       if (c.animal.mood === 'fleeing') {
-        // Run for the burrow (or straight away from the walker).
-        if (c.state !== 'flee') { c.state = 'flee'; c.fleeTarget = burrow ? { x: burrow.x, z: burrow.z } : undefined; hooks.discover(c.animal); }
+        // Run for the burrow (monitors never vanish underground: they bolt across the sand straight away from the walker).
+        if (c.state !== 'flee') { c.state = 'flee'; // Two ways to run, chosen at random: a monitor either bolts across the sand away from the walker, or (if its hole is near and not on the walker's side) runs for the hole and goes in.
+          const hx = burrow ? burrow.x - c.x : 0, hz = burrow ? burrow.z - c.z : 0, hl = Math.hypot(hx, hz);
+          c.toHole = !!burrow && (c.kind !== 'monitor' || (this.random() < 0.5 && hl < 16 && (hx * -dx + hz * -dz) > 0.3 * hl * Math.max(distance, 0.01)));
+          c.fleeTarget = c.toHole && burrow ? { x: burrow.x, z: burrow.z } : undefined; hooks.discover(c.animal); }
         const target = c.fleeTarget, heading = this.clearHeading(c.x, c.z, target ? Math.atan2(target.x - c.x, target.z - c.z) : away, 0.7 + c.speed * 0.25);
         c.heading = turnToward(c.heading, heading, 7, delta); c.speed += (range.run - c.speed) * Math.min(1, delta * 6);
         c.x += Math.sin(c.heading) * c.speed * delta; c.z += Math.cos(c.heading) * c.speed * delta;
         if (!this.field.walkable(c.x, c.z)) { c.x -= Math.sin(c.heading) * c.speed * delta; c.z -= Math.cos(c.heading) * c.speed * delta; c.heading += 1.5; }
-        if (target && Math.hypot(target.x - c.x, target.z - c.z) < 0.35) { c.state = 'hidden'; c.timer = 6 + this.random() * 6; c.speed = 0; c.hide = 0; }
+        if (target && Math.hypot(target.x - c.x, target.z - c.z) < 0.35) { c.state = 'dive'; c.x = target.x; c.z = target.z; c.speed = 0; c.hide = 0; }
       } else if (c.animal.mood === 'alert') {
         c.state = 'alert'; c.speed = 0; c.heading = turnToward(c.heading, toViewer, 3, delta); c.sentinel = 1;
       } else {
@@ -512,6 +550,27 @@ export class DesertLife {
     this.poseCritter(c, delta);
   }
 
+
+  /** A monitor at its hole: goes in slowly, waits below, and while the walker is in sight puts its head out to look about, then ducks back; it comes out only once the walker is gone. */
+  private updateHoleDweller(c: Critter, delta: number, distance: number, toViewer: number, range: { alert: number; flee: number; run: number }): void {
+    const t = this.elapsed + c.seed, move = (target: number, rate: number) => { c.hide += Math.sign(target - c.hide) * Math.min(Math.abs(target - c.hide), delta * rate); };
+    c.speed = 0; const sight = range.alert + 6;
+    if (c.state === 'dive') { move(1, 0.7); if (c.hide > 0.98) { c.hide = 1; c.state = 'hidden'; c.timer = 3 + this.random() * 4; } }
+    else if (c.state === 'hidden') {
+      move(1, 2.5);
+      if (c.timer <= 0) {
+        if (distance > sight) { c.state = 'emerge'; c.animal.mood = 'idle'; c.animal.warning = undefined; }
+        else if (distance > 2.5) { c.state = 'peek'; c.timer = 3 + this.random() * 3; }
+        else c.timer = 2;
+      }
+    } else if (c.state === 'peek') {
+      move(0.55, 1.5); c.heading = turnToward(c.heading, toViewer + Math.sin(t * 0.9) * 0.9, 1.6, delta);
+      if (distance < 2.5 || c.timer <= 0) { c.state = 'hidden'; c.timer = distance < 2.5 ? 5 : 3 + this.random() * 5; }
+    } else {
+      move(0, 0.8); c.animal.mood = 'idle';
+      if (c.hide < 0.02) { c.hide = 0; c.state = 'idle'; c.timer = 1 + this.random() * 3; }
+    }
+  }
 
   /** An eagle has taken a ground squirrel near (x, z): the nearest one feeding in the open is gone for a few minutes and the colony bolts for its holes. */
   seizeSuslik(x: number, z: number, radius = 14): boolean {
@@ -538,12 +597,21 @@ export class DesertLife {
     c.timer -= delta; c.raise ??= 0; c.warned ??= 0; c.clock ??= 0;
     if (c.state === 'bitten') { c.speed = 0; this.poseCritter(c, delta); return; }
     if (distance < 9) hooks.discover(c.animal);
-    const threatened = distance < spec.threat && c.state !== 'hidden';
-    if (c.state === 'charge') {
+    const inHole = c.state === 'dive' || c.state === 'hidden' || c.state === 'peek' || c.state === 'emerge' || c.state === 'gone';
+    const threatened = distance < spec.threat && !inHole && c.state !== 'flee';
+    if (inHole) this.updateTarantulaHole(c, delta, distance, toViewer, viewer, hole);
+    else if (c.state === 'flee') {
+      // Bolting across the sand away from the walker, leaving a trail of prints; once well out of sight it is gone.
+      c.clock += delta; c.raise += (0 - c.raise) * Math.min(1, delta * 8);
+      c.heading = turnToward(c.heading, this.clearHeading(c.x, c.z, Math.atan2(-dx, -dz), 0.8), 6, delta); c.speed += (2.6 - c.speed) * Math.min(1, delta * 6);
+      const nx = c.x + Math.sin(c.heading) * c.speed * delta, nz = c.z + Math.cos(c.heading) * c.speed * delta;
+      if (this.field.walkable(nx, nz)) { c.x = nx; c.z = nz; } else c.heading += 1.5;
+      if ((distance > 14 && c.clock > 2) || c.clock > 60) { c.state = 'gone'; c.hide = 1; c.speed = 0; c.timer = 25 + this.random() * 30; }
+    } else if (c.state === 'charge') {
       c.clock += delta; c.heading = turnToward(c.heading, toViewer, 9, delta); c.speed = spec.charge; c.raise += (0 - c.raise) * Math.min(1, delta * 8);
       const step = Math.min(Math.max(0, distance - 0.2), c.speed * delta); c.x += Math.sin(c.heading) * step; c.z += Math.cos(c.heading) * step;
       if (distance < 0.55) { c.state = 'bitten'; c.speed = 0; hooks.sound('monitor-hiss', distance, 1.6, 0.8); hooks.stung('tarantula'); }
-      else if (c.clock > spec.chaseTime) { c.state = 'home'; c.speed = 0; c.warned = 0; c.clock = 0; c.animal.mood = 'idle'; }
+      else if (c.clock > spec.chaseTime) { this.retreatTarantula(c, hole, dx, dz, distance); c.speed = 0; c.warned = 0; c.animal.mood = 'idle'; }
     } else if (threatened && c.state !== 'home') {
       if (c.state !== 'threat') { c.state = 'threat'; c.warned = 0; c.clock = 0; hooks.sound('monitor-hiss', distance, 1.7, 0.6); }
       c.speed = 0; c.heading = turnToward(c.heading, toViewer, 4, delta); c.animal.mood = 'alert';
@@ -556,13 +624,11 @@ export class DesertLife {
     } else if (c.state === 'threat') {
       // The walker backed off: it holds the pose a moment, then lowers itself and retreats to its hole.
       c.raise += (0 - c.raise) * Math.min(1, delta * 3);
-      if (distance > spec.threat + 1.2) { c.state = 'home'; c.warned = 0; c.animal.mood = 'idle'; }
+      if (distance > spec.threat + 1.2) { this.retreatTarantula(c, hole, dx, dz, distance); c.warned = 0; c.animal.mood = 'idle'; }
     } else if (c.state === 'home') {
       c.raise += (0 - c.raise) * Math.min(1, delta * 6);
-      if (this.walkTo(c, hole.x, hole.z, 1.6, 8, delta)) { c.state = 'hidden'; c.hide = 0; c.timer = 10 + this.random() * 16; c.speed = 0; }
-    } else if (c.state === 'hidden') {
-      c.speed = 0; c.hide = Math.min(1, c.hide + delta * 5);
-      if (c.timer <= 0 && distance > spec.threat + 5) { c.state = 'idle'; c.hide = 0; c.timer = 2 + this.random() * 4; c.x = hole.x + 0.1; c.z = hole.z; }
+      // It runs to its hole and walks in, head first.
+      if (this.walkTo(c, hole.x, hole.z, 1.8, 8, delta)) { c.state = 'dive'; c.hide = 0; c.speed = 0; }
     } else {
       c.raise += (0 - c.raise) * Math.min(1, delta * 4); c.hide = 0;
       if (c.timer <= 0) {
@@ -576,6 +642,38 @@ export class DesertLife {
         if (this.field.walkable(nx, nz)) { c.x = nx; c.z = nz; } else c.heading += 2;
         if (c.timer <= 0) { c.state = 'idle'; c.speed = 0; c.timer = 2 + this.random() * 7; }
       }
+    }
+    this.poseCritter(c, delta);
+  }
+
+  /** A walker has backed off or the charge is over: the spider either runs for its hole (if it is near and not on the walker's side) or bolts across the sand. */
+  private retreatTarantula(c: Critter, hole: Burrow, dx: number, dz: number, distance: number): void {
+    const hx = hole.x - c.x, hz = hole.z - c.z, hl = Math.hypot(hx, hz);
+    const toHole = hl < 1.5 || (hl < 10 && (hx * -dx + hz * -dz) > 0.2 * hl * Math.max(distance, 0.01) && this.random() < 0.6);
+    c.state = toHole ? 'home' : 'flee'; c.clock = 0;
+  }
+
+  /** In the hole: goes in on foot, waits below, then looks out of the mouth while the walker is about (and lets him come close); it comes out only when he is gone. A fled spider is out of sight until it is far away. */
+  private updateTarantulaHole(c: Critter, delta: number, distance: number, toViewer: number, viewer: THREE.Vector3, hole: Burrow): void {
+    const t = this.elapsed + c.seed, move = (target: number, rate: number) => { c.hide += Math.sign(target - c.hide) * Math.min(Math.abs(target - c.hide), delta * rate); };
+    c.speed = 0; c.raise = 0; c.animal.mood = 'idle';
+    if (c.state === 'gone') {
+      c.hide = 1;
+      if (c.timer <= 0 && distance > 14 && Math.hypot(hole.x - viewer.x, hole.z - viewer.z) > 14) { c.x = hole.x; c.z = hole.z; c.state = 'hidden'; c.timer = 2 + this.random() * 4; }
+    } else if (c.state === 'dive') { move(1, 0.9); if (c.hide > 0.98) { c.hide = 1; c.state = 'hidden'; c.timer = 4 + this.random() * 8; } }
+    else if (c.state === 'hidden') {
+      move(1, 2);
+      if (c.timer <= 0) {
+        if (distance > 12) { c.state = 'emerge'; }
+        else if (distance > 0.7) { c.state = 'peek'; c.timer = 6 + this.random() * 8; }
+        else c.timer = 2;
+      }
+    } else if (c.state === 'peek') {
+      move(0.5, 1.2); c.heading = turnToward(c.heading, toViewer + Math.sin(t * 0.7) * 0.5, 1.6, delta);
+      if (distance < 0.7 || c.timer <= 0) { c.state = 'hidden'; c.timer = distance < 0.7 ? 6 : 4 + this.random() * 6; }
+    } else {
+      move(0, 0.8);
+      if (c.hide < 0.02) { c.hide = 0; c.state = 'idle'; c.timer = 2 + this.random() * 4; }
     }
     this.poseCritter(c, delta);
   }
@@ -775,7 +873,7 @@ export class DesertLife {
     const moving = ((c.state === 'wander' || c.state === 'flee' || c.state === 'dash' || c.state === 'forage' || c.state === 'sentinel') && c.speed > 0.03) || turning;
     if (moving) c.phase = (c.phase + delta * Math.max(0.6, c.speed * (c.kind === 'tarantula' || c.kind === 'scarab' || c.kind === 'darkling-beetle' ? 12 : 2.4))) % 1000;
     c.y = this.field.ground(c.x, c.z);
-    const root = c.animal.mesh, hidden = c.state === 'hidden';
+    const root = c.animal.mesh, hidden = c.state === 'hidden' || c.state === 'gone';
     root.visible = suslik ? c.hide < 0.99 : !hidden || c.hide < 1;
     let sink = 0;
     if (suslik) {
@@ -783,11 +881,18 @@ export class DesertLife {
       const hole = this.burrows[c.burrow], gap = Math.hypot(hole.x - c.x, hole.z - c.z);
       c.y += hole.top * 0.85 * Math.max(0, 1 - gap / 0.5); sink = c.hide * 0.36;
     } else {
-      if (c.state === 'flee' && c.burrow >= 0) { const burrow = this.burrows[c.burrow], gap = Math.hypot(burrow.x - c.x, burrow.z - c.z); sink = gap < 0.6 ? (1 - gap / 0.6) * 0.25 : 0; }
-      if (hidden) sink = 0.3;
+      if (c.kind === 'tarantula') { const hole = this.burrows[c.burrow], gap = Math.hypot(hole.x - c.x, hole.z - c.z); c.y += hole.top * 0.85 * Math.max(0, 1 - gap / 0.3); }
+      if (c.state === 'flee' && c.burrow >= 0 && c.kind !== 'tarantula') { const burrow = this.burrows[c.burrow], gap = Math.hypot(burrow.x - c.x, burrow.z - c.z); sink = gap < 0.6 ? (1 - gap / 0.6) * 0.25 : 0; }
     }
     // Diving, the squirrel drops onto its forelegs and goes in nose first; coming up, its head leads and the body follows.
     let pitch = 0, slide = 0;
+    if (c.kind === 'tarantula' && (c.state === 'dive' || c.state === 'hidden' || c.state === 'peek' || c.state === 'emerge')) {
+      // Walks into the mouth head first, sinking; looking out, the front half is up in the mouth and the abdomen stays below.
+      root.rotation.order = 'YXZ'; sink = c.hide * 0.17; slide = c.hide * 0.05; pitch = (c.state === 'dive' ? 0.3 : -0.3) * c.hide;
+    } else if (!suslik && (c.state === 'dive' || c.state === 'hidden' || c.state === 'peek' || c.state === 'emerge')) {
+      // Into the hole: the lizard sinks and slides forward into the mouth, nose down; looking out, its head comes up and the hindquarters stay below.
+      const size = root.scale.x; root.rotation.order = 'YXZ'; sink = c.hide * 0.3 * size; slide = c.hide * 0.25 * size; pitch = (c.state === 'dive' ? 0.5 : -0.4) * c.hide;
+    }
     if (suslik) {
       root.rotation.order = 'YXZ';
       if (c.state === 'dive') { pitch = 1.0 * Math.min(1, c.hide * 2.2); slide = 0.14 * c.hide; }
@@ -814,7 +919,7 @@ export class DesertLife {
     // Alert: rises on the forelegs and holds the head high, gaping and hissing.
     const lift = alert && !run ? 1 : 0;
     rig.body.rotation.x += ((-0.28 * lift - rig.body.rotation.x)) * 0.2; rig.neck.rotation.x = (rig.photo ? 0 : monitor ? -0.25 : -0.1) - 0.25 * lift + Math.sin(t * 0.9) * 0.03;
-    rig.neck.rotation.y = alert ? 0 : Math.sin(t * 0.5) * 0.25;
+    rig.neck.rotation.y = c.state === 'peek' ? Math.sin(t * 1.3) * 0.5 : alert ? 0 : Math.sin(t * 0.5) * 0.25;
     rig.jaw.rotation.x = c.animal.warning && (c.animal.warning.elapsed % 2.35) < 1.5 ? 0.4 : 0.02;
     // Tongue: the monitor tastes the air constantly.
     const flicking = monitor ? (Math.sin(t * 1.7) > -0.2 || alert) : false; rig.tongue.visible = flicking && Math.sin(t * 16) > -0.3; rig.tongue.scale.z = 0.6 + 0.4 * Math.abs(Math.sin(t * 12));
@@ -912,6 +1017,7 @@ export class DesertLife {
     this.elapsed += delta;
     // Far animals update at a lower rate (they are out of sight or tiny).
     this.prints.update(delta);
+    this.callToTrough(delta, viewer);
     for (const camel of this.camels) { this.updateCamel(camel, delta, viewer, hooks); this.leavePrints(camel, 'camel', viewer, delta, camel.adult ? 1 : 0.6); }
     for (const scorpion of this.scorpions) if (scorpion.state === 'threat' || scorpion.state === 'lunge' || Math.abs(scorpion.x - viewer.x) < 40 && Math.abs(scorpion.z - viewer.z) < 40) { this.updateScorpion(scorpion, delta, viewer, hooks); this.leavePrints(scorpion, 'scorpion', viewer, delta, scorpion.rig.scale); }
     this.assignSentinels(delta);

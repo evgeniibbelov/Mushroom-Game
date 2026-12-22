@@ -387,10 +387,16 @@ export function updateForestMap(world: ForestWorld, player: { x: number; z: numb
         const tick = document.createElement('span'); tick.className = 'map-found-tick'; tick.textContent = '✓'; tick.setAttribute('aria-label', t('Already found')); node.append(tick);
       }
     }
+    // Biomes far from the walker are not built yet: draw their animals at estimated spots, so the map shows everyone the legend counts.
+    for (const stand of world.unbuiltAnimals()) {
+      const count = (counts.get(stand.kind) ?? 0) + 1;
+      counts.set(stand.kind, count);
+      marker(`${animalName(stand.kind)} ${count}`, stand.kind, stand.x, stand.z, symbols[stand.kind]);
+    }
     for (const [kind, count] of counts) entries.push({ symbol: symbols[kind as AnimalKind], name: `${animalName(kind as AnimalKind)} (${count})`, color: markerColors[kind as AnimalKind], kind });
     entries.push({ symbol: 'F', name: t('Forester'), color: markerColors.forester, kind: 'forester' });
   } else if (mode === 'droppings') {
-    for (const dropping of world.droppings) {
+    for (const dropping of [...world.droppings, ...world.unbuiltDroppings()]) {
       counts.set(dropping.kind, (counts.get(dropping.kind) ?? 0) + 1);
       const symbol = dropping.kind === 'eagle' ? 'Or' : symbols[dropping.kind];
       const node = marker(language === 'ru' ? dropping.text.ru : dropping.text.en, `d-${dropping.kind}`, dropping.x, dropping.z, symbol, '#7a5a34');
@@ -402,7 +408,7 @@ export function updateForestMap(world: ForestWorld, player: { x: number; z: numb
     }
   } else if (mode === 'tracks') {
     const ground = { grass: '#5d7a3a', mud: '#6b5236', sand: '#c4a863', snow: '#7f9ec0' };
-    for (const trail of world.trackTrails) {
+    for (const trail of [...world.trackTrails, ...world.unbuiltTracks()]) {
       counts.set(trail.kind, (counts.get(trail.kind) ?? 0) + 1);
       const node = marker(language === 'ru' ? trail.text.ru : trail.text.en, `t-${trail.kind}`, trail.x, trail.z, symbols[trail.kind], ground[trail.substrate]);
       node.classList.add('map-track');

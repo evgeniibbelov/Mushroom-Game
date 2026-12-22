@@ -13,6 +13,7 @@ export const printSpecs: Record<string, PrintSpec> = {
   suslik: { stride: 0.3, size: 0.022, spread: 0.06, life: 140, length: 1.3 },
   scorpion: { stride: 0.06, size: 0.005, spread: 0.02, life: 90, length: 1 },
   tarantula: { stride: 0.09, size: 0.009, spread: 0.03, life: 100, length: 1 },
+  snake: { stride: 0.16, size: 0.011, spread: 0.03, life: 120, length: 5 },
   beetle: { stride: 0.035, size: 0.0045, spread: 0.012, life: 80, length: 1 },
 };
 

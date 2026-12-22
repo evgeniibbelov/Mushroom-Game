@@ -33,7 +33,7 @@ export const steppePopulation = { saiga: 5, 'saiga-calf': 2, 'little-suslik': 9,
 /** The burrowers: the squirrels and the marmots dive down their holes when a walker comes close. */
 const digs = (kind: SteppeKind): boolean => kind === 'little-suslik' || kind === 'steppe-marmot';
 /** A marmot is a ground squirrel about this many times larger in every way. */
-const marmotSize = 2.5;
+const marmotSize = 1.9;
 
 type State = 'graze' | 'walk' | 'alert' | 'run' | 'sentinel' | 'forage' | 'burrow' | 'hidden' | 'peck' | 'rest' | 'dive' | 'emerge';
 interface Creature {

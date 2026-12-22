@@ -102,7 +102,7 @@ import { createSuslik, isDesertCreature } from './desert-models';
 import type { DesertSound } from './desert-voice';
 import { VultureSoar } from './vultures';
 import { holeField, inSavannaRect, inSavannaZone, savanna, savannaAmount, termiteField, savannaBare, savannaClay, savannaColors, shoreMetres, savannaRelief, waterholes, waterLevel } from './savanna';
-import { oasis, oasisColliders, oasisDepth, oasisField, oasisFlat, oasisGreen, oasisNames, oasisWet, oasisDrop, drinkingSpot, overTroughWater, troughDistance, troughWaterHeight, oasisPoint, planOasis, trough as oasisTrough, well as oasisWell, hitching as oasisHitching } from './oasis';
+import { oasis, oasisColliders, oasisDepth, oasisField, oasisFlat, oasisGreen, oasisNames, oasisWet, oasisDrop, drinkingSpot, troughSpot, overTroughWater, troughDistance, troughWaterHeight, oasisPoint, planOasis, trough as oasisTrough, well as oasisWell, hitching as oasisHitching } from './oasis';
 import { buildOasis } from './oasis-flora';
 import { steppeSouthZ, desertNorthZ } from './east-belts';
 import { desert, desertAmount, duneHeight, forestAllowed, inDesertRect, sandColors, scatterHash } from './desert';
@@ -377,6 +377,20 @@ function digRiverMouth(x: number, z: number, height: number): number {
   }
   return height;
 }
+/** The terrain mesh's own surface on its 1 m grid (the plane's triangles split along the anti-diagonal), which is what the eye sees. */
+export function meshGround(x: number, z: number): number {
+  const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
+  const h00 = groundHeight(ix, iz), h10 = groundHeight(ix + 1, iz), h01 = groundHeight(ix, iz + 1);
+  if (fx + fz <= 1) return h00 + fx * (h10 - h00) + fz * (h01 - h00);
+  const h11 = groundHeight(ix + 1, iz + 1);
+  return h11 + (1 - fx) * (h01 - h11) + (1 - fz) * (h10 - h11);
+}
+
+/** Ground height for things that stand on the plain: on the unrefined desert, savanna and steppe it is the drawn mesh, so feet and bellies touch what is seen (sharp dune crests lie above their mesh). */
+export function terrainGround(x: number, z: number): number {
+  return inDesertRect(x, z) || inSavannaRect(x, z) || inSteppe(x, z) ? meshGround(x, z) : groundHeight(x, z);
+}
+
 export function groundHeight(x: number, z: number): number {
   const covered = mountainTerrain.covers(x, z);
   let height = covered ? mountainTerrain.ground(x, z) : naturalGround(x, z), dip = 0;
@@ -1697,13 +1711,34 @@ export class ForestWorld {
     this.scene.add(group);
   }
 
+  private trackSubstrate(x: number, z: number): Substrate {
+    return zoneAt(x, z) === 'snow' ? 'snow' : desertAmount(x, z) > 0.4 || beachAmount(x, z) > 0.5 || savannaAmount(x, z) > 0.6 ? 'sand' : streamDistance(x, z) < 3 || shoreDistance(x, z) < 6 ? 'mud' : 'grass';
+  }
+
+  /** Stand-ins for the tracks of unbuilt biomes (three trails per kind, as when built), at estimated spots among that kind's stand-in animals, for the tracks map. */
+  unbuiltTracks(): ForestWorld['trackTrails'] {
+    const byKind = new Map<AnimalKind, { x: number; z: number }[]>(), out: ForestWorld['trackTrails'] = [];
+    for (const stand of this.unbuiltAnimals()) { const list = byKind.get(stand.kind); if (list) list.push(stand); else byKind.set(stand.kind, [stand]); }
+    const onWhat = { grass: { en: 'pressed into grass', ru: 'на траве' }, mud: { en: 'in wet mud', ru: 'во влажной грязи' }, sand: { en: 'in sand', ru: 'на песке' }, snow: { en: 'in snow', ru: 'на снегу' } };
+    for (const [kind, list] of byKind) {
+      const spec = trackFor(kind);
+      if (!spec) continue;
+      const own = { en: animalNames[kind].english, ru: animalNames[kind].russian };
+      for (let index = 0; index < 3; index++) {
+        const home = list[Math.floor(index * list.length / 3) % list.length], x = home.x - 2 - index, z = home.z + 2 + index, substrate = this.trackSubstrate(x, z), where = onWhat[substrate];
+        out.push({ kind, x, z, substrate, text: { en: `Tracks: ${own.en}`, ru: `Следы: ${own.ru.charAt(0).toLowerCase()}${own.ru.slice(1)}`, detailEn: `${spec.detail.en} (${where.en})`, detailRu: `${spec.detail.ru} (${where.ru})` } });
+      }
+    }
+    return out;
+  }
+
   /** Footprints of every kind of animal: three trails each beside the places it lives, pressed into grass, mud, sand or snow, and one on the snow for the mountain animals. */
   private buildTracks(animals: readonly AnimalInstance[] = this.wildlife, seed = 9419): void {
     const random = randomGenerator(this.runSeed + seed), material = trackMaterial(), group = new THREE.Group();
     const byKind = new Map<AnimalKind, AnimalInstance[]>();
     for (const animal of animals) { const list = byKind.get(animal.kind); if (list) list.push(animal); else byKind.set(animal.kind, [animal]); }
     const dry = (x: number, z: number) => inWorld(x, z, 3) && waterDepth(x, z) < 0.02 && !inLake(x, z) && !this.treePositions.some(tree => Math.hypot(tree.x - x, tree.z - z) < 0.6);
-    const substrateAt = (x: number, z: number): Substrate => zoneAt(x, z) === 'snow' ? 'snow' : desertAmount(x, z) > 0.4 || beachAmount(x, z) > 0.5 || savannaAmount(x, z) > 0.6 ? 'sand' : streamDistance(x, z) < 3 || shoreDistance(x, z) < 6 ? 'mud' : 'grass';
+    const substrateAt = (x: number, z: number) => this.trackSubstrate(x, z);
     const mountainKinds: AnimalKind[] = ['argali', 'snow-leopard', 'lynx', 'hare', 'red-fox', 'wolf'];
     const snowSpot = (): { x: number; z: number } | null => {
       for (let attempt = 0; attempt < 600; attempt++) {
@@ -2084,7 +2119,7 @@ export class ForestWorld {
     this.wildlife.push(animal); this.animals.push(marker);
   }
 
-  /** The hornets' nest: a hole in the ground under a big tree in the woods some way from the bees' hollow, from which they raid it. */
+  /** The hornets' nest: an earth mound with a ragged mouth beside a big tree in the woods some way from the bees' hollow; the hornets raid the hollow from it and forage over the whole wood, lake basin and mountain foot. */
   private buildHornetNest(bees: BeeSite): void {
     if (!this.beeTree) return;
     let best: { x: number; z: number; score: number; angle: number } | null = null;
@@ -2101,17 +2136,24 @@ export class ForestWorld {
         const angle = (step / 8) * Math.PI * 2 + 0.2, reach = treeRadius + 0.5, x = tree.x + Math.cos(angle) * reach, z = tree.z + Math.sin(angle) * reach;
         if (waterSurface(x, z) !== undefined || pathDistance(x, z) < 4) continue;
         const ground = groundHeight(x, z), tilt = Math.max(Math.abs(groundHeight(x + 1, z) - ground), Math.abs(groundHeight(x, z + 1) - ground));
-        if (tilt > 0.4) continue;
+        if (tilt > 0.22) continue;
         let clear = Infinity;
         for (let other = 0; other < this.treePositions.length; other++) if (other !== index) clear = Math.min(clear, Math.hypot(this.treePositions[other].x - x, this.treePositions[other].z - z) - (other < this.adultTreeCount ? this.treeRadii[other] : 0.2));
-        if (clear < 0.8) continue;
+        if (clear < 1.8) continue;
         const score = treeRadius * 3 - Math.abs(gap - 40) * 0.12 - tilt * 5 + Math.min(clear, 5) * 0.2 - Math.abs(pathDistance(x, z) - 12) * 0.03;
         if (!best || score > best.score) best = { x, z, score, angle };
       }
     }
     if (!best) return;
     const y = groundHeight(best.x, best.z);
-    this.hornets = new HornetNest(this.scene, { x: best.x, y, z: best.z, facing: best.angle }, this.beeTree, groundHeight, randomGenerator(this.runSeed + 7511));
+    const surface = (x: number, z: number) => Math.max(groundHeight(x, z), waterSurface(x, z) ?? -Infinity);
+    const valid = (x: number, z: number) => {
+      if (!inWorld(x, z, 3) || inDesertRect(x, z, 0) || inSavannaRect(x, z, 0) || inSteppe(x, z, 0)) return false;
+      const zone = zoneAt(x, z); return zone === null || zone === 'forest' || zone === 'shrub' || zone === 'meadow';
+    };
+    // Where the foragers range: the wood, the lake basin and the lower slopes and meadows round the mountain.
+    const regions = [{ x: 0, z: 0, r: 95, weight: 4 }, { x: lake.x, z: lake.z, r: 60, weight: 2.5 }, { x: mountain.x, z: mountain.z, r: 120, weight: 3 }, { x: 50, z: -118, r: 30, weight: 1 }];
+    this.hornets = new HornetNest(this.scene, { x: best.x, y, z: best.z, facing: best.angle }, this.beeTree, groundHeight, randomGenerator(this.runSeed + 7511), { surface, valid, regions });
     for (const { spot, moving } of this.hornets.labelSpots) { if (moving) this.labels.addMoving(spot); else this.labels.add(spot); }
     const marker = new THREE.Group(); marker.position.set(best.x, y, best.z);
     const proxy = new THREE.Mesh(new THREE.SphereGeometry(0.6, 8, 6), new THREE.MeshBasicMaterial({ visible: false })); proxy.position.y = 0.2; marker.add(proxy);
@@ -2276,6 +2318,47 @@ export class ForestWorld {
     for (const biome of this.biomes) if (!biome.content) for (const [kind, count] of biome.census()) counts.set(kind as AnimalKind, (counts.get(kind as AnimalKind) ?? 0) + count);
     return counts;
   }
+  /**
+   * Stand-ins for the animals of biomes that are not built at the moment, so the animal map still shows them. Their real spots are only chosen when the biome is
+   * built, so these are deterministic guesses inside the biome (savanna: one patch per herd, pride or flock).
+   */
+  unbuiltAnimals(): { kind: AnimalKind; x: number; z: number }[] {
+    const out: { kind: AnimalKind; x: number; z: number }[] = [];
+    const unit = (a: number, b: number) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
+    const rectSpot = (rect: { x0: number; x1: number; z0: number; z1: number }, a: number, b: number) => ({ x: rect.x0 + 12 + unit(a, b) * (rect.x1 - rect.x0 - 24), z: rect.z0 + 12 + unit(b, a + 7) * (rect.z1 - rect.z0 - 24) });
+    for (const biome of this.biomes) {
+      if (biome.content) continue;
+      if (biome.name === 'savanna') {
+        savannaPlans.forEach((plan, id) => {
+          const centre = rectSpot(savanna, id + 1, 3);
+          let index = 0;
+          for (const [kind, count] of Object.entries(plan.members)) for (let n = 0; n < (count ?? 0); n++, index++) out.push({ kind: kind as AnimalKind, x: centre.x + (unit(id, index) - 0.5) * 14, z: centre.z + (unit(index, id + 5) - 0.5) * 14 });
+        });
+      } else {
+        let slot = 0;
+        for (const [kind, count] of biome.census()) {
+          slot++;
+          for (let n = 0; n < count; n++) {
+            if (biome.name === 'highland') { const angle = unit(slot, n) * Math.PI * 2, reach = mountain.radius * (0.3 + unit(n, slot) * 0.6); out.push({ kind: kind as AnimalKind, x: mountain.x + Math.cos(angle) * reach, z: mountain.z + Math.sin(angle) * reach }); }
+            else { const spot = rectSpot(biome.name === 'desert' ? desert : steppe, slot, n + 1); out.push({ kind: kind as AnimalKind, x: spot.x, z: spot.z }); }
+          }
+        }
+      }
+    }
+    return out;
+  }
+  /** Stand-ins for the droppings of unbuilt biomes (three per kind, as when built), at estimated spots among that kind's stand-in animals, for the droppings map. */
+  unbuiltDroppings(): ForestWorld['droppings'] {
+    const byKind = new Map<AnimalKind, { x: number; z: number }[]>(), out: ForestWorld['droppings'] = [];
+    for (const stand of this.unbuiltAnimals()) { const list = byKind.get(stand.kind); if (list) list.push(stand); else byKind.set(stand.kind, [stand]); }
+    for (const [kind, list] of byKind) {
+      const spec = droppingFor(kind);
+      if (!spec) continue;
+      const text = droppingText({ en: animalNames[kind].english, ru: animalNames[kind].russian }, spec);
+      for (let index = 0; index < 3; index++) { const home = list[Math.floor(index * list.length / 3) % list.length]; out.push({ kind, x: home.x + 1.5 + index, z: home.z - 1.5 + index, text }); }
+    }
+    return out;
+  }
   get animalTotal(): number { let total = 0; for (const count of this.animalCensus().values()) total += count; return total; }
 
   private manageBiomes(position: THREE.Vector3): void {
@@ -2358,7 +2441,7 @@ export class ForestWorld {
       this.labels.add({ x: site.x, y: site.y, z: site.z, kind: 'plant', reach: site.kind === 'saxaul' ? 10 : 6, text: plantNames[site.kind], parts: [{ y0: 0, y1: height * site.scale, r: radius * site.scale }] });
     }
     const openSand = (x: number, z: number) => inDesertRect(x, z, 8) && desertAmount(x, z) > 0.85;
-    this.tumbleweeds = new Tumbleweeds(this.scene, this.desertSites, { ground: groundHeight, open: openSand }, randomGenerator(this.runSeed + 5507), this.labels, { ...plantNames.tumbleweed });
+    this.tumbleweeds = new Tumbleweeds(this.scene, this.desertSites, { ground: terrainGround, open: openSand }, randomGenerator(this.runSeed + 5507), this.labels, { ...plantNames.tumbleweed });
   }
 
   private buildSavannaLabels(): void {
@@ -2410,7 +2493,7 @@ export class ForestWorld {
     const blocked = (x: number, z: number) => (obstacles.get(cellOf(x, z)) ?? []).some(item => Math.hypot(x - item.x, z - item.z) < item.r);
     const dryGround = (x: number, z: number) => inSavannaRect(x, z, 8) && savannaAmount(x, z) > 0.75 && waterholes.every(hole => holeField(x, z, hole) > 1.18) && !blocked(x, z);
     const field: SavannaField = {
-      ground: groundHeight, walkable: dryGround,
+      ground: terrainGround, walkable: dryGround,
       spot: random => { for (let attempt = 0; attempt < 200; attempt++) { const x = savanna.x0 + 20 + random() * (savanna.x1 - savanna.x0 - 40), z = savanna.z0 + 20 + random() * (savanna.z1 - savanna.z0 - 40); if (dryGround(x, z)) return { x, z }; } return { x: savanna.x0 + 150, z: savanna.z0 + 150 }; },
       holeAt: savannaHoleAt,
       shore: (random, index, reach) => {
@@ -2445,7 +2528,7 @@ export class ForestWorld {
     const onPlant = (x: number, z: number) => (plantCells.get(plantCell(x, z)) ?? []).some(item => Math.hypot(x - item.x, z - item.z) < item.r);
     const dry = (x: number, z: number) => open(x, z) && oasisField(x, z) > 1.04 && !oasisSolid.some(item => Math.hypot(x - item.x, z - item.z) < item.r + 0.5) && !onPlant(x, z);
     this.desertLife = new DesertLife(this.scene, {
-      ground: groundHeight, walkable: dry, drink: drinkingSpot,
+      ground: terrainGround, walkable: dry, drink: drinkingSpot, trough: { x: oasisTrough.x, z: oasisTrough.z, spot: troughSpot },
       water: (x, z) => oasisField(x, z) < 0.985 ? oasisSurface() : overTroughWater(x, z) ? groundHeight(oasisTrough.x, oasisTrough.z) - 0.04 + troughWaterHeight : undefined,
       // A drinking animal may wade into the shallow edge of the pond and walk right up to the trough, but not through the well, the hitching post or the trees.
       wade: (x, z) => open(x, z) && !oasisSolid.some(item => (item.x === oasisTrough.x && item.z === oasisTrough.z ? troughDistance(x, z) < 0.55 : Math.hypot(x - item.x, z - item.z) < item.r + 0.4)) && (oasisField(x, z) > 0.72 || troughDistance(x, z) < 6),
@@ -2489,7 +2572,7 @@ export class ForestWorld {
       this.labels.add({ x: site.x, y: site.y, z: site.z, kind: 'plant', reach: site.kind === 'caragana' || site.kind === 'feather' || site.kind === 'wormwood' ? 9 : 5, text: steppePlantNames[site.kind], parts: [{ y0: 0, y1: height * site.scale, r: radius * site.scale }] });
     });
     this.steppeLife = new SteppeLife(this.scene, {
-      ground: groundHeight, walkable: (x, z) => open(x, z, 14), grazing: (x, z) => open(x, z, 38),
+      ground: terrainGround, walkable: (x, z) => open(x, z, 14), grazing: (x, z) => open(x, z, 38),
       bounds: { x0: steppe.x0 + 10, x1: steppe.x1 - 10, z0: steppe.z0 + 10, z1: steppe.z1 - 10 },
     }, randomGenerator(this.runSeed + 5113));
     for (const animal of this.steppeLife.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
@@ -2975,6 +3058,7 @@ export class ForestWorld {
     this.termites?.update(delta, cameraPosition); this.dissection?.update(delta, cameraPosition);
     this.mountainSnakes?.update(delta, cameraPosition, this.turtleHooks);
     this.desertLife?.update(delta, cameraPosition, this.desertHooks);
+    if (this.desertSnakes) this.desertLife?.trackSnakes(this.desertSnakes.snakes, cameraPosition, delta);
     this.droplets?.update(delta);
     this.tumbleweeds?.update(delta, cameraPosition);
     if (this.tumbleweeds) {
@@ -3134,6 +3218,8 @@ export class ForestWorld {
             ? advanceRooting(animal, { field: this.acorns, elapsed: this.elapsed, delta, random: this.idleRandom, calm: distance > animalRules[animal.kind].alert + 4 && animal.mood === 'idle' && this.snoutOnGround(animal), blocked: point => this.blocksWander(point, from) })
             : undefined;
           walking = browsing ?? rooting ?? advanceIdleWander(animal, this.elapsed, delta, this.idleRandom, point => this.blocksWander(point, from));
+          // A standing fox keeps its mood idle but still turns its head and body toward a nearby walker, rather than standing side-on to them.
+          if (isFox(animal.kind) && !walking && animal.wander && distance < 14) { animal.wander.facing = Math.atan2(-away.x, -away.z); animal.wander.turnAt = this.elapsed + 1; }
           // A hare never swivels on the spot like a statue: a turn of any size is made with little hops.
           if (animal.kind === 'hare' && !walking && Math.abs((animal.mesh.userData.turnRemaining as number | undefined) ?? 0) > 0.2) walking = true;
         }
@@ -3901,7 +3987,7 @@ export class ForestWorld {
     for (const animal of this.mountainSnakes.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
     // Desert snakes: harmless whip snakes and sand boas; venomous cobras, sand vipers and Halys pit vipers.
     const sandy = (x: number, z: number) => inDesertRect(x, z, 8) && desertAmount(x, z) > 0.85;
-    this.desertSnakes = new SnakeLife(this.scene, field, randomGenerator(this.runSeed + 5507), props, {
+    this.desertSnakes = new SnakeLife(this.scene, { ...field, ground: terrainGround }, randomGenerator(this.runSeed + 5507), props, {
       counts: desertSnakePopulation, walkable: sandy,
       spot: random => {
         for (let attempt = 0; attempt < 200; attempt++) { const x = desert.x0 + 20 + random() * (desert.x1 - desert.x0 - 40), z = desert.z0 + 12 + random() * (desert.z1 - desert.z0 - 24); if (sandy(x, z)) return { x, z }; }
@@ -3912,7 +3998,7 @@ export class ForestWorld {
     for (const animal of this.desertSnakes.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
     // Savanna snakes: the same cobras and sand vipers (stand-ins for mambas and puff adders) and whip snakes, in the dry grass away from the water holes.
     const veld = (x: number, z: number) => inSavannaRect(x, z, 10) && savannaHoleAt(x, z) < 0;
-    this.savannaSnakes = new SnakeLife(this.scene, field, randomGenerator(this.runSeed + 5611), props, {
+    this.savannaSnakes = new SnakeLife(this.scene, { ...field, ground: terrainGround }, randomGenerator(this.runSeed + 5611), props, {
       counts: { ...desertSnakePopulation, 'whip-snake': 3, 'sand-boa': 0, cobra: 4, 'sand-viper': 3, halys: 0 }, walkable: veld,
       spot: random => {
         for (let attempt = 0; attempt < 200; attempt++) { const x = savanna.x0 + 20 + random() * (savanna.x1 - savanna.x0 - 40), z = savanna.z0 + 20 + random() * (savanna.z1 - savanna.z0 - 40); if (veld(x, z)) return { x, z }; }

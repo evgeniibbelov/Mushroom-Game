@@ -76,6 +76,7 @@ export function createAardvark(seed = 1): AardvarkRig {
     for (let nail = 0; nail < (front ? 4 : 4); nail++) { const spread = (nail - 1.5) * 0.034; const c = new THREE.Mesh(new THREE.ConeGeometry(0.012, front ? 0.07 : 0.05, 6).rotateX(Math.PI / 2), claw); c.position.set(spread, -0.012, front ? 0.13 : 0.15); c.scale.set(1, front ? 1.3 : 1, 1); claws.add(c); }
     legs.push({ pivot, front, side, claws });
   }
+  root.scale.z = 0.72;
   root.userData.aardvark = true;
   return { root, body, neck, head, snout, tongue, ears, tail, legs, stand, length: 1.7, reach: 0.5 + 0.22 + 0.14 + 0.335 + 0.2 };
 }

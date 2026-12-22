@@ -31,7 +31,7 @@ describe('hedgehog model', () => {
       const mesh = createHedgehog(juvenile), rig = mesh.userData.hedgehog as HedgehogRig;
       expect(rig.legs).toHaveLength(4);
       expect(rig.coat.mesh.count).toBe(juvenile ? 640 : 1000);
-      expect(rig.model.scale.x).toBe(juvenile ? 0.56 : 1);
+      expect(rig.model.scale.x).toBe(juvenile ? 0.44 : 0.78);
     }
   });
 

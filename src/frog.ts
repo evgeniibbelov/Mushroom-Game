@@ -13,9 +13,9 @@ import { frogCallLength, frogPulseGap, frogPulseStart } from './frog-voice';
  * Edible frogs (Pelophylax esculentus, Wasserfrosch): green with dark spots, a pale green stripe down the back, tan folds along the sides,
  * golden eyes with a horizontal pupil and a pair of balloon-like vocal sacs at the corners of the mouth. Built in metres, facing +z, about 8 cm long.
  */
-export const frogScale = 1.6;
+export const frogScale = 1.15;
 /** Mirror animalRules.frog in wildlife.ts (a test keeps them equal; importing would be circular). */
-export const frogAlertDistance = 7.5, frogFleeDistance = 1, frogSafeDistance = 10;
+export const frogAlertDistance = 6, frogFleeDistance = 1, frogSafeDistance = 8.5;
 export const frogPopulation = 20;
 
 const lobe = (x: number, power = 1) => Math.max(0, Math.sin(Math.PI * Math.min(1, Math.max(0, x)))) ** power;

@@ -35,6 +35,8 @@ export interface BerrySpecies {
   centre: number;
   /** Size of the whole plant and its fruit relative to the template. */
   plantScale?: number;
+  /** Plants that come in several sizes: one template per size (small to large), the chance of each, and the aiming sphere's growth with it. The fruit count follows the template. */
+  sizes?: { chance: number; grow: number }[];
   /** Least distance between patches. */
   spacing?: number;
   roughness: number;
@@ -78,6 +80,9 @@ export interface BerryPlant {
   z: number;
   yaw: number;
   scale: number;
+  /** Which size template of a multi-size kind this plant uses, and how much larger its aiming sphere is. */
+  variant?: number;
+  grow?: number;
   slots: BerrySlot[];
 }
 
@@ -204,14 +209,14 @@ const hangingTilt = (random: () => number) => new THREE.Quaternion().setFromEule
 const uprightTilt = (random: () => number) => new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI + (random() - 0.5) * 0.3, random() * Math.PI * 2, (random() - 0.5) * 0.3));
 
 /** Builds the shape of one plant, standing at the origin and facing +y. Sizes are in metres, taken from field measurements and the reference photographs. */
-export function buildPlantTemplate(kind: BerryKind): PlantTemplate {
-  const species = berrySpecies[kind], random = sequence(kind.length * 7919 + kind.charCodeAt(0) * 104729 + kind.charCodeAt(3) * 31);
+export function buildPlantTemplate(kind: BerryKind, variant = 0): PlantTemplate {
+  const species = berrySpecies[kind], random = sequence(kind.length * 7919 + kind.charCodeAt(0) * 104729 + kind.charCodeAt(3) * 31 + variant * 6151);
   const plant = new PlantBuilder(species, random);
   const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
   const around = (index: number, count: number) => (index / count) * Math.PI * 2 + (random() - 0.5) * 0.5;
   const hang = () => hangingTilt(random);
   if (zoneKinds.includes(kind)) {
-    buildDryPlant(kind as DryKind, plant, random);
+    buildDryPlant(kind as DryKind, plant, random, variant);
   } else if (kind === 'blueberry') {
     // Many upright, green, angular twigs 25-40 cm tall, with alternate light-green leaves and nodding berries in the leaf axils.
     for (let stem = 0; stem < 9; stem++) {
@@ -488,8 +493,8 @@ export class BerryField {
   /** Every berry on every edible plant, picked or not: the HUD's total to gather. */
   get edibleTotal(): number { return this.plants.reduce((sum, plant) => sum + (berrySpecies[plant.kind].edible ? plant.slots.length : 0), 0); }
   readonly group = new THREE.Group();
-  private readonly templates = new Map<BerryKind, PlantTemplate>();
-  private readonly bodies = new Map<BerryKind, THREE.InstancedMesh[]>();
+  private readonly templates = new Map<BerryKind, PlantTemplate[]>();
+  private readonly bodies = new Map<string, THREE.InstancedMesh[]>();
   private readonly berries = new Map<BerryKind, THREE.InstancedMesh>();
   private readonly ground: (x: number, z: number) => number;
   private readonly allowed: (x: number, z: number, kind: BerryKind, anywhere?: boolean) => boolean;
@@ -503,22 +508,24 @@ export class BerryField {
   constructor(ground: (x: number, z: number) => number, allowed: (x: number, z: number, kind: BerryKind, anywhere?: boolean) => boolean, anchors: (kind: BerryKind) => { x: number; z: number }[] | undefined = () => undefined, extra?: BerryExtra) {
     this.ground = ground; this.allowed = allowed; this.anchors = anchors; this.extra = extra;
     for (const kind of berryKinds) {
-      const species = berrySpecies[kind], template = buildPlantTemplate(kind);
-      this.templates.set(kind, template);
+      const species = berrySpecies[kind], variants = (species.sizes ?? [{ chance: 1, grow: 1 }]).map((_, variant) => buildPlantTemplate(kind, variant));
+      this.templates.set(kind, variants);
       const plants = ((extra?.zones?.[kind]?.patches ?? species.patches) + (extra?.patches[kind] ?? 0) + (extra?.lake?.patches[kind] ?? 0) + (extra?.trail?.kind === kind ? extra.trail.patches : 0)) * species.plants[1];
       this.capacity.set(kind, plants);
       const map = species.texture ? loadLeafTexture(species.texture) : undefined;
       const leafMaterial = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: species.texture ? 0.62 : 0.85, side: THREE.DoubleSide });
       const stemMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
-      const meshes: THREE.InstancedMesh[] = [];
-      for (const [geometry, material] of [[template.leaves, leafMaterial], [template.stems, stemMaterial]] as const) {
-        if (!geometry) continue;
-        const body = new THREE.InstancedMesh(geometry, material, plants);
-        body.castShadow = true; body.receiveShadow = true; body.frustumCulled = false; body.count = 0; body.name = `berry-plants-${kind}`;
-        meshes.push(body); this.group.add(body);
-      }
-      this.bodies.set(kind, meshes);
-      const fruit = new THREE.InstancedMesh(buildBerryGeometry(kind), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: species.roughness }), Math.max(1, plants * template.slots.length));
+      variants.forEach((template, variant) => {
+        const meshes: THREE.InstancedMesh[] = [];
+        for (const [geometry, material] of [[template.leaves, leafMaterial], [template.stems, stemMaterial]] as const) {
+          if (!geometry) continue;
+          const body = new THREE.InstancedMesh(geometry, material, plants);
+          body.castShadow = true; body.receiveShadow = true; body.frustumCulled = false; body.count = 0; body.name = `berry-plants-${kind}`;
+          meshes.push(body); this.group.add(body);
+        }
+        this.bodies.set(`${kind}:${variant}`, meshes);
+      });
+      const fruit = new THREE.InstancedMesh(buildBerryGeometry(kind), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: species.roughness }), Math.max(1, plants * Math.max(...variants.map(template => template.slots.length))));
       fruit.castShadow = false; fruit.frustumCulled = false; fruit.count = 0; fruit.name = `berries-${kind}`;
       fruit.setColorAt(0, new THREE.Color('#ffffff'));
       this.berries.set(kind, fruit); this.group.add(fruit);
@@ -529,7 +536,7 @@ export class BerryField {
   scatter(random: () => number): void {
     this.plants.length = 0;
     for (const kind of berryKinds) {
-      const species = berrySpecies[kind], template = this.templates.get(kind)!;
+      const species = berrySpecies[kind], template = this.templates.get(kind)![0];
       const anchors = this.anchors(kind);
       if (anchors) {
         // Plants that grow on fixed spots, such as cloudberries on the bog's moss hummocks.
@@ -624,26 +631,29 @@ export class BerryField {
     this.refresh();
   }
 
-  private plant(kind: BerryKind, x: number, z: number, random: () => number, template: PlantTemplate): BerryPlant {
-    const species = berrySpecies[kind], yaw = random() * Math.PI * 2, scale = (0.85 + random() * 0.35) * (species.plantScale ?? 1);
+  private plant(kind: BerryKind, x: number, z: number, random: () => number, _template: PlantTemplate): BerryPlant {
+    const species = berrySpecies[kind];
+    let variant = 0;
+    if (species.sizes) { let roll = random() * species.sizes.reduce((sum, size) => sum + size.chance, 0); while (variant < species.sizes.length - 1 && roll >= species.sizes[variant].chance) roll -= species.sizes[variant++].chance; }
+    const template = this.templates.get(kind)![variant], yaw = random() * Math.PI * 2, scale = (0.85 + random() * 0.35) * (species.plantScale ?? 1);
     const y = this.ground(x, z);
     const transform = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(scale, scale, scale));
-    const wanted = species.berries[0] + Math.floor(random() * (species.berries[1] - species.berries[0] + 1));
+    const wanted = species.sizes ? Math.ceil(template.slots.length * (0.75 + random() * 0.25)) : species.berries[0] + Math.floor(random() * (species.berries[1] - species.berries[0] + 1));
     const order = template.slots.map((_, index) => index).sort(() => random() - 0.5).slice(0, wanted);
     const slots = order.map(index => ({ position: template.slots[index].position.clone().applyMatrix4(transform), rotation: template.slots[index].rotation.clone(), picked: false, index: 0 }));
-    return { kind, x, z, yaw, scale, slots };
+    return { kind, x, z, yaw, scale, variant, grow: species.sizes?.[variant].grow ?? 1, slots };
   }
 
   /** Rewrites every instance matrix from the plant list. */
   private refresh(): void {
-    const counts = new Map<BerryKind, number>(), fruitCounts = new Map<BerryKind, number>();
+    const counts = new Map<string, number>(), fruitCounts = new Map<BerryKind, number>();
     const colour = new THREE.Color();
     for (const plant of this.plants) {
-      const species = berrySpecies[plant.kind], slot = counts.get(plant.kind) ?? 0;
+      const species = berrySpecies[plant.kind], key = `${plant.kind}:${plant.variant ?? 0}`, slot = counts.get(key) ?? 0;
       if (slot >= this.capacity.get(plant.kind)!) continue;
       this.matrix.compose(new THREE.Vector3(plant.x, this.ground(plant.x, plant.z), plant.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), plant.yaw), new THREE.Vector3(plant.scale, plant.scale, plant.scale));
-      for (const body of this.bodies.get(plant.kind)!) body.setMatrixAt(slot, this.matrix);
-      counts.set(plant.kind, slot + 1);
+      for (const body of this.bodies.get(key)!) body.setMatrixAt(slot, this.matrix);
+      counts.set(key, slot + 1);
       const fruit = this.berries.get(plant.kind)!;
       for (const berry of plant.slots) {
         const index = fruitCounts.get(plant.kind) ?? 0;
@@ -656,7 +666,7 @@ export class BerryField {
         fruitCounts.set(plant.kind, index + 1);
       }
     }
-    for (const [kind, meshes] of this.bodies) for (const body of meshes) { body.count = counts.get(kind) ?? 0; body.instanceMatrix.needsUpdate = true; }
+    for (const [key, meshes] of this.bodies) for (const body of meshes) { body.count = counts.get(key) ?? 0; body.instanceMatrix.needsUpdate = true; }
     for (const [kind, fruit] of this.berries) {
       fruit.count = fruitCounts.get(kind) ?? 0;
       fruit.instanceMatrix.needsUpdate = true;
@@ -671,11 +681,11 @@ export class BerryField {
     for (const plant of this.plants) {
       if (!plant.slots.some(slot => !slot.picked)) continue;
       const species = berrySpecies[plant.kind];
-      toPlant.set(plant.x - origin.x, this.ground(plant.x, plant.z) + species.centre * plant.scale - origin.y, plant.z - origin.z);
+      toPlant.set(plant.x - origin.x, this.ground(plant.x, plant.z) + species.centre * plant.scale * (plant.grow ?? 1) - origin.y, plant.z - origin.z);
       const along = toPlant.dot(direction);
       if (along < 0.15 || along > far) continue;
       const miss = Math.sqrt(Math.max(0, toPlant.lengthSq() - along * along));
-      if (miss > species.reach * plant.scale) continue;
+      if (miss > species.reach * plant.scale * (plant.grow ?? 1)) continue;
       if (!best || along < best.distance) best = { plant, distance: along };
     }
     return best;

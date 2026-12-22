@@ -219,12 +219,17 @@ const kinds: Record<SavannaQuad, Kind> = {
 };
 export const savannaQuadKinds = Object.keys(kinds) as readonly SavannaQuad[];
 
+/** The scans are normalised by shoulder height, so heavy, long-backed animals come out short-bodied; this lengthens the body (forward axis only) to the real proportions. */
+const bodyStretch: Partial<Record<SavannaQuad, number>> = {
+  elephant: 1.3, 'elephant-calf': 1.15, rhino: 1.35, buffalo: 1.3, hippo: 1.28, 'hippo-calf': 1.2,
+  zebra: 1.1, lion: 1.12, lioness: 1.1, 'lion-cub': 1.08, cheetah: 1.2, leopard: 1.08,
+};
 const scaleOf = (kind: SavannaQuad): number => { const k = kinds[kind], spec = savannaSpecs[k.mesh]; return k.metres / spec[k.by]; };
 
 /** Standing size in metres: shoulder height, body length and head-top height. */
 export const savannaQuadInfo = Object.fromEntries(savannaQuadKinds.map(kind => {
   const k = kinds[kind], spec = savannaSpecs[k.mesh], scale = scaleOf(kind);
-  return [kind, { shoulder: spec.back * scale, length: (spec.span ?? 1.9) * scale, headHeight: spec.top * scale }];
+  return [kind, { shoulder: spec.back * scale, length: (spec.span ?? 1.9) * scale * (bodyStretch[kind] ?? 1), headHeight: spec.top * scale }];
 })) as Record<SavannaQuad, { shoulder: number; length: number; headHeight: number }>;
 
 const sources: Partial<Record<Mesh, PhotoSource>> = {};
@@ -255,6 +260,6 @@ export function createSavannaQuad(kind: SavannaQuad): Quadruped | undefined {
   const material = source.material.clone();
   if (k.tint) material.color.multiply(new THREE.Color(k.tint));
   const rig = buildSkinned(savannaSpecs[k.mesh], { geometry: source.geometry, material }, scaleOf(kind), { cacheKey: kind });
-  if (rig) rig.root.name = kind;
+  if (rig) { rig.root.name = kind; rig.root.scale.z = bodyStretch[kind] ?? 1; }
   return rig;
 }

@@ -347,22 +347,22 @@ export function buildSkinned(spec: Spec, source: PhotoSource, size: number, opti
 }
 
 export function createPhotoArgali(lamb: boolean): Quadruped | undefined {
-  const rig = build('argali', lamb ? 0.5 : 0.95, { smallHorns: lamb });
+  const rig = build('argali', lamb ? 0.45 : 0.85, { smallHorns: lamb });
   if (rig) rig.root.name = lamb ? 'Argali lamb' : 'Argali';
   return rig;
 }
 export function createPhotoLynx(kitten: boolean): Quadruped | undefined {
-  const rig = build('lynx', kitten ? 0.47 : 0.8);
+  const rig = build('lynx', kitten ? 0.38 : 0.65);
   if (rig) rig.root.name = kitten ? 'Lynx kitten' : 'Lynx';
   return rig;
 }
 export function createPhotoSaiga(calf: boolean): Quadruped | undefined {
   const rig = build('saiga', calf ? 0.28 : 0.47);
-  if (rig) rig.root.name = calf ? 'Saiga calf' : 'Saiga';
+  if (rig) { rig.root.name = calf ? 'Saiga calf' : 'Saiga'; rig.root.scale.z = calf ? 1.3 : 1.4; }
   return rig;
 }
 export function createPhotoSnowLeopard(): Quadruped | undefined {
-  const rig = build('snow-leopard', 0.85);
+  const rig = build('snow-leopard', 0.62);
   if (rig) rig.root.name = 'Snow leopard';
   return rig;
 }

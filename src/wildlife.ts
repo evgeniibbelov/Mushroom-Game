@@ -40,11 +40,11 @@ import { language } from './i18n';
 
 export type RemoteAnimalKind = 'wolf' | 'bear';
 export const birdSpecies = {
-  blackbird: { english: 'Common blackbird', russian: 'Чёрный дрозд', body: '#252724', breast: '#292b27', wing: '#33352f', beak: '#d49a33', size: 1.6 },
-  robin: { english: 'European robin', russian: 'Зарянка', body: '#88775c', breast: '#c76f37', wing: '#76654e', beak: '#38382b', size: 1.25 },
-  'great-tit': { english: 'Great tit', russian: 'Большая синица', body: '#788050', breast: '#dfcf62', wing: '#596763', beak: '#393d32', size: 1.2 },
-  jay: { english: 'Eurasian jay', russian: 'Сойка', body: '#b79383', breast: '#ccb3a1', wing: '#75645d', beak: '#41433c', size: 2.0 },
-  woodpecker: { english: 'Great spotted woodpecker', russian: 'Большой пёстрый дятел', body: '#30342f', breast: '#e0decb', wing: '#252b29', beak: '#63695e', size: 1.8 },
+  blackbird: { english: 'Common blackbird', russian: 'Чёрный дрозд', body: '#252724', breast: '#292b27', wing: '#33352f', beak: '#d49a33', size: 0.65 },
+  robin: { english: 'European robin', russian: 'Зарянка', body: '#88775c', breast: '#c76f37', wing: '#76654e', beak: '#38382b', size: 0.5 },
+  'great-tit': { english: 'Great tit', russian: 'Большая синица', body: '#788050', breast: '#dfcf62', wing: '#596763', beak: '#393d32', size: 0.48 },
+  jay: { english: 'Eurasian jay', russian: 'Сойка', body: '#b79383', breast: '#ccb3a1', wing: '#75645d', beak: '#41433c', size: 0.85 },
+  woodpecker: { english: 'Great spotted woodpecker', russian: 'Большой пёстрый дятел', body: '#30342f', breast: '#e0decb', wing: '#252b29', beak: '#63695e', size: 0.62 },
 };
 export type FoxKind = 'red-fox' | 'dark-fox';
 export type HedgehogKind = 'hedgehog' | 'hedgehog-juvenile';
@@ -165,17 +165,17 @@ export const animalRules: Record<AnimalKind, { name: string; alert: number; flee
   rodent: { name: 'Waldnager', alert: 5, flee: 2.5, safe: 10, speed: 2.4 },
   elk: { name: 'Elch', alert: 18, flee: 9, safe: 32, speed: 6.4 },
   'elk-calf': { name: 'Elchkalb', alert: 15, flee: 8, safe: 28, speed: 6.8 },
-  'red-fox': { name: 'Rotfuchs', alert: 0, flee: 6.5, safe: 26, speed: 7.4 },
-  'dark-fox': { name: 'Dunkler Fuchs', alert: 0, flee: 6.5, safe: 26, speed: 7.4 },
+  'red-fox': { name: 'Rotfuchs', alert: 0, flee: 5.5, safe: 22, speed: 7.4 },
+  'dark-fox': { name: 'Dunkler Fuchs', alert: 0, flee: 5.5, safe: 22, speed: 7.4 },
   wolf: { name: 'Wolf', alert: 16, flee: 8, safe: 0, speed: 0 },
   bear: { name: 'Brown bear', alert: 18, flee: 9, safe: 0, speed: 0 },
-  hedgehog: { name: 'Igel', alert: 6, flee: 1, safe: 7.5, speed: 0.55 },
-  'hedgehog-juvenile': { name: 'Jungigel', alert: 6, flee: 1, safe: 7.5, speed: 0.42 },
-  tortoise: { name: 'Landschildkröte', alert: 8, flee: 4, safe: 11, speed: 0.5 },
-  'pond-turtle': { name: 'Sumpfschildkröte', alert: 8, flee: 4, safe: 11, speed: 0.3 },
+  hedgehog: { name: 'Igel', alert: 5, flee: 1, safe: 6.5, speed: 0.55 },
+  'hedgehog-juvenile': { name: 'Jungigel', alert: 4.5, flee: 1, safe: 6, speed: 0.42 },
+  tortoise: { name: 'Landschildkröte', alert: 6, flee: 3, safe: 9, speed: 0.5 },
+  'pond-turtle': { name: 'Sumpfschildkröte', alert: 6, flee: 3, safe: 9, speed: 0.3 },
   // Beavers tolerate a quiet watcher beyond a few strides, so the walker can see them work; closer than `flee` they slap the water and dive.
   beaver: { name: 'Biber', alert: 5.5, flee: 3.2, safe: 9, speed: 0.9 },
-  frog: { name: 'Wasserfrosch', alert: 7.5, flee: 1, safe: 10, speed: 1.8 },
+  frog: { name: 'Wasserfrosch', alert: 6, flee: 1, safe: 8.5, speed: 1.8 },
   'grass-snake': { name: 'Ringelnatter', alert: 5, flee: 3, safe: 14, speed: 0.5 },
   'smooth-snake': { name: 'Schlingnatter', alert: 5, flee: 3, safe: 14, speed: 0.9 },
   adder: { name: 'Kreuzotter', alert: 5, flee: 3, safe: 14, speed: 0.7 },
@@ -184,17 +184,17 @@ export const animalRules: Record<AnimalKind, { name: string; alert: number; flee
   cobra: { name: 'Zentralasiatische Kobra', alert: 5, flee: 3, safe: 14, speed: 0.8 },
   'sand-viper': { name: 'Sandrasselotter', alert: 5, flee: 3, safe: 14, speed: 0.9 },
   halys: { name: 'Halys-Grubenotter', alert: 5, flee: 3, safe: 14, speed: 0.6 },
-  squirrel: { name: 'Red squirrel', alert: 9, flee: 3.5, safe: 23, speed: 3.2 },
-  blackbird: { name: 'Common blackbird', alert: 8, flee: 4, safe: 16, speed: 7 },
-  robin: { name: 'European robin', alert: 6.5, flee: 3.5, safe: 14, speed: 6 },
-  'great-tit': { name: 'Great tit', alert: 7, flee: 4, safe: 15, speed: 7 },
-  jay: { name: 'Eurasian jay', alert: 10, flee: 6, safe: 20, speed: 8 },
-  woodpecker: { name: 'Great spotted woodpecker', alert: 9, flee: 5, safe: 18, speed: 7.5 },
-  argali: { name: 'Archar', alert: 16, flee: 7, safe: 30, speed: 7 },
-  'argali-lamb': { name: 'Archar-Lamm', alert: 14, flee: 6, safe: 28, speed: 6.5 },
-  lynx: { name: 'Luchs', alert: 14, flee: 6, safe: 30, speed: 7.6 },
-  'lynx-kitten': { name: 'Luchskater', alert: 11, flee: 5, safe: 26, speed: 6 },
-  'snow-leopard': { name: 'Schneeleopard', alert: 18, flee: 8, safe: 34, speed: 8.5 },
+  squirrel: { name: 'Red squirrel', alert: 7.5, flee: 3, safe: 20, speed: 3.2 },
+  blackbird: { name: 'Common blackbird', alert: 6, flee: 3, safe: 13, speed: 7 },
+  robin: { name: 'European robin', alert: 4.5, flee: 2.5, safe: 11, speed: 6 },
+  'great-tit': { name: 'Great tit', alert: 4.5, flee: 2.5, safe: 11, speed: 7 },
+  jay: { name: 'Eurasian jay', alert: 8, flee: 4.5, safe: 16, speed: 8 },
+  woodpecker: { name: 'Great spotted woodpecker', alert: 7, flee: 4, safe: 15, speed: 7.5 },
+  argali: { name: 'Archar', alert: 14, flee: 6.5, safe: 28, speed: 7 },
+  'argali-lamb': { name: 'Archar-Lamm', alert: 12, flee: 5.5, safe: 26, speed: 6.5 },
+  lynx: { name: 'Luchs', alert: 12, flee: 5.5, safe: 27, speed: 7.6 },
+  'lynx-kitten': { name: 'Luchskater', alert: 9, flee: 4, safe: 22, speed: 6 },
+  'snow-leopard': { name: 'Schneeleopard', alert: 14, flee: 6.5, safe: 30, speed: 8.5 },
   'bactrian-camel': { name: 'Trampeltier', alert: 0, flee: 0, safe: 0, speed: 1.6 },
   'bactrian-calf': { name: 'Trampeltier-Fohlen', alert: 0, flee: 0, safe: 0, speed: 2 },
   dromedary: { name: 'Dromedar', alert: 0, flee: 0, safe: 0, speed: 1.6 },
@@ -202,7 +202,7 @@ export const animalRules: Record<AnimalKind, { name: string; alert: number; flee
   'scorpion-large': { name: 'Gelber Skorpion', alert: 0, flee: 0, safe: 0, speed: 0.2 },
   scorpion: { name: 'Skorpion', alert: 0, flee: 0, safe: 0, speed: 0.15 },
   'scorpion-small': { name: 'Kleiner Skorpion', alert: 0, flee: 0, safe: 0, speed: 0.1 },
-  monitor: { name: 'Wüstenwaran', alert: 14, flee: 7, safe: 24, speed: 4.2 },
+  monitor: { name: 'Wüstenwaran', alert: 11, flee: 6, safe: 20, speed: 4.2 },
   agama: { name: 'Steppenagame', alert: 7, flee: 3.5, safe: 14, speed: 3.4 },
   tarantula: { name: 'Tarantel', alert: 4, flee: 1.6, safe: 8, speed: 1.1 },
   scarab: { name: 'Pillendreher', alert: 0, flee: 0, safe: 0, speed: 0.07 },
@@ -211,7 +211,7 @@ export const animalRules: Record<AnimalKind, { name: string; alert: number; flee
   saiga: { name: 'Saiga', alert: 48, flee: 30, safe: 75, speed: 9.2 },
   'saiga-calf': { name: 'Saiga-Kalb', alert: 42, flee: 26, safe: 70, speed: 8 },
   'little-suslik': { name: 'Zwergziesel', alert: 14, flee: 8, safe: 22, speed: 5.4 },
-  'steppe-marmot': { name: 'Steppenmurmeltier', alert: 24, flee: 13, safe: 34, speed: 4.6 },
+  'steppe-marmot': { name: 'Steppenmurmeltier', alert: 20, flee: 10, safe: 30, speed: 4.6 },
   bustard: { name: 'Großtrappe', alert: 40, flee: 25, safe: 60, speed: 6.2 },
   'grey-heron': { name: 'Graureiher', alert: 22, flee: 12, safe: 40, speed: 0 },
   'great-egret': { name: 'Silberreiher', alert: 22, flee: 12, safe: 40, speed: 0 },
@@ -374,7 +374,7 @@ function createDetailedAnimal(kind: Exclude<AnimalKind, 'rodent' | 'slug' | 'ora
 export function createAnimal(kind: Exclude<AnimalKind, 'rodent'>, variant: ElkVariant = {}): THREE.Group {
   const animal = new THREE.Group();
   animal.name = animalRules[kind].name;
-  if (kind === 'tortoise') return createTortoise();
+  if (kind === 'tortoise') { const tortoise = createTortoise(); tortoise.scale.setScalar(0.75); return tortoise; }
   if (isHedgehog(kind)) return createHedgehog(kind === 'hedgehog-juvenile');
   if (kind === 'pond-turtle') { animal.add(createTurtle()); return animal; }
   if (kind === 'beaver') { animal.add(createBeaver()); return animal; }
@@ -406,6 +406,7 @@ export function createAnimal(kind: Exclude<AnimalKind, 'rodent'>, variant: ElkVa
     parent.add(mesh);
   };
   if (isSlug(kind)) {
+    animal.scale.setScalar(0.6);
     ellipsoid(animal, [0, 0.027, 0], [0.026, 0.025, 0.105]);
     ellipsoid(animal, [0, 0.035, 0.055], [0.023, 0.023, 0.035]);
     ellipsoid(animal, [0, 0.012, -0.035], [0.028, 0.009, 0.095], pale);
@@ -418,7 +419,7 @@ export function createAnimal(kind: Exclude<AnimalKind, 'rodent'>, variant: ElkVa
   return animal;
 }
 
-export const idleWanderRules: Partial<Record<AnimalKind, { speed: number; radius: number; graze: boolean; grazeChance?: number; walkChance?: number }>> = {
+export const idleWanderRules: Partial<Record<AnimalKind, { speed: number; radius: number; graze: boolean; grazeChance?: number; walkChance?: number; roam?: boolean }>> = {
   hare: { speed: 0.9, radius: 8, graze: true, grazeChance: 0.5, walkChance: 0.9 },
   'red-deer': { speed: 0.82, radius: 14, graze: true, grazeChance: 0.45, walkChance: 1 },
   elk: { speed: 0.85, radius: 15, graze: true, grazeChance: 0.45, walkChance: 1 },
@@ -429,8 +430,8 @@ export const idleWanderRules: Partial<Record<AnimalKind, { speed: number; radius
   'boar-piglet': { speed: 1.1, radius: 2.4, graze: true, grazeChance: 0.5, walkChance: 1 },
   rodent: { speed: 0.55, radius: 4, graze: false },
   squirrel: { speed: 1, radius: 4, graze: false },
-  'red-fox': { speed: 1.15, radius: 14, graze: true, grazeChance: 0.62, walkChance: 0.9 },
-  'dark-fox': { speed: 1.15, radius: 14, graze: true, grazeChance: 0.62, walkChance: 0.9 },
+  'red-fox': { speed: 1.15, radius: 14, graze: true, grazeChance: 0.62, walkChance: 0.9, roam: true },
+  'dark-fox': { speed: 1.15, radius: 14, graze: true, grazeChance: 0.62, walkChance: 0.9, roam: true },
 };
 // How far the neck (and the skull relative to the neck) bows while an animal feeds.
 const grazePose: Partial<Record<AnimalKind, { neck: number; skull: number; drop: number; reach: number }>> = {
@@ -478,8 +479,17 @@ export function advanceIdleWander(animal: AnimalInstance, elapsed: number, delta
   if (elapsed >= wander.until) {
     // Never stand around for more than two pauses in a row.
     if (wander.mode !== 'walk' && (wander.stills >= 2 || random() < (rule.walkChance ?? 0.75))) {
-      const angle = random() * Math.PI * 2, distance = rule.radius * (0.3 + random() * 0.7);
-      wander.target.set(animal.home.x + Math.sin(angle) * distance, position.y, animal.home.z + Math.cos(angle) * distance);
+      // Roaming animals drift their home along with them and pick a target whose straight path is clear (no stream or obstacle in the way), so they do not circle one spot.
+      if (rule.roam) animal.home.lerp(position, 0.8);
+      const tries = rule.roam ? 16 : 1;
+      for (let attempt = 0; attempt < tries; attempt++) {
+        const angle = random() * Math.PI * 2, distance = rule.roam ? (attempt < 8 ? rule.radius * (0.6 + random() * 0.4) : 2.5 + random() * 3) : rule.radius * (0.3 + random() * 0.7);
+        wander.target.set(animal.home.x + Math.sin(angle) * distance, position.y, animal.home.z + Math.cos(angle) * distance);
+        if (!rule.roam) break;
+        let clear = true;
+        for (let step = 1; step <= 6 && clear; step++) clear = !blocked(new THREE.Vector3(THREE.MathUtils.lerp(position.x, wander.target.x, step / 6), position.y, THREE.MathUtils.lerp(position.z, wander.target.z, step / 6)));
+        if (clear) break;
+      }
       wander.mode = 'walk'; wander.until = elapsed + 40; wander.stills = 0;
     } else {
       wander.mode = rule.graze && wander.mode === 'rest' ? 'graze' : 'rest'; wander.stills++;
@@ -502,8 +512,10 @@ export function advanceIdleWander(animal: AnimalInstance, elapsed: number, delta
     return false;
   }
   toTarget.divideScalar(remaining);
-  const candidate = position.clone().addScaledVector(toTarget, rule.speed * delta);
-  if (blocked(candidate)) { wander.mode = 'rest'; wander.until = elapsed + 1.5 + random() * 2.5; wander.stills = 1; return false; }
+  // Roamers ease into the walk: they slow while the body is still swinging round toward the target instead of sliding sideways or snapping about.
+  const pace = rule.roam ? THREE.MathUtils.clamp(Math.cos(wrapPi(Math.atan2(toTarget.x, toTarget.z) - animal.mesh.rotation.y)), 0.2, 1) : 1;
+  const candidate = position.clone().addScaledVector(toTarget, rule.speed * delta * pace);
+  if (blocked(candidate)) { wander.mode = 'rest'; wander.until = elapsed + 1.5 + random() * 2.5; wander.stills = rule.roam ? 2 : 1; return false; }
   position.x = candidate.x; position.z = candidate.z;
   turnAnimal(animal, Math.atan2(toTarget.x, toTarget.z), delta);
   return true;

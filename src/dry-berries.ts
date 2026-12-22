@@ -12,7 +12,7 @@ export type DryZone = 'desert' | 'savanna' | 'steppe';
 
 export const drySpecies: Record<DryKind, BerrySpecies> = {
   caper: { english: 'Caper bush', russian: 'Каперсы', latin: 'Capparis spinosa', edible: true, berry: '#7d9648', leaf: '#6f9a58', leafStyle: 'oval', shape: 'round', stretch: 1.55, marks: ['stalk', 'crown'], patches: 10, plants: [2, 3], berries: [4, 8], size: 0.0105, grams: 3, reach: 0.34, centre: 0.14, spacing: 5, roughness: 0.5, habitats: ['desert'] },
-  pricklypear: { english: 'Prickly pear', russian: 'Опунция', latin: 'Opuntia ficus-indica', edible: true, berry: '#a8203f', leaf: '#6f9a4a', leafStyle: 'lance', shape: 'round', stretch: 1.4, upright: true, bloom: { color: '#d9822c', amount: 0.4 }, marks: ['scar', 'glochids'], patches: 9, plants: [2, 3], berries: [3, 6], size: 0.02, grams: 70, reach: 0.34, centre: 0.2, spacing: 6, roughness: 0.55, habitats: ['desert'] },
+  pricklypear: { english: 'Prickly pear', russian: 'Опунция', latin: 'Opuntia ficus-indica', edible: true, berry: '#a8203f', leaf: '#6f9a4a', leafStyle: 'lance', shape: 'round', stretch: 1.4, upright: true, bloom: { color: '#d9822c', amount: 0.4 }, marks: ['scar', 'glochids'], patches: 9, plants: [1, 2], berries: [3, 6], sizes: [{ chance: 0.4, grow: 0.8 }, { chance: 0.38, grow: 1.5 }, { chance: 0.22, grow: 2.4 }], size: 0.02, grams: 70, reach: 0.4, centre: 0.3, spacing: 8, roughness: 0.55, habitats: ['desert'] },
   goji: { english: 'Goji (wolfberry)', russian: 'Дереза (годжи)', latin: 'Lycium barbarum', edible: true, berry: '#d5311d', leaf: '#85a763', leafStyle: 'lance', shape: 'round', stretch: 1.6, marks: ['calyx'], patches: 7, plants: [3, 4], berries: [8, 14], size: 0.0058, grams: 1.2, reach: 0.4, centre: 0.3, spacing: 5, roughness: 0.3, habitats: ['desert'] },
   tsamma: { english: 'Tsamma melon', russian: 'Тсама (дикий арбуз)', latin: 'Citrullus amarus', edible: true, berry: '#a9c46c', leaf: '#5f8f3a', leafStyle: 'lobed', shape: 'round', stretch: 0.95, stripes: { count: 10, color: '#4c7a2e', amount: 0.85 }, marks: ['stalk'], patches: 16, plants: [2, 3], berries: [2, 4], size: 0.04, grams: 150, reach: 0.4, centre: 0.06, spacing: 5, roughness: 0.4, habitats: ['savanna'] },
   numnum: { english: 'Num-num', russian: 'Карисса (нум-нум)', latin: 'Carissa bispinosa', edible: true, berry: '#b1172b', leaf: '#4f8a3f', leafStyle: 'oval', shape: 'round', stretch: 1.25, marks: ['calyx'], patches: 12, plants: [2, 3], berries: [5, 9], size: 0.0105, grams: 6, reach: 0.4, centre: 0.3, spacing: 5, roughness: 0.28, habitats: ['savanna'] },
@@ -49,7 +49,7 @@ function pad(plant: PlantBuilder, centre: THREE.Vector3, width: number, height: 
 }
 
 /** Builds the plant of one kind into `plant`; `random` is the template's own deterministic sequence. */
-export function buildDryPlant(kind: DryKind, plant: PlantBuilder, random: () => number): void {
+export function buildDryPlant(kind: DryKind, plant: PlantBuilder, random: () => number, variant = 0): void {
   const around = (index: number, count: number) => (index / count) * TAU + (random() - 0.5) * 0.5;
   const hang = () => new THREE.Quaternion().setFromEuler(new THREE.Euler((random() - 0.5) * 0.5, random() * TAU, (random() - 0.5) * 0.5));
   const lying = () => new THREE.Quaternion().setFromEuler(new THREE.Euler(0, random() * TAU, 0));
@@ -69,32 +69,62 @@ export function buildDryPlant(kind: DryKind, plant: PlantBuilder, random: () => 
       }
     }
   } else if (kind === 'pricklypear') {
-    // A cluster of flat green pads on their edges, daughter pads on the upper rim of each, red pear-shaped fruit crowning the rim.
-    const green = new THREE.Color('#6f9a4a');
-    const pads: { at: THREE.Vector3; w: number; h: number; yaw: number; lean: number }[] = [
-      { at: v(0, 0.09, 0), w: 0.085, h: 0.11, yaw: random() * TAU, lean: (random() - 0.5) * 0.2 },
-    ];
-    for (let index = 0; index < 6; index++) {
-      const parent = pads[Math.min(pads.length - 1, Math.floor(index / 2))], side = index % 2 ? 1 : -1;
-      const w = 0.07 + random() * 0.02, h = 0.095 + random() * 0.025;
-      pads.push({ at: parent.at.clone().add(v(Math.cos(parent.yaw) * side * parent.w * 0.55, parent.h * 0.95, -Math.sin(parent.yaw) * side * parent.w * 0.55)), w, h, yaw: parent.yaw + (random() - 0.5) * 1.2, lean: side * (0.25 + random() * 0.4) });
+    // A tree-like cactus: a woody trunk carrying branching chains of flat pads, each pad bearing daughter pads on its rim and a crown of red fruit.
+    // Three sizes (variant 0 small, 1 medium, 2 large) with more pads, a taller trunk and far more fruit as the plant grows.
+    const count = [5, 13, 28][variant] ?? 5, trunk = [0, 0.18, 0.4][variant] ?? 0, green = new THREE.Color('#6f9a4a');
+    type Pad = { at: THREE.Vector3; axis: THREE.Vector3; side: THREE.Vector3; w: number; h: number; children: number };
+    const pads: Pad[] = [];
+    const make = (base: THREE.Vector3, axis: THREE.Vector3, w: number, h: number): Pad => {
+      const up = axis.clone().normalize(), side = v(Math.cos(random() * TAU), 0, Math.sin(random() * TAU)).sub(up.clone().multiplyScalar(0)).cross(up).normalize();
+      return { at: base.clone().add(up.clone().multiplyScalar(h * 0.85)), axis: up, side, w, h, children: 0 };
+    };
+    const top = v(0, trunk, 0);
+    if (trunk > 0) {
+      plant.stem(v(0, 0, 0), top, 0.014 + trunk * 0.08, '#7a6548');
+      plant.stem(v(0, trunk * 0.5, 0), v(0.02, trunk * 0.5 + 0.03, 0.02), 0.004, '#7a6548');
+    }
+    // Main pads: one for a small plant, several fanned out of the trunk top on a larger one.
+    const mains = variant === 0 ? 1 : variant === 1 ? 2 : 4;
+    for (let main = 0; main < mains && pads.length < count; main++) {
+      const angle = (main / mains) * TAU + random() * 0.6, tilt = mains === 1 ? 0.12 : 0.45 + random() * 0.25;
+      const axis = v(Math.cos(angle) * Math.sin(tilt), Math.cos(tilt), Math.sin(angle) * Math.sin(tilt));
+      const base = top.clone().add(v(Math.cos(angle) * 0.02, 0.01, Math.sin(angle) * 0.02));
+      if (trunk > 0) plant.stem(top, base.clone().add(axis.clone().multiplyScalar(0.05)), 0.016 + trunk * 0.03, '#7a6548');
+      pads.push(make(base, axis, 0.085 + random() * 0.02, 0.115 + random() * 0.025));
+    }
+    // Each further pad grows from the upper rim of an earlier one, leaning away from the centre; young pads are preferred as parents so the crown spreads.
+    while (pads.length < count) {
+      const pool = pads.filter(pad => pad.children < 3), parent = pool[Math.max(0, pool.length - 1 - Math.floor(random() * random() * pool.length))] ?? pads[pads.length - 1];
+      const along = (random() - 0.5) * 1.3, rim = parent.at.clone().add(parent.axis.clone().multiplyScalar(parent.h * 0.9)).add(parent.side.clone().multiplyScalar(along * parent.w * 0.8));
+      const out = v(rim.x - 0, 0, rim.z).length() > 0.02 ? v(rim.x, 0, rim.z).normalize() : v(Math.cos(random() * TAU), 0, Math.sin(random() * TAU));
+      const spread = Math.hypot(rim.x, rim.z), limit = 0.22 + count * 0.012;
+      const axis = parent.axis.clone().multiplyScalar(0.6).add(out.multiplyScalar(spread > limit ? -0.5 : 0.3)).add(v(0, 0.45, 0)).add(parent.side.clone().multiplyScalar((random() - 0.5) * 0.7)).normalize();
+      if (axis.y < 0.3) { axis.y = 0.3; axis.normalize(); }
+      parent.children++;
+      pads.push(make(rim.clone().sub(parent.axis.clone().multiplyScalar(0.01)), axis, 0.07 + random() * 0.02, 0.095 + random() * 0.03));
     }
     pads.forEach((item, index) => {
-      pad(plant, item.at, item.w, item.h, item.yaw, item.lean, green);
+      const normal = item.side.clone().cross(item.axis).normalize(), basis = new THREE.Matrix4().makeBasis(item.side, item.axis, normal);
+      const geometry = new THREE.SphereGeometry(1, 12, 9).toNonIndexed();
+      geometry.scale(item.w, item.h, 0.016).applyMatrix4(basis).translate(item.at.x, item.at.y, item.at.z);
+      plant.stems.push(coloured(geometry, green, 0.88 + Math.abs(Math.sin(item.at.x * 97 + item.at.y * 31 + item.at.z * 53)) * 0.16));
       // Tufts of pale spines scattered over both faces.
-      for (let spine = 0; spine < 9; spine++) {
+      for (let spine = 0; spine < 7; spine++) {
         const u = (random() - 0.5) * 1.5, w = (random() - 0.5) * 1.5, face = random() < 0.5 ? 1 : -1;
-        const local = v(u * item.w * 0.8, w * item.h * 0.75, face * 0.016).applyAxisAngle(v(0, 0, 1), item.lean).applyAxisAngle(v(0, 1, 0), item.yaw);
-        thorn(plant, item.at.clone().add(local), local.clone().add(v(0, 0.01, 0)).normalize(), 0.012, '#e8dcae');
+        const local = item.side.clone().multiplyScalar(u * item.w * 0.8).add(item.axis.clone().multiplyScalar(w * item.h * 0.75)).add(normal.clone().multiplyScalar(face * 0.017));
+        thorn(plant, item.at.clone().add(local), normal.clone().multiplyScalar(face).add(item.axis.clone().multiplyScalar(0.4)), 0.012, '#e8dcae');
       }
-      // Two or three fruit along the rim of each outer pad.
-      if (index >= 2) for (let fruit = 0; fruit < 2 + (index % 2); fruit++) {
-        const along = (fruit - 0.8) * 0.55, rim = item.at.clone().add(v(Math.cos(item.yaw) * along * item.w, item.h * 0.92, -Math.sin(item.yaw) * along * item.w).applyAxisAngle(v(0, 0, 1), item.lean * 0.6));
-        plant.berry(rim.add(v(0, 0.026, 0)), flipped());
+      // Fruit crown the upper rim of every pad but the first of a plant: more on the bigger pads of an older tree.
+      if (index >= 1) {
+        const fruits = pads.length < 8 ? 2 : 1 + (index % 3);
+        for (let fruit = 0; fruit < fruits; fruit++) {
+          const along = (fruit - (fruits - 1) / 2) * 0.6 + (random() - 0.5) * 0.15;
+          const rimPoint = item.at.clone().add(item.axis.clone().multiplyScalar(item.h * (0.9 - Math.abs(along) * 0.18))).add(item.side.clone().multiplyScalar(along * item.w * 0.85));
+          plant.berry(rimPoint.add(item.axis.clone().multiplyScalar(0.022)).add(normal.clone().multiplyScalar((random() - 0.5) * 0.02)), flipped());
+        }
       }
+      if (index >= 2 && index % 3 === 0) plant.leaf(item.at.clone().add(item.axis.clone().multiplyScalar(item.h * 0.9)), 0.006, random() * TAU, 0.9, 2.2);
     });
-    // The few small leaves a prickly pear carries on its young pads.
-    for (let tiny = 0; tiny < 4; tiny++) plant.leaf(pads[tiny + 2].at.clone().add(v(0, pads[tiny + 2].h * 0.9, 0)), 0.006, random() * TAU, 0.9, 2.2);
   } else if (kind === 'goji') {
     // Thorny grey canes that arch out and droop, with clusters of narrow leaves and scarlet berries hanging along the outer half.
     for (let cane = 0; cane < 7; cane++) {

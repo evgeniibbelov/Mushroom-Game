@@ -174,8 +174,8 @@ function choose(kind: string, cow: boolean): Choice | undefined {
     case 'hare': return { key: 'hare', size: 0.36, name: 'European hare' };
     case 'wolf': return { key: 'wolf', size: 0.8, name: 'Grey wolf', rears: true };
     case 'bear': return { key: 'bear', size: 0.9, name: 'Brown bear', rears: true };
-    case 'red-fox': return { key: 'fox', size: 0.52, name: 'Red fox', rears: true };
-    case 'dark-fox': return { key: 'fox', size: 0.52, tint: '#4a3b34', name: 'Dark brown fox', rears: true };
+    case 'red-fox': return { key: 'fox', size: 0.42, name: 'Red fox', rears: true };
+    case 'dark-fox': return { key: 'fox', size: 0.42, tint: '#4a3b34', name: 'Dark brown fox', rears: true };
     default: return undefined;
   }
 }

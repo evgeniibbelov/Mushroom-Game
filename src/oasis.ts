@@ -105,13 +105,15 @@ export function troughDistance(x: number, z: number): number { const at = trough
 export function overTroughWater(x: number, z: number): boolean { const at = troughLocal(x, z); return Math.abs(at.x) < 1.1 && Math.abs(at.z) < 0.25; }
 export const troughWaterHeight = 0.6;
 
+/** The place beside the trough where an animal stands to drink, `along` metres from the log's middle, facing across the water (on the side away from the well). */
+export function troughSpot(along: number): { x: number; z: number; face: number } {
+  const across = 1.9, cos = Math.cos(trough.yaw), sin = Math.sin(trough.yaw);
+  return { x: trough.x + along * cos + across * sin, z: trough.z - along * sin + across * cos, face: trough.yaw + Math.PI };
+}
+
 /** A spot where an animal can stand to drink, and the way it faces (toward the water): on the open bank of the pond, or beside the trough. It steps forward from there until its muzzle is over the water. */
 export function drinkingSpot(random: () => number): { x: number; z: number; face: number; trough: boolean } {
-  if (random() < 0.4) {
-    // Alongside the trough on the side away from the well, facing across it.
-    const across = 1.9, along = (random() - 0.5) * 1.1, cos = Math.cos(trough.yaw), sin = Math.sin(trough.yaw);
-    return { x: trough.x + along * cos + across * sin, z: trough.z - along * sin + across * cos, face: trough.yaw + Math.PI, trough: true };
-  }
+  if (random() < 0.4) return { ...troughSpot((random() - 0.5) * 1.1), trough: true };
   const angle = drinkAngles[0] + 0.1 + random() * (drinkAngles[1] - drinkAngles[0] - 0.2), spot = oasisPoint(angle, 1.06 + random() * 0.1);
   return { ...spot, face: Math.atan2(oasis.x - spot.x, oasis.z - spot.z), trough: false };
 }

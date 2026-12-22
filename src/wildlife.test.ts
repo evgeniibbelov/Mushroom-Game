@@ -29,7 +29,8 @@ describe('idle wandering', () => {
         still = moved === 0 ? still + 0.1 : 0; longestStill = Math.max(longestStill, still);
       }
       expect(walked).toBeGreaterThan(40);
-      expect(farthest).toBeLessThanOrEqual(radius + 1);
+      // Roaming animals (foxes) drift their home along, so only the fixed-home kinds stay within the radius.
+      if (idleWanderRules[kind]!.roam) expect(farthest).toBeGreaterThan(radius); else expect(farthest).toBeLessThanOrEqual(radius + 1);
       expect(longestStill).toBeLessThan(25);
       expect(modes.has('walk')).toBe(true);
       expect(modes.has('graze')).toBe(idleWanderRules[kind]!.graze);

@@ -162,7 +162,7 @@ export function createPhotoLizard(kind: 'monitor' | 'agama'): LizardRig | undefi
 // Scorpion
 // ---------------------------------------------------------------------------------------------------------------------------------
 
-const scorpionScale: Record<ScorpionKind, number> = { 'scorpion-large': 1.9, scorpion: 1.15, 'scorpion-small': 0.6 };
+const scorpionScale: Record<ScorpionKind, number> = { 'scorpion-large': 1.2, scorpion: 0.9, 'scorpion-small': 0.55 };
 /** Tail joints from the body to the sting, in source units (the side view of the scan). */
 const tailJoints: Vec[] = [[0, -0.1, -0.5], [0, 0.08, -0.72], [0, 0.3, -0.78], [0, 0.52, -0.72], [0, 0.72, -0.5], [0, 0.82, -0.12], [0, 0.62, 0.22]];
 

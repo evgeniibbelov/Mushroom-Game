@@ -9,6 +9,7 @@ import { createCamel, createScorpion, createSuslik, createLizard, createTarantul
 import { desertSynth } from './desert-voice';
 import { desertSnakePopulation, createSnake, isVenomous, desertSnakeKinds } from './snake';
 import { animalNames } from './wildlife';
+import { oasisField, oasisColliders, planOasis, trough, troughDistance, troughSpot, overTroughWater, troughWaterHeight } from './oasis';
 import { groundHeight, inWorld, clampToWorld } from './world';
 import { randomGenerator } from './models';
 
@@ -76,6 +77,24 @@ describe('desert animals', () => {
     for (let step = 0; step < 60 * 50; step++) life.update(1 / 60, viewer, hooks);
     expect(events.sounds).toContain('camel-drink'); expect(events.sounds).toContain('camel-snort');
     expect(drops.some(snort => !snort)).toBe(true); expect(drops.some(snort => snort)).toBe(true);
+  });
+  it('a walker who lingers at the trough sees a camel family come and all of them drink from it', () => {
+    const solid = oasisColliders(planOasis(groundHeight, randomGenerator(5601)));
+    const open = (x: number, z: number) => inDesertRect(x, z, 8) && desertAmount(x, z) > 0.85;
+    const bank = {
+      ...field, ground: () => 0, walkable: (x: number, z: number) => open(x, z) && oasisField(x, z) > 1.04 && !solid.some(item => Math.hypot(x - item.x, z - item.z) < item.r + 0.5),
+      water: (x: number, z: number) => overTroughWater(x, z) ? troughWaterHeight : undefined,
+      wade: (x: number, z: number) => open(x, z) && !solid.some(item => (item.x === trough.x && item.z === trough.z ? troughDistance(x, z) < 0.55 : Math.hypot(x - item.x, z - item.z) < item.r + 0.4)),
+      trough: { x: trough.x, z: trough.z, spot: troughSpot },
+    };
+    const life = new DesertLife(new THREE.Scene(), bank, randomGenerator(5)), { hooks, events } = quiet();
+    const viewer = new THREE.Vector3(trough.x + Math.sin(trough.yaw + Math.PI) * 5, 1.7, trough.z + Math.cos(trough.yaw + Math.PI) * 5);
+    const drinkers = new Set<number>(); let first = -1;
+    hooks.drink = (x, _s, z) => { const who = life.camels.findIndex(camel => Math.hypot(camel.mouth.x - x, camel.mouth.z - z) < 0.01); if (who >= 0) drinkers.add(who); if (first < 0) first = life.camels.length; };
+    let at = -1;
+    for (let step = 0; step < 60 * 90; step++) { life.update(1 / 60, viewer, hooks); if (at < 0 && events.sounds.includes('camel-drink')) at = step / 60; }
+    expect(at).toBeGreaterThan(0); expect(at).toBeLessThan(60);
+    expect(drinkers.size).toBeGreaterThanOrEqual(3);
   });
   for (const kind of ['scorpion-large', 'scorpion', 'scorpion-small'] as const) {
     it(`${kind} stings after three tail swings if the walker stays in range, and calms if the walker leaves`, () => {

@@ -26,7 +26,7 @@ const specs: Record<'bactrian' | 'dromedary' | 'calf', Spec> = {
     tail: [[0, 1.12, -0.84], [0, 0.66, -0.9]], headMinY: 1.17, headMinZ: 0.52, lipY: 1.215, jawFromZ: 0.8,
   },
   dromedary: {
-    url: '/assets/desert/dromedary-camel.glb', scale: 1.15, hipY: 0.9, kneeY: 0.5, front: [0.14, 0.02], hind: [0.14, -0.66],
+    url: '/assets/desert/dromedary-camel.glb', scale: 1.3, hipY: 0.9, kneeY: 0.5, front: [0.14, 0.02], hind: [0.14, -0.66],
     spine: [[0, 1.2, -0.65], [0, 1.25, 0.35]], neck: [[0, 1.1, 0.42], [0, 1.35, 0.5], [0, 1.6, 0.6]], headJoint: [0, 1.75, 0.68], headTip: [0, 1.68, 0.95],
     tail: [[0, 1.2, -0.88], [0, 0.7, -0.92]], headMinY: 1.6, headMinZ: 0.54, lipY: 1.65, jawFromZ: 0.82,
   },

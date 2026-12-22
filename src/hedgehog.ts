@@ -152,7 +152,7 @@ export interface HedgehogRig {
 
 export function createHedgehog(juvenile: boolean): THREE.Group {
   const root = new THREE.Group(); root.name = juvenile ? 'Hedgehog hoglet' : 'European hedgehog';
-  const model = new THREE.Group(); model.scale.setScalar(juvenile ? 0.56 : 1); root.add(model);
+  const model = new THREE.Group(); model.scale.setScalar(juvenile ? 0.44 : 0.78); root.add(model);
   const body = new THREE.Group(); body.name = 'body'; model.add(body);
   const fur = furMaterial({ key: 'hedgehog', seed: 91, length: 12, count: 3600, contrast: 0.26, bump: 0.9, angle: 0.3, roughness: 0.95 });
   const skin = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.85 });

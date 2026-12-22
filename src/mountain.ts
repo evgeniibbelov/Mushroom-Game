@@ -3,7 +3,7 @@ import * as THREE from 'three';
 /**
  * A mountain in the north-east of the forest. Pure geometry (no scene objects), so terrain, trees, berries, animals and the map can all consult it.
  *
- * From the foot up: forest, shrubland, alpine meadow, bare rock, snow. Two trails spiral up from the west and join a ring trail that circles
+ * From the foot up: forest, shrubland, alpine meadow, bare rock, snow. Two trails climb in serpentines (one up the east spur) and join a ring trail that circles
  * the mountain just below the snow line; two lookouts stand on that ring and a short trail climbs through the snow to a third on the summit.
  * Two brooks wind down the flank in long slanting runs, crossing the trails on bridges, and join the big river.
  */
@@ -89,8 +89,25 @@ export const ringRadius = radiusAt(zoneLimits.rock * mountain.height);
 
 /** Distance from the summit measured so the outline wobbles: 1 contour = one radius of the clean profile. */
 export function effectiveRadius(x: number, z: number): number {
-  const dx = x - mountain.x, dz = z - mountain.z;
-  return Math.hypot(dx, dz) / wobble(Math.atan2(dz, dx));
+  const dx = x - mountain.x, dz = z - mountain.z, angle = Math.atan2(dz, dx), radius = Math.hypot(dx, dz) / wobble(angle);
+  return radius - fold(angle, radius);
+}
+
+/**
+ * Folds: ridges and gullies running down every flank, so the mountain is not a smooth cone. Returns how far (in the same units as
+ * `effectiveRadius`) the contours are pushed out at this angle and distance: outward on a ridge, inward in a gully. Ridges are sharp-crested
+ * and gullies rounded, three sizes are layered, and they meander a little on the way down. The belts follow them, so rock runs down the ridges
+ * in tongues and the meadow climbs the gullies. They fade near the summit and ease off at the foot, so the outline stays where it was.
+ */
+export function fold(angle: number, radius: number): number {
+  if (radius <= 0) return 0;
+  const ca = cosine(angle), sa = sine(angle);
+  // The meander is gentle: contours of different heights must never run together, or the trails on them would collide.
+  const bend = angle + 0.06 * noise(radius * 0.03 + 5 + ca * 3, sa * 3 - 1);
+  const crest = (count: number, phase: number) => 1 - 2 * Math.abs(sine(bend * count / 2 + phase));
+  const shape = 0.5 * crest(9, 0.7) + 0.32 * crest(17, 2.1) + 0.18 * crest(31, 4.4);
+  const strength = 0.16 * radius * (1 - 0.7 * smooth(radius, mountain.radius * 0.8, mountain.radius)) * smooth(radius, 4, 30);
+  return strength * shape * (0.7 + 0.3 * noise(ca * 4 + 2, sa * 4 + radius * 0.03));
 }
 export function inMountainArea(x: number, z: number, margin = 0): boolean { return spurDistance(x, z) < mountain.radius * 1.08 + margin; }
 /** How strongly the mountain replaces the natural ground: 1 inside, easing to 0 at the foot. */
@@ -101,13 +118,13 @@ export function mountainRise(x: number, z: number): number {
   const radius = effectiveRadius(x, z), base = profile(radius);
   if (base <= 0) return 0;
   const level = base / mountain.height;
-  const rough = noise(x * 0.45, z * 0.45) * (0.5 + 1.1 * smooth(level, 0.3, 0.7)) + noise(x * 1.3 + 7, z * 1.3) * 0.22 * smooth(level, 0.4, 0.6);
+  const rough = noise(x * 0.45, z * 0.45) * (1.1 + 1.4 * smooth(level, 0.2, 0.6)) + noise(x * 1.3 + 7, z * 1.3) * (0.18 + 0.2 * smooth(level, 0.4, 0.6)) + noise(x * 0.12 - 3, z * 0.12 + 8) * 2.2;
   // Bare rock is broken into ledges and ribs: the slope climbs in stepped benches with steep faces between them, and ridged crests run down the flank.
   const rockBand = smooth(level, 0.5, 0.62) * (1 - smooth(level, 0.9, 0.99));
   const bench = base * 0.7 + noise(x * 0.1 + 9, z * 0.1) * 1.6, fraction = bench - Math.floor(bench);
   const ledge = (Math.floor(bench) + smooth(fraction, 0.7, 1)) / 0.7 - base;
   const rib = (1 - Math.abs(noise(x * 0.33 + 4, z * 0.33 - 2))) ** 3 * 1.7 + (1 - Math.abs(noise(x * 0.8, z * 0.8 + 6))) ** 4 * 0.7;
-  return base + rough * smooth(radius, mountain.radius * 0.97, mountain.radius * 0.8) + (ledge * 0.4 + rib * 0.8) * rockBand * smooth(radius, mountain.radius * 0.97, mountain.radius * 0.85);
+  return base + rough * smooth(radius, mountain.radius * 0.97, mountain.radius * 0.8) * smooth(radius, 3, 14) + (ledge * 0.4 + rib * 0.8) * rockBand * smooth(radius, mountain.radius * 0.97, mountain.radius * 0.85);
 }
 
 /** Zone at a point from its height fraction, with a wobbly border so the bands are not perfect rings. */
@@ -139,7 +156,11 @@ export interface MountainTrail { name: string; samples: TrailSample[]; closed: b
 export interface Lookout { name: string; x: number; z: number; yaw: number; height: number; summit: boolean }
 
 type Natural = (x: number, z: number) => number;
-const polar = (angle: number, radius: number) => new THREE.Vector3(mountain.x + cosine(angle) * radius * wobble(angle), 0, mountain.z + sine(angle) * radius * wobble(angle));
+/** A point on the slope at this angle whose (folded) contour radius is `radius`: trails and brooks follow the folds instead of cutting through them. */
+const polar = (angle: number, radius: number) => {
+  let along = radius; for (let pass = 0; pass < 3; pass++) along = radius + fold(angle, along);
+  return new THREE.Vector3(mountain.x + cosine(angle) * along * wobble(angle), 0, mountain.z + sine(angle) * along * wobble(angle));
+};
 const deg = (value: number) => value * Math.PI / 180;
 
 /** Polar waypoints (angle in degrees, height above the foot in metres) as control points on the slope. */
@@ -245,12 +266,52 @@ export function createMountain(natural: Natural, riverCentre: (z: number) => num
     return spaced.map(point => ({ x: point.x, z: point.z, height: raw(point.x, point.z) }));
   };
 
-  // The mountain is far steeper than a walker can climb, so each foot trail is a long spiral round it that turns just enough to hold a walkable grade.
-  // Both foot trails wind clockwise up the flank on opposite arms of the same spiral and end on the ring.
+  // The mountain is far steeper than a walker can climb, so the foot trails climb in serpentines: long legs across the slope, each turning
+  // back on itself in a hairpin, rather than one dull spiral round the whole mountain. The ring trail then goes round at the rock/snow line.
   const ringLevel = profile(ringRadius), ringAngles = 120;
   const ringPoints = Array.from({ length: ringAngles }, (_, index) => polar(index / ringAngles * Math.PI * 2, ringRadius));
   const ring = curveSamples(ringPoints, true, 1);
-  /** Waypoints of a spiral climbing from `from` to `to` metres of height: it turns round the mountain only as far as it must to keep within `grade` (rise over run). */
+  const jitter = (n: number) => { const v = Math.sin(n * 127.1 + 31.7) * 43758.5453; return v - Math.floor(v); };
+  /**
+   * Waypoints of a serpentine climbing from `from` to `to` metres of height inside a band of angles round `centre`. Each leg runs across the
+   * slope at `grade` (rise over run) to an edge of the band, which is jittered per leg so no two legs are the same length; there it turns in
+   * a hairpin about 4.5 m across and climbs back the other way. `legLength` caps a leg in metres, so legs stay short near the summit.
+   */
+  const serpentine = (centre: number, halfWidth: number, from: number, to: number, grade: number, direction: number, seed: number, legLength = 90): THREE.Vector3[] => {
+    const points: THREE.Vector3[] = [], step = deg(1), hairpin = 4.5;
+    let angle = centre - direction * halfWidth * 0.8, contour = radiusAt(from), level = from, leg = 0;
+    let previous = polar(angle, contour); points.push(previous);
+    while (level < to - 0.5 && leg < 60) {
+      const edge = centre + direction * halfWidth * (0.55 + 0.45 * jitter(seed + leg));
+      // Each hairpin lifts the trail by the height of one hairpin's width of slope at once, so a leg must be long enough that leg and hairpin
+      // together still average no more than a walkable 0.5; where the band is too narrow for that (near the summit) the leg runs on past its edge.
+      const start = polar(angle, contour);
+      let probe = contour; while (probe > 0.5 && polar(angle, probe).distanceTo(start) < hairpin) probe -= 0.1;
+      const minRun = Math.max(0, (profile(probe) - profile(contour) - 0.5 * hairpin) / (0.5 - grade));
+      const cap = Math.max(minRun, legLength * (0.6 + 0.4 * jitter(seed * 3 + leg)));
+      let run = 0, sinceLast = 0;
+      while (level < to && run < cap && ((direction > 0 ? angle < edge : angle > edge) || run < minRun)) {
+        angle += direction * step;
+        const probe = polar(angle, contour), distance = probe.distanceTo(previous);
+        run += distance; sinceLast += distance;
+        level = Math.min(to, level + grade * distance); contour = radiusAt(level);
+        previous = polar(angle, contour);
+        if (sinceLast >= 4 || level >= to) { points.push(previous); sinceLast = 0; }
+      }
+      if (level >= to) break;
+      // Hairpin: swing round a point half a hairpin up the slope and start the next leg one hairpin higher, back the other way.
+      // The folds squeeze contours together in places, so the next leg's contour is found by measuring the real distance on the ground.
+      const here = polar(angle, contour);
+      let nextContour = contour;
+      while (nextContour > 0.5 && polar(angle, nextContour).distanceTo(here) < hairpin) nextContour -= 0.1;
+      const across = hairpin / Math.max(1, contour * wobble(angle)), turnContour = (contour + nextContour) / 2;
+      points.push(polar(angle + direction * across * 0.9, turnContour));
+      contour = nextContour; level = Math.min(to, profile(contour)); direction = -direction; leg++;
+      previous = polar(angle, contour); points.push(previous);
+    }
+    return points;
+  };
+  /** Waypoints of a spiral climbing from `from` to `to` metres of height: it turns round the mountain only as far as it must to keep within `grade` (rise over run). The brooks follow these. */
   const spiral = (startAngle: number, from: number, to: number, grade: number, direction: number): THREE.Vector3[] => {
     const probes = 160, level = (u: number) => from + (to - from) * u, at = (sweep: number, u: number) => polar(startAngle + direction * sweep * u, radiusAt(level(u)));
     const steepest = (sweep: number) => {
@@ -268,12 +329,11 @@ export function createMountain(natural: Natural, riverCentre: (z: number) => num
     const foot = polar(deg(angle), radiusAt(0.5)), from = nearestMain(foot.x, foot.z), viaGate: THREE.Vector3[] = [];
     return [new THREE.Vector3(from.x, 0, from.z), ...viaGate, new THREE.Vector3((foot.x * 3 + (viaGate[0] ?? from).x) / 4, 0, (foot.z * 3 + (viaGate[0] ?? from).z) / 4)];
   };
-  // A leaves the foot on the forest side. B takes the foot path round the mountain to the far side and climbs from there on the other arm of the
-  // spiral, half a turn behind A, so the two arms stay about seventeen metres apart all the way up.
   const footRadius = radiusAt(0.5) + 3;
   const footPath = (from: number, to: number): THREE.Vector3[] => { const steps = Math.ceil(Math.abs(to - from) / deg(8)); return Array.from({ length: steps + 1 }, (_, index) => polar(from + (to - from) * index / steps, footRadius)); };
-  const trailA = curveSamples([...link(150), ...spiral(deg(150), 0.5, ringLevel, 0.42, 1)], false, 1);
-  const trailB = curveSamples([...link(150), ...footPath(deg(150), deg(330)), ...spiral(deg(330), 0.5, ringLevel, 0.42, 1)], false, 1);
+  // A climbs the south-west face in a serpentine. B follows the foot round the south to the east spur, whose long gentle back takes it up.
+  const trailA = curveSamples([...link(150), ...serpentine(deg(150), deg(32), 0.5, ringLevel, 0.3, 1, 11)], false, 1);
+  const trailB = curveSamples([...link(150), ...footPath(deg(150), deg(28)), ...serpentine(deg(28), deg(20), 0.5, ringLevel, 0.3, -1, 37)], false, 1);
   const nearestHeight = (samples: TrailSample[], x: number, z: number) => {
     let best = samples[0], distance = Infinity;
     for (const sample of samples) { const d = Math.hypot(sample.x - x, sample.z - z); if (d < distance) { distance = d; best = sample; } }
@@ -300,9 +360,12 @@ export function createMountain(natural: Natural, riverCentre: (z: number) => num
   const candidates = Array.from({ length: 72 }, (_, index) => ({ angle: deg(index * 5), room: roomAt(deg(index * 5)) }));
   const pick = (list: typeof candidates) => list.reduce((best, item) => item.room > best.room ? item : best);
   const first = pick(candidates), second = pick(candidates.filter(item => Math.abs(gapOf(item.angle, first.angle)) > deg(110)));
-  // The summit trail leaves the ring a little way from the first lookout (so it never brushes the lookout's rails) and spirals up through the snow.
+  // The summit trail leaves the ring a little way from the first lookout (so it never brushes the lookout's rails) and zigzags up through the snow.
   const summitStart = first.angle - deg(40);
-  const summitPoints = spiral(summitStart, ringLevel, mountain.height, 0.55, -1);
+  const summitLegs = serpentine(summitStart + deg(18), deg(26), ringLevel, mountain.height - 14, 0.3, -1, 71, 45), lastLeg = summitLegs[summitLegs.length - 1];
+  // Above the last hairpin the slope rounds over into the summit dome, so the trail walks straight up to the top.
+  const finalAngle = Math.atan2(lastLeg.z - mountain.z, lastLeg.x - mountain.x);
+  const summitPoints = [...summitLegs, polar(finalAngle, radiusAt(mountain.height - 6)), new THREE.Vector3(mountain.x, 0, mountain.z)];
   const summit = curveSamples(summitPoints, false, 1);
   smoothHeights(summit, false, 3);
   // The summit trail begins on the ring and ends on the peak: pin its ends to the ground there.
@@ -345,7 +408,7 @@ export function createMountain(natural: Natural, riverCentre: (z: number) => num
   // at the level of its surface.
   // Each brook follows a spiral of its own, like the foot trails but steeper, so it winds down the flank in long slanting runs instead of dropping
   // straight to the river: `foot` is where it leaves the mountain (degrees, towards the river), `grade` how steeply the water falls.
-  const brookSpecs = [{ foot: 142, dir: -1, grade: 1.2, pull: 1.6, springLevel: 236, targetZ: -92, phase: 2.4, fallDrop: 3, fallAfter: 95, power: 0.4, foam: 0.45, spray: 0.3, tone: 0.85 }, { foot: 168, dir: -1, grade: 1.2, pull: 1.1, springLevel: 214, targetZ: -128, phase: 0.6, fallDrop: 6, fallAfter: 120, power: 0.95, foam: 0.95, spray: 0.95, tone: 0.2 }];
+  const brookSpecs = [{ foot: 142, dir: 1, grade: 1.2, pull: 1.6, springLevel: zoneLevel('rock', 0.23) * mountain.height, targetZ: -92, phase: 2.4, fallDrop: 3, fallAfter: 95, power: 0.4, foam: 0.45, spray: 0.3, tone: 0.85 }, { foot: 168, dir: 1, grade: 1.2, pull: 1.1, springLevel: zoneLevel('meadow', 0.92) * mountain.height, targetZ: -128, phase: 0.6, fallDrop: 6, fallAfter: 120, power: 0.95, foam: 0.95, spray: 0.95, tone: 0.2 }];
   const nearTrail = (x: number, z: number): number => {
     let best = Infinity;
     for (const trail of trails) for (let index = 0; index < trail.samples.length; index += 2) { const sample = trail.samples[index]; const distance = Math.hypot(sample.x - x, sample.z - z); if (distance < best) best = distance; }
@@ -489,14 +552,34 @@ export function createMountain(natural: Natural, riverCentre: (z: number) => num
       if (trailLike && weight > 0.5 && cutWeight[index] > 0.5 && Math.abs(cutHeight[index] - height) < 0.5) { cutHeight[index] = (cutHeight[index] * cutWeight[index] + height * weight) / (cutWeight[index] + weight); cutWeight[index] = Math.max(weight, cutWeight[index]); }
       else if (weight > cutWeight[index] || (nearer && weight > 0.5)) { cutWeight[index] = Math.max(weight, cutWeight[index]); cutHeight[index] = height; }
     });
+  // Trail benches. Where two benches lie close together at different heights (the legs of a serpentine either side of a hairpin, a foot trail
+  // arriving beneath the ring) the ground between them is a weighted blend of both, so it ramps from one bench to the other instead of
+  // stepping where the nearer one changes. Each trail is cut in short pieces, so the two legs of one hairpin count as two benches.
+  const blendSum = new Float32Array(columns * rows), blendHeight = new Float32Array(columns * rows);
+  const cutPiece = (segments: { a: TrailSample; b: TrailSample; half: number }[]) => {
+    const pieceDistance = new Map<number, number>(), pieceHeight = new Map<number, number>(), pieceHalf = new Map<number, number>();
+    for (const { a, b, half } of segments) splat(a.x, a.z, b.x, b.z, a.height, b.height, half, (index, distance, t) => {
+      if (distance < cutDistance[index]) cutDistance[index] = distance;
+      if (distance < half + fadeOut && distance < (pieceDistance.get(index) ?? Infinity)) { pieceDistance.set(index, distance); pieceHeight.set(index, a.height + (b.height - a.height) * t); pieceHalf.set(index, half); }
+    });
+    // Each bench's share falls off with the inverse fourth power of the distance, so on its own centre line a bench keeps its own height
+    // whatever lies beside it, while halfway between two benches they share the ground evenly.
+    for (const [index, distance] of pieceDistance) {
+      const half = pieceHalf.get(index)!, weight = 1 - smooth(distance, half, half + fadeOut), share = weight / (distance * distance + 0.04) ** 2;
+      blendSum[index] += share; blendHeight[index] += share * pieceHeight.get(index)!; cutWeight[index] = Math.max(cutWeight[index], weight);
+    }
+  };
+  const pieceLength = 14;
   for (const trail of trails) {
-    const { samples } = trail, count = samples.length;
-    for (let index = 0; index < (trail.closed ? count : count - 1); index++) {
-      const a = samples[index], b = samples[(index + 1) % count];
-      cut(a.x, a.z, b.x, b.z, a.height, b.height, 1.5);
+    const { samples } = trail, count = samples.length, last = trail.closed ? count : count - 1;
+    for (let start = 0; start < last; start += pieceLength) {
+      const segments: { a: TrailSample; b: TrailSample; half: number }[] = [];
+      for (let index = start; index < Math.min(last, start + pieceLength); index++) segments.push({ a: samples[index], b: samples[(index + 1) % count], half: 1.5 });
+      cutPiece(segments);
     }
   }
-  for (const pad of pads) cut(pad.x, pad.z, pad.x, pad.z, pad.height, pad.height, pad.half);
+  for (const pad of pads) { const spot = { x: pad.x, z: pad.z, height: pad.height }; cutPiece([{ a: spot, b: spot, half: pad.half }]); }
+  for (let index = 0; index < blendSum.length; index++) if (blendSum[index] > 0) cutHeight[index] = blendHeight[index] / blendSum[index];
   const bilinear = (field: Float32Array, x: number, z: number): number => {
     const fx = (x - x0) / cell, fz = (z - z0) / cell, column = Math.floor(fx), row = Math.floor(fz);
     if (column < 0 || row < 0 || column >= columns - 1 || row >= rows - 1) return NaN;

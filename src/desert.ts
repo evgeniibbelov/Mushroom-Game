@@ -1,4 +1,4 @@
-import { mountain } from './mountain';
+import { mountain, spurDistance } from './mountain';
 import { savannaAmount } from './savanna';
 import { desertNorthZ } from './east-belts';
 
@@ -26,7 +26,7 @@ export function desertAmount(x: number, z: number): number {
   const warpedX = x + Math.sin(z * 0.037 + 0.5) * 15 + Math.sin(z * 0.091 + 2.2) * 8 + Math.sin(z * 0.23 + 1) * 3;
   const fromForest = smooth(warpedX, 66, 138);
   const angle = Math.atan2(z - mountain.z, x - mountain.x), wobble = Math.sin(angle * 5 + 1) * 8 + Math.sin(angle * 11 + 0.4) * 3.5;
-  const fromMountain = smooth(Math.hypot(x - mountain.x, z - mountain.z) + wobble, mountain.radius * 1.0, mountain.radius * 1.34);
+  const fromMountain = smooth(spurDistance(x, z) + wobble, mountain.radius * 1.0, mountain.radius * 1.34);
   // East of the mountain the dunes stop at a winding line: north of it the mountain's forest runs on out to the savanna.
   const fromNorth = smooth(z - desertNorthZ(x), -22, 10);
   return fromForest * fromMountain * fromNorth * (1 - savannaAmount(x, z));

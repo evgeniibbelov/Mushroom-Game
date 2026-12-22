@@ -70,7 +70,7 @@ import { bog, bogBlend, bogField, bogOffset, hummockHeight, hummocks, inBog, poo
 import type { BerryPlant } from './berries';
 import { regionsAt } from './ambience';
 import type { Regions } from './ambience';
-import { altitude, ringRadius, brookHalfWidth, createMountain, iceAt, inMountainArea, mountain, mountainBlend, mountainScale, noise, snowLine, zoneAt, zoneLevel, zoneLimits } from './mountain';
+import { altitude, ringRadius, brookHalfWidth, createMountain, iceAt, inMountainArea, mountain, mountainBlend, mountainScale, noise, snowLine, spurDistance, spurStretch, zoneAt, zoneLevel, zoneLimits } from './mountain';
 import type { MountainZone } from './mountain';
 import { createBridge, createLookout, signBoard } from './lookout';
 import { t } from './i18n';
@@ -128,7 +128,7 @@ const seam = { x0: 36, x1: 66, z0: -136, z1: -100 };
 function inSeam(x: number, z: number, margin = 0): boolean { return x >= seam.x0 + margin && x <= seam.x1 - margin && z >= seam.z0 + margin && z <= seam.z1 - margin; }
 /** True inside the playable world, `margin` metres from its edge: the forest square or the mountain's disc. */
 export function inWorld(x: number, z: number, margin = 0): boolean {
-  return (Math.abs(x) <= worldLimit - margin && Math.abs(z) <= worldLimit - margin) || Math.hypot(x - mountain.x, z - mountain.z) <= highlandReach - margin || inDesertRect(x, z, margin) || inSavannaRect(x, z, margin) || inSteppe(x, z, margin) || inWoodsGap(x, z, margin) || inBasin(x, z, margin) || inSeam(x, z, margin);
+  return (Math.abs(x) <= worldLimit - margin && Math.abs(z) <= worldLimit - margin) || spurDistance(x, z) <= highlandReach - margin || inDesertRect(x, z, margin) || inSavannaRect(x, z, margin) || inSteppe(x, z, margin) || inWoodsGap(x, z, margin) || inBasin(x, z, margin) || inSeam(x, z, margin);
 }
 /** The nearest playable point to (x, z), `margin` metres from the edge. */
 /** The square that frames both parts of the world on the maps: the forest's west and south edges to the mountain's far east and north. */
@@ -136,7 +136,7 @@ export const mapView = { x0: -worldLimit, z0: savanna.z0, width: savanna.x1 + wo
 export function clampToWorld(x: number, z: number, margin = 0): { x: number; z: number } {
   if (inWorld(x, z, margin)) return { x, z };
   const limit = worldLimit - margin, square = { x: THREE.MathUtils.clamp(x, -limit, limit), z: THREE.MathUtils.clamp(z, -limit, limit) };
-  const dx = x - mountain.x, dz = z - mountain.z, distance = Math.hypot(dx, dz) || 1, reach = highlandReach - margin;
+  const dx = x - mountain.x, dz = z - mountain.z, distance = Math.hypot(dx, dz) || 1, reach = (highlandReach - margin) * spurStretch(Math.atan2(dz, dx));
   const disc = { x: mountain.x + dx / distance * reach, z: mountain.z + dz / distance * reach };
   const sand = { x: THREE.MathUtils.clamp(x, desert.x0, desert.x1 - margin), z: THREE.MathUtils.clamp(z, desert.z0 + margin, desert.z1 - margin) };
   const veld = { x: THREE.MathUtils.clamp(x, savanna.x0, savanna.x1 - margin), z: THREE.MathUtils.clamp(z, savanna.z0 + margin, savanna.z1 - margin) };
@@ -675,7 +675,7 @@ export function createTerrainGeometry(): THREE.BufferGeometry {
       for (let corner = 0; corner < all.count; corner += 3) {
         const a = all.getX(corner), b = all.getX(corner + 1), c = all.getX(corner + 2);
         const cx = (base.getX(a) + base.getX(b) + base.getX(c)) / 3, cz = (base.getZ(a) + base.getZ(b) + base.getZ(c)) / 3;
-        if ((Math.abs(cx) <= 120 && Math.abs(cz) <= 120) || Math.hypot(cx - mountain.x, cz - mountain.z) <= highlandReach + 16 || inDesertRect(cx, cz, -4) || inSavannaRect(cx, cz, -4) || inSteppe(cx, cz, -4) || inWoodsGap(cx, cz, -4) || inBasin(cx, cz, -12)) wanted.push(a, b, c);
+        if ((Math.abs(cx) <= 120 && Math.abs(cz) <= 120) || spurDistance(cx, cz) <= highlandReach + 16 || inDesertRect(cx, cz, -4) || inSavannaRect(cx, cz, -4) || inSteppe(cx, cz, -4) || inWoodsGap(cx, cz, -4) || inBasin(cx, cz, -12)) wanted.push(a, b, c);
       }
       // Drop the vertices no kept triangle uses, so the dropped corners of the grid cost nothing.
       const remap = new Int32Array(base.count).fill(-1), keptPositions: number[] = [], keptUv: number[] = [], compact: number[] = [];
@@ -714,7 +714,7 @@ export function createTerrainGeometry(): THREE.BufferGeometry {
       const corners = [coarseIndices.getX(index), coarseIndices.getX(index + 1), coarseIndices.getX(index + 2)];
       const nearWater = corners.some(vertex => streamDistance(terrainPositions[vertex * 3], terrainPositions[vertex * 3 + 2]) < 2.4 || inBog(terrainPositions[vertex * 3], terrainPositions[vertex * 3 + 2], 2));
       const deepWater = corners.every(vertex => streamDistance(terrainPositions[vertex * 3], terrainPositions[vertex * 3 + 2]) < -0.8);
-      const onMountainSide = corners.every(vertex => Math.hypot(terrainPositions[vertex * 3] - mountain.x, terrainPositions[vertex * 3 + 2] - mountain.z) < highlandReach + 18) && corners.some(vertex => Math.abs(terrainPositions[vertex * 3]) > 100 || Math.abs(terrainPositions[vertex * 3 + 2]) > 100 || mountainBlend(terrainPositions[vertex * 3], terrainPositions[vertex * 3 + 2]) > 0.5);
+      const onMountainSide = corners.every(vertex => spurDistance(terrainPositions[vertex * 3], terrainPositions[vertex * 3 + 2]) < highlandReach + 18) && corners.some(vertex => Math.abs(terrainPositions[vertex * 3]) > 100 || Math.abs(terrainPositions[vertex * 3 + 2]) > 100 || mountainBlend(terrainPositions[vertex * 3], terrainPositions[vertex * 3 + 2]) > 0.5);
       const lakeCore = corners.every(vertex => shoreDistance(terrainPositions[vertex * 3], terrainPositions[vertex * 3 + 2]) < -6);
       const inBasinWater = nearWater && corners.every(vertex => terrainPositions[vertex * 3 + 2] < -112 && terrainPositions[vertex * 3] < 50);
       const depth = lakeCore ? 0 : inBasinWater ? 1 : nearWater ? (onMountainSide ? 2 : deepWater ? 2 : 3) : 0;
@@ -1302,7 +1302,7 @@ export class ForestWorld {
     const rockMeshes = variants.map(shape => new THREE.InstancedMesh(shape, rockMaterial, perVariant)), counts = variants.map(() => 0);
     const random = randomGenerator(8803), transform = new THREE.Object3D(); let placed = 0;
     for (let attempt = 0; attempt < 260000 && placed < perVariant * variants.length * 0.9; attempt++) {
-      const angle = random() * Math.PI * 2, reach = (2 + random() * 31) * mountainScale, x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach, zone = zoneAt(x, z);
+      const angle = random() * Math.PI * 2, reach = (2 + random() * 31) * mountainScale * spurStretch(angle), x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach, zone = zoneAt(x, z);
       if (!zone || !inWorld(x, z, 2)) continue;
       const chance = zone === 'rock' ? 0.97 : zone === 'snow' ? 0.4 : zone === 'meadow' ? 0.22 : zone === 'shrub' ? 0.05 : 0.03;
       if (random() > chance || mountainTerrain.trailDistance(x, z) < 2.4 || streamDistance(x, z) < 1.8) continue;
@@ -1356,7 +1356,7 @@ export class ForestWorld {
     const spires = new THREE.InstancedMesh(spire, material, 330), slabs = new THREE.InstancedMesh(slab, material.clone(), 1200);
     let spireCount = 0, slabCount = 0;
     for (let attempt = 0; attempt < 80000 && (spireCount < spires.count || slabCount < slabs.count); attempt++) {
-      const angle = random() * Math.PI * 2, reach = (5 + random() * 32) * mountainScale, x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach, zone = zoneAt(x, z);
+      const angle = random() * Math.PI * 2, reach = (5 + random() * 32) * mountainScale * spurStretch(angle), x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach, zone = zoneAt(x, z);
       if ((zone !== 'rock' && zone !== 'snow') || !inWorld(x, z, 2)) continue;
       if (mountainTerrain.trailDistance(x, z) < 2.8 || streamDistance(x, z) < 2 || mountainTerrain.lookouts.some(spot => Math.hypot(spot.x - x, spot.z - z) < (spot.summit ? 4.5 : 5))) continue;
       // Crags cluster along noisy ribs, so they read as outcrops and not scattered pebbles.
@@ -1417,7 +1417,7 @@ export class ForestWorld {
     }
     // The mountain's forest band: conifers and beeches thinning toward the tree line.
     for (let attempt = 0, placed = 0; attempt < 40000 && placed < 700; attempt++) {
-      const angle = random() * Math.PI * 2, reach = (18 + random() * 17) * mountainScale, x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach;
+      const angle = random() * Math.PI * 2, reach = (18 + random() * 17) * mountainScale * spurStretch(angle), x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach;
       if (zoneAt(x, z) !== 'forest' || !inWorld(x, z, 4) || streamDistance(x, z) < 2 || pathDistance(x, z) < 2.2 || scatterHash(x, z) > mountainForestKeep(x, z)) continue;
       if (this.treePositions.some(point => Math.hypot(point.x - x, point.z - z) < 4.2)) continue;
       const options = adultModels(pickSpecies(x, z, 'dense', random()));
@@ -1441,7 +1441,7 @@ export class ForestWorld {
     const eastWoods = randomGenerator(7733);
     for (let attempt = 0, placed = 0; attempt < 60000 && placed < 320; attempt++) {
       const x = mountain.x + 100 + eastWoods() * (steppe.x1 - mountain.x - 100), z = steppeSouthZ(x) + eastWoods() * (desertNorthZ(x) + 12 - steppeSouthZ(x)), u = plainDepth(x, z);
-      if (u > -8 || savannaAmount(x, z) > 0.3 || Math.hypot(x - mountain.x, z - mountain.z) < mountain.radius * 0.97 || !inWorld(x, z, 4) || !forestAllowed(x, z, 2.8)) continue;
+      if (u > -8 || savannaAmount(x, z) > 0.3 || spurDistance(x, z) < mountain.radius * 0.97 || !inWorld(x, z, 4) || !forestAllowed(x, z, 2.8)) continue;
       if (this.treePositions.some(point => Math.hypot(point.x - x, point.z - z) < 4.2)) continue;
       const options = adultModels(pickSpecies(x, z, 'normal', eastWoods()));
       place(options[Math.floor(eastWoods() * options.length)], x, z, (0.8 + eastWoods() * 0.35) * (1 - 0.3 * smoothBetween(savannaAmount(x, z), 0, 0.3)), 0.92 + eastWoods() * 0.2);
@@ -1449,7 +1449,7 @@ export class ForestWorld {
     }
     // The woods thin out onto the steppe, from the mountain's forest edge and from the basin's east woods: trees stand ever farther apart, then give way to scrub.
     const plain = randomGenerator(5531);
-    const onPlain = (x: number, z: number, u: number) => u > -14 && u < 42 && inSteppe(x, z, 4) && savannaAmount(x, z) < 0.3 && !inBasin(x, z, -2) && Math.hypot(x - mountain.x, z - mountain.z) > mountain.radius * 0.97 && streamDistance(x, z) > 2;
+    const onPlain = (x: number, z: number, u: number) => u > -14 && u < 42 && inSteppe(x, z, 4) && savannaAmount(x, z) < 0.3 && !inBasin(x, z, -2) && spurDistance(x, z) > mountain.radius * 0.97 && streamDistance(x, z) > 2;
     for (let attempt = 0, placed = 0; attempt < 40000 && placed < 260; attempt++) {
       const x = steppe.x0 + plain() * (steppe.x1 - steppe.x0), z = steppe.z0 + 2 + plain() * (steppe.z1 - steppe.z0 - 2), u = plainDepth(x, z);
       if (!onPlain(x, z, u) || plain() > plainTreeKeep(u) * 0.65) continue;
@@ -1479,7 +1479,7 @@ export class ForestWorld {
       young++;
     }
     for (let attempt = 0, placed = 0; attempt < 30000 && placed < 400; attempt++) {
-      const angle = random() * Math.PI * 2, reach = (19 + random() * 16) * mountainScale, x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach;
+      const angle = random() * Math.PI * 2, reach = (19 + random() * 16) * mountainScale * spurStretch(angle), x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach;
       if (zoneAt(x, z) !== 'forest' || !inWorld(x, z, 4) || streamDistance(x, z) < 2 || pathDistance(x, z) < 1.8 || scatterHash(x, z) > mountainForestKeep(x, z)) continue;
       if (this.treePositions.some((point, index) => Math.hypot(point.x - x, point.z - z) < (index < this.adultTreeCount ? 2.2 + this.treeRadii[index] : 1.3))) continue;
       const options = youngModels(pickSpecies(x, z, 'dense', random()));
@@ -1544,7 +1544,7 @@ export class ForestWorld {
     let plainCount = 0;
     for (let attempt = 0; attempt < plainGrassTotal * 3 && plainCount < plainGrassTotal; attempt++) {
       const x = steppe.x0 + sow() * (steppe.x1 - steppe.x0), z = steppe.z0 + sow() * (steppe.z1 - steppe.z0), u = plainDepth(x, z);
-      if (!inSteppe(x, z, 2) || savannaAmount(x, z) > 0.3 || inBasin(x, z, -2) || Math.hypot(x - mountain.x, z - mountain.z) < mountain.radius * 0.95 || sow() > plainGrassKeep(u)) continue;
+      if (!inSteppe(x, z, 2) || savannaAmount(x, z) > 0.3 || inBasin(x, z, -2) || spurDistance(x, z) < mountain.radius * 0.95 || sow() > plainGrassKeep(u)) continue;
       transform.position.set(x, groundHeight(x, z), z);
       transform.rotation.set(0, sow() * Math.PI * 2, 0);
       transform.scale.setScalar((0.8 + sow()) * (1.5 + 0.8 * smoothBetween(u, 10, 50)));
@@ -1626,7 +1626,7 @@ export class ForestWorld {
   private planMountainBushes(heights: Record<BushKind, number[]>): Bush[] {
     const random = randomGenerator(3911), result: Bush[] = [], kinds: BushKind[] = ['hazel', 'blackthorn'];
     for (let attempt = 0; attempt < 50000 && result.length < 600; attempt++) {
-      const kind = kinds[Math.floor(random() * kinds.length)], angle = random() * Math.PI * 2, reach = (15 + random() * 17) * mountainScale, x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach;
+      const kind = kinds[Math.floor(random() * kinds.length)], angle = random() * Math.PI * 2, reach = (15 + random() * 17) * mountainScale * spurStretch(angle), x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach;
       const zone = zoneAt(x, z);
       if ((zone !== 'shrub' && !(zone === 'forest' && altitude(x, z) > 0.15)) || !inWorld(x, z, 5)) continue;
       const bush = planBush(kind, x, z, random, heights[kind]);
@@ -1643,7 +1643,7 @@ export class ForestWorld {
     const random = randomGenerator(6143), result: Bush[] = [], kinds: BushKind[] = ['hazel', 'blackthorn'];
     for (let attempt = 0; attempt < 80000 && result.length < 460; attempt++) {
       const x = steppe.x0 + random() * (steppe.x1 - steppe.x0), z = steppe.z0 + 2 + random() * (steppe.z1 - steppe.z0 - 2), u = plainDepth(x, z), low = random() < 0.6;
-      if (!inSteppe(x, z, 5) || savannaAmount(x, z) > 0.3 || inBasin(x, z, -2) || Math.hypot(x - mountain.x, z - mountain.z) < mountain.radius * 0.97 || random() > (low ? lowScrubKeep(u) : tallScrubKeep(u)) * 0.9) continue;
+      if (!inSteppe(x, z, 5) || savannaAmount(x, z) > 0.3 || inBasin(x, z, -2) || spurDistance(x, z) < mountain.radius * 0.97 || random() > (low ? lowScrubKeep(u) : tallScrubKeep(u)) * 0.9) continue;
       const kind = low ? (random() < 0.7 ? 'blackthorn' : 'hazel') : kinds[Math.floor(random() * kinds.length)];
       const planned = planBush(kind, x, z, random, heights[kind]);
       // Low scrub shrinks the farther it stands from the trees.
@@ -1742,7 +1742,7 @@ export class ForestWorld {
     const mountainKinds: AnimalKind[] = ['argali', 'snow-leopard', 'lynx', 'hare', 'red-fox', 'wolf'];
     const snowSpot = (): { x: number; z: number } | null => {
       for (let attempt = 0; attempt < 600; attempt++) {
-        const angle = random() * Math.PI * 2, reach = Math.sqrt(random()) * mountain.radius * 0.9, x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach;
+        const angle = random() * Math.PI * 2, reach = Math.sqrt(random()) * mountain.radius * 0.9 * spurStretch(angle), x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach;
         if (zoneAt(x, z) === 'snow' && inWorld(x, z, 3)) return { x, z };
       }
       return null;
@@ -1846,7 +1846,7 @@ export class ForestWorld {
     }, {
       zones,
       patches: { blueberry: 14, lingonberry: 14, raspberry: 12, stonebramble: 12, strawberry: 9, daphne: 6 },
-      spot: random => { const angle = random() * Math.PI * 2, reach = (17 + random() * 14) * mountainScale; return { x: mountain.x + Math.cos(angle) * reach, z: mountain.z + Math.sin(angle) * reach }; },
+      spot: random => { const angle = random() * Math.PI * 2, reach = (17 + random() * 14) * mountainScale * spurStretch(angle); return { x: mountain.x + Math.cos(angle) * reach, z: mountain.z + Math.sin(angle) * reach }; },
       // Round the lake, wherever there is scrub, clearing or grass between the water and the woods: wild strawberries and bilberries.
       lake: { patches: { strawberry: 26, blueberry: 22 }, spot: random => {
         for (let attempt = 0; attempt < 60; attempt++) {
@@ -1893,7 +1893,7 @@ export class ForestWorld {
     const clear = (list: { x: number; z: number; r: number }[]) => list.every(item => (item.x - x) ** 2 + (item.z - z) ** 2 > (item.r + 0.4) ** 2);
     if (zone === 'desert') return inDesertRect(x, z, 10) && desertAmount(x, z) > 0.85 && oasisField(x, z) > 3.2 && clear(this.fruitBlockers().desert);
     if (zone === 'savanna') return inSavannaRect(x, z, 8) && savannaAmount(x, z) > 0.9 && waterholes.every(hole => holeField(x, z, hole) > 1.4) && Math.hypot(x - termiteField.x, z - termiteField.z) > termiteField.radius && clear(this.fruitBlockers().savanna);
-    return steppeAmount(x, z) > 0.6 && savannaAmount(x, z) < 0.2 && waterSurface(x, z) === undefined && Math.hypot(x - mountain.x, z - mountain.z) > mountain.radius;
+    return steppeAmount(x, z) > 0.6 && savannaAmount(x, z) < 0.2 && waterSurface(x, z) === undefined && spurDistance(x, z) > mountain.radius;
   }
 
   /** Ground gentle enough for a plant to stand on without looking planted on a slope. */
@@ -2010,7 +2010,7 @@ export class ForestWorld {
 
   private mountainSpot(random: () => number): { x: number; z: number } {
     for (let attempt = 0; attempt < 300; attempt++) {
-      const angle = random() * Math.PI * 2, reach = (20 + random() * 14) * mountainScale, x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach;
+      const angle = random() * Math.PI * 2, reach = (20 + random() * 14) * mountainScale * spurStretch(angle), x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach;
       if (zoneAt(x, z) !== 'forest' || !inWorld(x, z, 6) || streamDistance(x, z) < 2 || pathDistance(x, z) < 1.5 || this.blocksWander(new THREE.Vector3(x, 0, z))) continue;
       return { x, z };
     }
@@ -2223,7 +2223,7 @@ export class ForestWorld {
   private buildInsects(): void {
     const free = (x: number, z: number, margin = 0.5) => inWorld(x, z, 4) && !inDesertRect(x, z, 4) && !inSavannaRect(x, z, 4) && !inSteppe(x, z, 4) && !this.treePositions.some(tree => Math.hypot(x - tree.x, z - tree.z) < margin);
     const accepts = (habitat: 'water' | 'meadow' | 'wood' | 'steppe', x: number, z: number): boolean => {
-      if (habitat === 'steppe') return inWorld(x, z, 4) && steppeAmount(x, z) > 0.5 && savannaAmount(x, z) < 0.2 && waterSurface(x, z) === undefined && Math.hypot(x - mountain.x, z - mountain.z) > mountain.radius && !this.treePositions.some(tree => Math.hypot(x - tree.x, z - tree.z) < 0.5);
+      if (habitat === 'steppe') return inWorld(x, z, 4) && steppeAmount(x, z) > 0.5 && savannaAmount(x, z) < 0.2 && waterSurface(x, z) === undefined && spurDistance(x, z) > mountain.radius && !this.treePositions.some(tree => Math.hypot(x - tree.x, z - tree.z) < 0.5);
       if (!free(x, z)) return false;
       const wet = waterSurface(x, z) !== undefined, edge = streamDistance(x, z);
       if (habitat === 'water') return !wet && edge > 0.3 && edge < 4.5;
@@ -2301,7 +2301,7 @@ export class ForestWorld {
         census: () => Object.entries(steppePopulation),
       }),
       make({
-        name: 'highland', loadRange: 90, keepRange: 170, distance: position => Math.max(0, Math.hypot(position.x - mountain.x, position.z - mountain.z) - mountain.radius),
+        name: 'highland', loadRange: 90, keepRange: 170, distance: position => Math.max(0, spurDistance(position.x, position.z) - mountain.radius),
         load: async loader => { await loadHighlandModels(loader); },
         unload: () => unloadHighlandModels(),
         build: () => this.buildHighland(),
@@ -2339,7 +2339,7 @@ export class ForestWorld {
         for (const [kind, count] of biome.census()) {
           slot++;
           for (let n = 0; n < count; n++) {
-            if (biome.name === 'highland') { const angle = unit(slot, n) * Math.PI * 2, reach = mountain.radius * (0.3 + unit(n, slot) * 0.6); out.push({ kind: kind as AnimalKind, x: mountain.x + Math.cos(angle) * reach, z: mountain.z + Math.sin(angle) * reach }); }
+            if (biome.name === 'highland') { const angle = unit(slot, n) * Math.PI * 2, reach = mountain.radius * (0.3 + unit(n, slot) * 0.6) * spurStretch(angle); out.push({ kind: kind as AnimalKind, x: mountain.x + Math.cos(angle) * reach, z: mountain.z + Math.sin(angle) * reach }); }
             else { const spot = rectSpot(biome.name === 'desert' ? desert : steppe, slot, n + 1); out.push({ kind: kind as AnimalKind, x: spot.x, z: spot.z }); }
           }
         }
@@ -2559,7 +2559,7 @@ export class ForestWorld {
     // Everything on the plain that an animal must walk round: bushes and trees, kept in a short list so the per-step test is cheap.
     const blockers = [...this.bushes.map(bush => ({ x: bush.x, z: bush.z, r: bush.radius + 0.4 })), ...this.treePositions.map((tree, index) => ({ x: tree.x, z: tree.z, r: (this.treeRadii[index] ?? 0.4) + 0.5 }))].filter(item => inSteppe(item.x, item.z, -6));
     const open = (x: number, z: number, depth: number): boolean => {
-      if (!inSteppe(x, z, 6) || savannaAmount(x, z) > 0.3 || inBasin(x, z, -3) || plainDepth(x, z) < depth || Math.hypot(x - mountain.x, z - mountain.z) < mountain.radius * 0.99 || waterSurface(x, z) !== undefined) return false;
+      if (!inSteppe(x, z, 6) || savannaAmount(x, z) > 0.3 || inBasin(x, z, -3) || plainDepth(x, z) < depth || spurDistance(x, z) < mountain.radius * 0.99 || waterSurface(x, z) !== undefined) return false;
       for (const item of blockers) { const dx = item.x - x, dz = item.z - z; if (dx * dx + dz * dz < item.r * item.r) return false; }
       return true;
     };
@@ -3690,12 +3690,12 @@ export class ForestWorld {
       && !this.treePositions.some(tree => Math.hypot(tree.x - x, tree.z - z) < 0.8) && !this.bushes.some(bush => Math.hypot(bush.x - x, bush.z - z) < bush.radius + 0.4);
     const add = (kind: MushroomKind, x: number, z: number, scale = 0.8 + random() * 0.45) => result.push({ kind, position: { x, y: groundHeight(x, z), z }, scale, yaw: random() * Math.PI * 2 });
     for (let attempt = 0; attempt < 24000 && result.length < 280; attempt++) {
-      const angle = random() * Math.PI * 2, reach = (19 + random() * 15) * mountainScale, x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach;
+      const angle = random() * Math.PI * 2, reach = (19 + random() * 15) * mountainScale * spurStretch(angle), x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach;
       if (free(x, z)) add(kinds[Math.floor(random() * kinds.length)], x, z);
     }
     // Chanterelles fruit in small groups.
     for (let group = 0, attempt = 0; group < 24 && attempt < 5000; attempt++) {
-      const angle = random() * Math.PI * 2, reach = (19 + random() * 14) * mountainScale, cx = mountain.x + Math.cos(angle) * reach, cz = mountain.z + Math.sin(angle) * reach;
+      const angle = random() * Math.PI * 2, reach = (19 + random() * 14) * mountainScale * spurStretch(angle), cx = mountain.x + Math.cos(angle) * reach, cz = mountain.z + Math.sin(angle) * reach;
       if (!free(cx, cz)) continue;
       group++;
       for (let member = 0, count = 3 + Math.floor(random() * 5); member < count; member++) {
@@ -3976,7 +3976,7 @@ export class ForestWorld {
       walkable: (x, z) => { const zone = inMountainArea(x, z) ? zoneAt(x, z) : null; return (zone === 'meadow' || zone === 'rock') && inWorld(x, z, 3) && streamDistance(x, z) > 2.5 && !this.treePositions.some(tree => Math.hypot(x - tree.x, z - tree.z) < 0.7); },
       spot: random => {
         for (let attempt = 0; attempt < 300; attempt++) {
-          const angle = random() * Math.PI * 2, reach = (6 + random() * 14) * mountainScale, x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach, zone = zoneAt(x, z);
+          const angle = random() * Math.PI * 2, reach = (6 + random() * 14) * mountainScale * spurStretch(angle), x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach, zone = zoneAt(x, z);
           if ((zone === 'meadow' || zone === 'rock') && inWorld(x, z, 4) && mountainTerrain.trailDistance(x, z) > 3.2 && streamDistance(x, z) > 3) return { x, z };
         }
         return { x: mountain.x - 12 * mountainScale, z: mountain.z + 5 * mountainScale };

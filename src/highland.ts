@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mountainScale, zoneLevel } from './mountain';
+import { mountainScale, spurStretch, zoneLevel } from './mountain';
 import { createArgali, createLynx, placeLeg } from './highland-models';
 import { turnPose, viewerFacingOffset } from './turning';
 import { createPhotoArgali, createPhotoLynx, createPhotoSnowLeopard } from './highland-photo';
@@ -107,7 +107,7 @@ export class HighlandLife {
   /** A walkable spot in the grazing band (upper meadow edge, rock and the edge of the snow), not too close to `avoid`. */
   private spot(low: number, high: number, avoid?: { x: number; z: number; distance: number }[]): { x: number; z: number } {
     for (let attempt = 0; attempt < 2000; attempt++) {
-      const angle = this.random() * TAU, reach = (4 + this.random() * 22) * mountainScale, x = this.field.centre.x + Math.cos(angle) * reach, z = this.field.centre.z + Math.sin(angle) * reach, q = this.field.altitude(x, z);
+      const angle = this.random() * TAU, reach = (4 + this.random() * 22) * mountainScale * spurStretch(angle), x = this.field.centre.x + Math.cos(angle) * reach, z = this.field.centre.z + Math.sin(angle) * reach, q = this.field.altitude(x, z);
       if (q < low || q > high || !this.field.walkable(x, z)) continue;
       if (avoid?.some(item => Math.hypot(item.x - x, item.z - z) < item.distance)) continue;
       return { x, z };

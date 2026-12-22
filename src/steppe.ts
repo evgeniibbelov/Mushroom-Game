@@ -1,4 +1,4 @@
-import { mountain } from './mountain';
+import { mountain, spurDistance } from './mountain';
 import { basin, basinInside } from './lake';
 import { savannaAmount } from './savanna';
 import { steppeSouthZ } from './east-belts';
@@ -34,14 +34,14 @@ export function basinEdgeX(z: number): number {
 
 /** Metres out from the nearest forest edge, mountain foot or the basin's east woods: negative inside the forest, positive on the open plain. */
 export function plainDepth(x: number, z: number): number {
-  const fromMountain = Math.hypot(x - mountain.x, z - mountain.z) - mountainForestEdge;
+  const fromMountain = spurDistance(x, z) - mountainForestEdge;
   const fromWoods = x > mountain.x ? steppeSouthZ(x) - z : Infinity;
   return Math.min(z < mountain.z - 60 ? Math.min(fromMountain, x - basinEdgeX(z)) : fromMountain, fromWoods);
 }
 
 /** How much of the mountain forest's outer band survives: thins toward the north, where it gives way to the plain. */
 export function mountainForestKeep(x: number, z: number): number {
-  const r = Math.hypot(x - mountain.x, z - mountain.z), north = smoothstep(mountain.z - z, 0, 80);
+  const r = spurDistance(x, z), north = smoothstep(mountain.z - z, 0, 80);
   return 1 - 0.88 * north * smoothstep(r, mountain.radius * 0.6, mountainForestEdge);
 }
 

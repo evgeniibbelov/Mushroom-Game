@@ -34,8 +34,24 @@ export function noise(x: number, z: number): number {
     + 0.5 * sine(x * 0.77 + z * 0.61 + 1.3) * cosine(x * 0.53 - z * 0.71) + 0.25 * sine(x * 1.7 + 2.1) * sine(z * 1.9 + 0.7)) / 1.75;
 }
 
-/** Outline wobble: the mountain is not a circular cone. */
-export function wobble(angle: number): number { return 1 + 0.05 * sine(angle * 3 + 1) + 0.03 * sine(angle * 5 + 2); }
+/**
+ * The east spur: the whole mountain (every belt, snow included) is drawn out towards the south-east, into the woods between the steppe,
+ * the savanna and the desert, so the rock and snow get room on a long, gentler flank. `angle` follows Math.atan2(dz, dx): 0 is east,
+ * +90° south. The lobe is centred 30° south of east and falls away faster on its north side, where a tongue of the savanna reaches in;
+ * at its tip the foot lies 1.6 times further out than elsewhere, and everywhere it stops about 12 m short of the savanna's plants.
+ */
+const spur = { angle: 30 * Math.PI / 180, north: 18 * Math.PI / 180, south: 25 * Math.PI / 180, stretch: 0.6 };
+export function spurStretch(angle: number): number {
+  const offset = Math.atan2(sine(angle - spur.angle), cosine(angle - spur.angle)), u = Math.abs(offset) / (offset < 0 ? spur.north : spur.south);
+  if (u >= 1) return 1;
+  const v = 1 - u * u;
+  return 1 + spur.stretch * v * v * (1 + 2 * u * u);
+}
+/** Distance from the summit in "round mountain" metres: the east spur is divided out, so `spurDistance < mountain.radius` traces the spur's foot. */
+export function spurDistance(x: number, z: number): number { const dx = x - mountain.x, dz = z - mountain.z; return Math.hypot(dx, dz) / spurStretch(Math.atan2(dz, dx)); }
+
+/** Outline wobble: the mountain is not a circular cone, and it runs out into the east spur. */
+export function wobble(angle: number): number { return (1 + 0.05 * sine(angle * 3 + 1) + 0.03 * sine(angle * 5 + 2)) * spurStretch(angle); }
 
 /**
  * Radius (from the summit) → height, through control points given as fractions of the radius and of the height. The points sit on the zone
@@ -76,7 +92,7 @@ export function effectiveRadius(x: number, z: number): number {
   const dx = x - mountain.x, dz = z - mountain.z;
   return Math.hypot(dx, dz) / wobble(Math.atan2(dz, dx));
 }
-export function inMountainArea(x: number, z: number, margin = 0): boolean { return Math.hypot(x - mountain.x, z - mountain.z) < mountain.radius * 1.08 + margin; }
+export function inMountainArea(x: number, z: number, margin = 0): boolean { return spurDistance(x, z) < mountain.radius * 1.08 + margin; }
 /** How strongly the mountain replaces the natural ground: 1 inside, easing to 0 at the foot. */
 export function mountainBlend(x: number, z: number): number { return 1 - smooth(effectiveRadius(x, z), mountain.radius * 0.66, mountain.radius); }
 
@@ -211,7 +227,7 @@ function limitGrade(samples: TrailSample[], closed: boolean, grade: number): voi
 }
 
 /** The playable world: the forest square plus the disc round the mountain (mirrors `inWorld` in world.ts, which cannot be imported here). */
-const insideWorld = (x: number, z: number, margin: number) => (Math.abs(x) <= 108 - margin && Math.abs(z) <= 108 - margin) || Math.hypot(x - mountain.x, z - mountain.z) <= mountain.radius * 1.12 - margin;
+const insideWorld = (x: number, z: number, margin: number) => (Math.abs(x) <= 108 - margin && Math.abs(z) <= 108 - margin) || spurDistance(x, z) <= mountain.radius * 1.12 - margin;
 
 export function createMountain(natural: Natural, riverCentre: (z: number) => number, riverLevel: (z: number) => number, mainTrail: { x: number; z: number }[], riverHalf: (z: number, side: number) => number = () => 2.5): Mountain {
   const nearestMain = (x: number, z: number) => mainTrail.reduce((best, point) => Math.hypot(point.x - x, point.z - z) < Math.hypot(best.x - x, best.z - z) ? point : best, mainTrail[0]);

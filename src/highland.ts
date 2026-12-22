@@ -104,12 +104,17 @@ export class HighlandLife {
   private scaled(rig: Quadruped, size: number): Quadruped { rig.root.scale.setScalar(size); return rig; }
   private isArgali(beast: Beast): boolean { return beast.kind === 'argali' || beast.kind === 'argali-lamb'; }
 
-  /** A walkable spot in the grazing band (upper meadow edge, rock and the edge of the snow), not too close to `avoid`. */
+  /**
+   * A walkable spot in the grazing band (upper meadow edge, rock and the edge of the snow), not too close to `avoid`. The first tries only
+   * take level ground (a terrace shelf or a shoulder), so herds and hunters gather on the ledges; failing that, any walkable slope will do.
+   */
   private spot(low: number, high: number, avoid?: { x: number; z: number; distance: number }[]): { x: number; z: number } {
+    const ground = this.field.ground, level = (x: number, z: number) => Math.max(Math.abs(ground(x + 1, z) - ground(x - 1, z)), Math.abs(ground(x, z + 1) - ground(x, z - 1))) / 2 < 0.5;
     for (let attempt = 0; attempt < 2000; attempt++) {
       const angle = this.random() * TAU, reach = (4 + this.random() * 22) * mountainScale * spurStretch(angle), x = this.field.centre.x + Math.cos(angle) * reach, z = this.field.centre.z + Math.sin(angle) * reach, q = this.field.altitude(x, z);
       if (q < low || q > high || !this.field.walkable(x, z)) continue;
       if (avoid?.some(item => Math.hypot(item.x - x, item.z - z) < item.distance)) continue;
+      if (attempt < 1200 && !level(x, z)) continue;
       return { x, z };
     }
     return { x: this.field.centre.x - 12 * mountainScale, z: this.field.centre.z + 4 * mountainScale };

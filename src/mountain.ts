@@ -114,8 +114,47 @@ export function inMountainArea(x: number, z: number, margin = 0): boolean { retu
 export function mountainBlend(x: number, z: number): number { return 1 - smooth(effectiveRadius(x, z), mountain.radius * 0.66, mountain.radius); }
 
 /** Height of the mountain over its foot, with rock texture; the natural ground is blended out underneath by the caller. */
+/**
+ * Terraces: bands of height where the slope is reshaped into a face, a near-level shelf and a cliff above it. The shelf follows the contours,
+ * so it bends with the folds. Each terrace is broken into stretches round the mountain (`cover` is the share of the way round it runs) and
+ * runs almost unbroken along the east spur, where the flank is longest. `level` and `span` are fractions of the height: one terrace in each
+ * lower belt, two wide ledges in the rock (the highland animals' grounds) and a shoulder in the snow below the summit.
+ */
+const terraces = [
+  { level: 0.09, span: 0.08, cover: 0.35, spur: 0.6 },
+  { level: 0.25, span: 0.09, cover: 0.4, spur: 0.7 },
+  { level: 0.42, span: 0.1, cover: 0.45, spur: 0.85 },
+  { level: 0.565, span: 0.1, cover: 0.65, spur: 1 },
+  { level: 0.665, span: 0.1, cover: 0.65, spur: 1 },
+  { level: 0.84, span: 0.1, cover: 0.3, spur: 1 },
+];
+const terracePatch = (index: number, angle: number) => { const ca = cosine(angle), sa = sine(angle); return noise(ca * 2.2 + index * 7.3, sa * 2.2 - index * 3.1) * 0.6 + noise(ca * 5 - index, sa * 5 + index * 2) * 0.25; };
+/** For each terrace, the patch value above which it is present, read off the noise itself so it runs `cover` of the way round. */
+const terraceThresholds = terraces.map((terrace, index) => {
+  const values = Array.from({ length: 720 }, (_, step) => terracePatch(index, step / 720 * Math.PI * 2)).sort((a, b) => a - b);
+  return values[Math.min(719, Math.floor((1 - terrace.cover) * 720))];
+});
+/** How strongly each terrace is present at this angle (0..1). */
+export function terraceStrength(index: number, angle: number): number {
+  const threshold = terraceThresholds[index], along = smooth(terracePatch(index, angle), threshold - 0.06, threshold + 0.06);
+  return Math.max(along, terraces[index].spur * smooth(spurStretch(angle), 1.1, 1.35));
+}
+/** A height on the clean profile reshaped by the terraces at this angle: a steep face, a shelf rising only gently inward, then a cliff. */
+export function terraced(height: number, angle: number): number {
+  let result = height;
+  terraces.forEach((terrace, index) => {
+    const low = (terrace.level - terrace.span / 2) * mountain.height, span = terrace.span * mountain.height, u = (height - low) / span;
+    if (u <= 0 || u >= 1) return;
+    const strength = terraceStrength(index, angle);
+    if (strength <= 0) return;
+    const step = 0.42 * smooth(u, 0, 0.12) + 0.06 * smooth(u, 0.12, 0.8) + 0.52 * smooth(u, 0.8, 1);
+    result += (low + step * span - height) * strength;
+  });
+  return result;
+}
+
 export function mountainRise(x: number, z: number): number {
-  const radius = effectiveRadius(x, z), base = profile(radius);
+  const radius = effectiveRadius(x, z), base = terraced(profile(radius), Math.atan2(z - mountain.z, x - mountain.x));
   if (base <= 0) return 0;
   const level = base / mountain.height;
   const rough = noise(x * 0.45, z * 0.45) * (1.1 + 1.4 * smooth(level, 0.2, 0.6)) + noise(x * 1.3 + 7, z * 1.3) * (0.18 + 0.2 * smooth(level, 0.4, 0.6)) + noise(x * 0.12 - 3, z * 0.12 + 8) * 2.2;

@@ -21,7 +21,7 @@ import { attachBirdPhoto, hasBirdPhoto } from './bird-photo';
 import { dressPhotoSquirrel } from './squirrel-photo';
 import { buildElk } from './animal-elk';
 import { createPhotoWildlife, dressPhotoAnimal } from './wildlife-photo';
-import { hareBound, poseHare } from './hare-hop';
+import { hareBound, hareTime, poseHare } from './hare-hop';
 import type { HareRig } from './hare-hop';
 import { animateIdleLife, isPredator } from './animal-life';
 import type { BrowseState } from './browsing';
@@ -184,7 +184,7 @@ export const animalRules: Record<AnimalKind, { name: string; alert: number; flee
   cobra: { name: 'Zentralasiatische Kobra', alert: 5, flee: 3, safe: 14, speed: 0.8 },
   'sand-viper': { name: 'Sandrasselotter', alert: 5, flee: 3, safe: 14, speed: 0.9 },
   halys: { name: 'Halys-Grubenotter', alert: 5, flee: 3, safe: 14, speed: 0.6 },
-  squirrel: { name: 'Red squirrel', alert: 14, flee: 7, safe: 23, speed: 3.2 },
+  squirrel: { name: 'Red squirrel', alert: 9, flee: 3.5, safe: 23, speed: 3.2 },
   blackbird: { name: 'Common blackbird', alert: 8, flee: 4, safe: 16, speed: 7 },
   robin: { name: 'European robin', alert: 6.5, flee: 3.5, safe: 14, speed: 6 },
   'great-tit': { name: 'Great tit', alert: 7, flee: 4, safe: 15, speed: 7 },
@@ -626,7 +626,7 @@ export function animateAnimal(animal: AnimalInstance, elapsed: number, moving: b
     const blend = previous === undefined || elapsed < previous ? 1 : 1 - Math.exp(-(elapsed - previous) * 9);
     const amount = THREE.MathUtils.lerp((data.hareAmount as number | undefined) ?? 0, moving ? 1 : 0, blend);
     data.hareAmount = amount; data.hareTime = elapsed;
-    poseHare(hareRig, hareBound(elapsed, animal.phase, gait).u, amount);
+    poseHare(hareRig, hareBound(hareTime(data, elapsed, moving), gait).u, amount);
   }
   const dig = digPose(animal, elapsed, animalCallInterval);
   if (dig) {

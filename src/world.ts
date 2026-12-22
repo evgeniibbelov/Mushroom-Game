@@ -9,7 +9,7 @@ import { species } from './mushrooms';
 import { createAnimal, animateAnimal, animalRules, advanceAnimalWarning, advanceIdleWander, turnAnimal, birdIdleStance, animalMovement, isRemoteAnimal, remoteDens, remoteAnimalLocation, birdSpecies, isBird, birdSongInterval, birdSongDelay, animalCallInterval, animalPopulation, animalWarningCalls, isSlug, isElk, isBrowser, isFox, isHedgehog, foxBoundRate, AnimalDiscoveries, animalNames } from './wildlife';
 import { advanceHedgehog, newHedgehogBehavior, poseHedgehog } from './hedgehog';
 import type { AnimalInstance, AnimalKind, RemoteAnimalKind } from './wildlife';
-import { hareBound } from './hare-hop';
+import { hareBound, hareTime } from './hare-hop';
 import { FishLife, createFish, rippleGlsl } from './fish';
 import type { FishKind } from './fish';
 import type { WaterField } from './fish';
@@ -46,7 +46,7 @@ import type { Dissection } from './termites';
 import type { SavannaFlora, SavannaSite } from './savanna-flora';
 import { loadWildlifeModels } from './wildlife-photo';
 import { loadBirdModels } from './bird-photo';
-import { loadSquirrelModel } from './squirrel-photo';
+import { loadSquirrelModel, squirrelScale, hasSquirrelScan } from './squirrel-photo';
 import { SteppeLife, isSteppeCreature, steppePopulation } from './steppe-life';
 import { buildSteppeFlora, planSteppeSites, steppeFlora, steppePlantNames } from './steppe-flora';
 import { WaterSpray } from './waterfall';
@@ -2837,6 +2837,9 @@ export class ForestWorld {
     animateAnimal(animal, this.elapsed, !!animal.flight); animal.mesh.userData.mood = animal.mood;
   }
 
+  /** Distance from a trunk's bark to the climbing squirrel's origin, which grows with the animal so its belly and paws still touch the bark. */
+  private squirrelBarkGap(): number { return hasSquirrelScan() ? 0.22 * squirrelScale / 1.8 : 0.22; }
+
   private updateSquirrel(animal: AnimalInstance, delta: number, camera: THREE.Vector3): void {
     const position = animal.mesh.position;
     const state = animal.squirrel ??= { state: 'ground', trunk: new THREE.Vector3(), perch: new THREE.Vector3(), calls: 0, nextCallAt: 0 };
@@ -2848,7 +2851,7 @@ export class ForestWorld {
         abandonForage(animal, { field: this.acorns, elapsed: this.elapsed, random: this.idleRandom });
         state.climb = { ...target.climb!, segment: 0, progress: 0 }; state.descending = false;
         const first = target.climb!.route.points[0], normal = first.normal.clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(target.climb!.matrix)).setY(0).normalize();
-        state.trunk.copy(first.position).applyMatrix4(target.climb!.matrix).addScaledVector(normal, 0.22);
+        state.trunk.copy(first.position).applyMatrix4(target.climb!.matrix).addScaledVector(normal, this.squirrelBarkGap());
         state.perch.copy(target.position); state.state = 'running'; animal.mood = 'fleeing'; this.disturbances++; this.discoveries.discover(animal);
       }
     }
@@ -2878,15 +2881,16 @@ export class ForestWorld {
       const onTrunk = state.descending ? climb.segment >= climb.route.branchIndex : climb.segment < climb.route.branchIndex;
       state.state = onTrunk ? 'climbing' : 'branch';
       if (state.state === 'climbing') {
-        position.copy(bark).addScaledVector(normal, 0.22);
+        const gap = this.squirrelBarkGap(), minimum = gap * 0.48;
+        position.copy(bark).addScaledVector(normal, gap);
         for (let attempt = 0; attempt < 3; attempt++) {
           const nearest = climb.surface.closestPoint(position.clone().applyMatrix4(climb.inverse), climb.matrix);
           const wood = nearest.position.applyMatrix4(climb.matrix), away = position.clone().sub(wood), clearance = away.length();
-          if (clearance >= 0.105) break;
+          if (clearance >= minimum) break;
           const outward = nearest.normal.clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(climb.matrix)).normalize();
           if (clearance < 0.00001 || away.dot(outward) < 0) {
-            position.copy(wood).addScaledVector(outward, 0.105);
-          } else position.addScaledVector(away.normalize(), 0.105 - clearance);
+            position.copy(wood).addScaledVector(outward, minimum);
+          } else position.addScaledVector(away.normalize(), minimum - clearance);
         }
         const inward = normal.clone().negate(), up = new THREE.Vector3(0, 1, 0).addScaledVector(inward, -inward.y).normalize();
         if (up.lengthSq() < 0.5) up.set(0, 1, 0);
@@ -2896,7 +2900,8 @@ export class ForestWorld {
         const top = climb.surface.topPoint(desired);
         position.copy(top ? top.position.applyMatrix4(climb.matrix) : bark).add(new THREE.Vector3(0, 0.012, 0));
         const tangent = points[nextIndex].position.clone().sub(points[climb.segment].position).transformDirection(climb.matrix);
-        animal.mesh.rotation.set(0, Math.atan2(tangent.x, tangent.z), 0);
+        // Pitched along the branch so a squirrel on a sloping limb keeps its feet on the wood instead of floating above or sinking into it.
+        animal.mesh.rotation.set(-Math.atan2(tangent.y, Math.hypot(tangent.x, tangent.z)), Math.atan2(tangent.x, tangent.z), 0, 'YXZ');
       }
       moving = true;
       if (climb.segment === points.length - 1) {
@@ -3111,7 +3116,7 @@ export class ForestWorld {
         // Turns to face the walker smoothly (a quick head-first look, then the body), not in one snap.
         const wanted = Math.atan2(-away.x, -away.z), remaining = turnAnimal(animal, wanted, delta);
         // A big turn is made with small shuffling steps of the feet (see `animateAnimal`), not by swivelling the body on the spot. Only the hare hops round.
-        if (Math.abs(remaining) > 0.5 && animal.kind === 'hare') walking = true;
+        if (Math.abs(remaining) > 0.15 && animal.kind === 'hare') walking = true;
         animal.wander = undefined;
       } else {
         // Animals lying in a bush get up after a while and go about their day.
@@ -3129,6 +3134,8 @@ export class ForestWorld {
             ? advanceRooting(animal, { field: this.acorns, elapsed: this.elapsed, delta, random: this.idleRandom, calm: distance > animalRules[animal.kind].alert + 4 && animal.mood === 'idle' && this.snoutOnGround(animal), blocked: point => this.blocksWander(point, from) })
             : undefined;
           walking = browsing ?? rooting ?? advanceIdleWander(animal, this.elapsed, delta, this.idleRandom, point => this.blocksWander(point, from));
+          // A hare never swivels on the spot like a statue: a turn of any size is made with little hops.
+          if (animal.kind === 'hare' && !walking && Math.abs((animal.mesh.userData.turnRemaining as number | undefined) ?? 0) > 0.2) walking = true;
         }
       }
       { const inside = clampToWorld(position.x, position.z, 1); position.x = inside.x; position.z = inside.z; }
@@ -3140,7 +3147,7 @@ export class ForestWorld {
           if (back) { position.x = back.x; position.z = back.z; }
         }
         else if (groundSteepness(position.x, position.z) <= steepLimit) data.lastGentle = { x: position.x, z: position.z }; }
-      position.y = groundHeight(position.x, position.z) + (animal.kind === 'hare' ? (moving || walking ? hareBound(this.elapsed, animal.phase, walking && !moving ? 0.4 : 1).lift : 0)
+      position.y = groundHeight(position.x, position.z) + (animal.kind === 'hare' ? (moving || walking ? hareBound(hareTime(animal.mesh.userData, this.elapsed, true), walking && !moving ? 0.4 : 1).lift : 0)
         : moving ? (isFox(animal.kind) ? Math.max(0, Math.sin(this.elapsed * foxBoundRate + 0.9)) * 0.24 : Math.abs(Math.sin(this.elapsed * 13 + animal.phase)) * 0.035) : 0);
       if (animal.mood === 'fleeing') animal.resting = undefined;
       else if (alreadyFleeing && animal.mood === 'idle' && !isSlug(animal.kind) && animal.kind !== 'red-deer' && !isElk(animal.kind)) animal.resting = bushAt(this.bushes, position.x, position.z, 0.7);
@@ -3296,16 +3303,41 @@ export class ForestWorld {
       }
     }
     if (policy.mode !== 'absent') this.keepForesterClear(before, delta);
+    this.watchForesterProgress(delta);
     // Animate by the distance actually covered, so he never runs on the spot when something blocks the way.
     const covered = delta > 0 ? Math.hypot(policy.position.x - before.x, policy.position.z - before.z) / delta : 0;
-    this.foresterSpeed += (Math.min(covered, policy.speed) - this.foresterSpeed) * (1 - Math.exp(-delta * 8));
-    if (covered > 0.3) this.foresterHeading = Math.atan2(policy.position.x - before.x, policy.position.z - before.z);
+    this.foresterSpeed += ((covered < 0.25 ? 0 : Math.min(covered, policy.speed)) - this.foresterSpeed) * (1 - Math.exp(-delta * 8));
+    if (covered > 0.15) this.foresterHeading = Math.atan2(policy.position.x - before.x, policy.position.z - before.z);
 
     this.foresterMesh.visible = policy.mode !== 'absent';
     this.foresterMesh.position.set(policy.position.x, Math.max(groundHeight(policy.position.x, policy.position.z), onPier(policy.position.x, policy.position.z) ? pier.deckY : -Infinity, this.foresterJump ? this.foresterJump.level() : -Infinity) + this.foresterAir, policy.position.z);
     this.foresterFocus.copy(camera);
     this.turnForester(delta, true);
     this.playForester(delta);
+  }
+
+  private foresterBest = Infinity;
+  private foresterStall = 0;
+
+  /** If he makes no headway towards his goal (blocked by the lake, a tree ring, or circling), send him round via a dry waypoint. */
+  private watchForesterProgress(delta: number): void {
+    const policy = this.forester;
+    if (policy.mode === 'absent' || policy.mode === 'questioning' || this.foresterJump || policy.waypoint) { this.foresterBest = Infinity; this.foresterStall = 0; return; }
+    const goal = policy.destination;
+    const distance = Math.hypot(goal.x - policy.position.x, goal.z - policy.position.z);
+    if (distance < this.foresterBest - 0.8) { this.foresterBest = distance; this.foresterStall = 0; return; }
+    this.foresterStall += delta;
+    if (this.foresterStall < 2.5) return;
+    this.foresterStall = 0; this.foresterBest = Infinity;
+    const px = policy.position.x, pz = policy.position.z;
+    const gx = goal.x - px, gz = goal.z - pz, gl = Math.hypot(gx, gz) || 1;
+    const sideSign = Math.random() < 0.5 ? 1 : -1;
+    for (const side of [sideSign, -sideSign]) for (const reach of [14, 20, 28]) for (const back of [0.3, 0, -0.3]) {
+      const x = px + (gx / gl * back - gz / gl * side) * reach, z = pz + (gz / gl * back + gx / gl * side) * reach;
+      if (Math.abs(x) > 98 || Math.abs(z) > 98 || this.wetAt(x, z) || streamDistance(x, z) < 2 || shoreDistance(x, z) < 3 || pondField(x, z) < 3 || this.treeNear(x, z)) continue;
+      policy.detour({ x, z }); return;
+    }
+    policy.detour({ x: px - gx / gl * 10, z: pz - gz / gl * 10 });
   }
 
   private foresterJump: { from: { x: number; z: number; y: number }; to: { x: number; z: number; y: number }; t: number; duration: number; level: () => number } | null = null;
@@ -3368,7 +3400,7 @@ export class ForestWorld {
     const cross = ux * (centre.z - position.z) - uz * (centre.x - position.x);
     const preferred = this.foresterSide || (cross > 0 ? -1 : 1);
     const free = (x: number, z: number) => !this.wetAt(x, z) && !this.treeNear(x, z);
-    for (const side of [preferred, -preferred]) for (const turn of [0.4, 0.8, 1.2, 1.7, 2.3]) {
+    for (const side of [preferred, -preferred]) for (const turn of [0.4, 0.8, 1.2, 1.6]) {
       const angle = turn * side, cos = Math.cos(angle), sin = Math.sin(angle), vx = ux * cos - uz * sin, vz = ux * sin + uz * cos;
       if (free(before.x + vx * length, before.z + vz * length) && free(before.x + vx * (length + 0.5), before.z + vz * (length + 0.5))) {
         position.x = before.x + vx * length; position.z = before.z + vz * length; this.foresterSide = side; return;

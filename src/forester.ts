@@ -42,20 +42,26 @@ export class Forester {
   private assessed = false;
   private met = false;
   private rounding = 0;
+  private closeTime = 0;
   /** Current walking speed in metres per second; drives the idle/walk/run animation blend. */
   speed = 0;
+  /** Temporary detour set by the world when he is stuck behind water or trees; he heads here before resuming his goal. */
+  waypoint: { x: number; z: number } | null = null;
+  private waypointAge = 0;
+  detour(point: { x: number; z: number }): void { this.waypoint = point; this.waypointAge = 0; }
   /** Optional waypoint on the way to `to`: the world sets it so he walks the lake path to the pier instead of cutting through the shore. */
   route: ((from: { x: number; z: number }, to: { x: number; z: number }) => { x: number; z: number } | null) | null = null;
 
   update(delta: number, player: PlayerState, visible: boolean): void {
     this.timer += delta;
-    if (this.mode === 'questioning') return;
+    if (this.mode === 'questioning') { this.waypoint = null; return; }
     if (this.mode === 'absent') {
+      this.waypoint = null;
       if (this.timer < this.nextVisit) return;
       const angle = Math.random() * Math.PI * 2;
       this.position = { x: Math.max(-99, Math.min(99, player.x + Math.cos(angle) * 78)), z: Math.max(-99, Math.min(99, player.z + Math.sin(angle) * 78)) };
       this.destination = { x: player.x + Math.cos(angle + 1) * 35, z: player.z + Math.sin(angle + 1) * 35 };
-      this.mode = 'patrolling'; this.timer = 0; this.assessed = false; this.rounding = 0;
+      this.mode = 'patrolling'; this.timer = 0; this.assessed = false; this.rounding = 0; this.closeTime = 0;
     }
     const distance = Math.hypot(player.x - this.position.x, player.z - this.position.z);
     if (this.mode !== 'leaving' && visible && distance < 50 && ((player.moving && !player.quiet) || distance < 12)) this.mode = 'approaching';
@@ -63,8 +69,12 @@ export class Forester {
       const spot = meetingSpot(player), front = facing(player);
       const offsetX = this.position.x - player.x, offsetZ = this.position.z - player.z;
       const ahead = offsetX * front.x + offsetZ * front.z;
+      this.closeTime = distance < MEETING_DISTANCE + 1.5 && ahead > -0.5 ? this.closeTime + delta : 0;
       if (distance > 58 || (distance > 22 && player.quiet && !visible)) this.mode = 'patrolling';
-      else if (!player.wet && (Math.hypot(spot.x - this.position.x, spot.z - this.position.z) < 0.4 || (distance < MEETING_DISTANCE + 0.5 && ahead > 1.2))) {
+      else if (this.closeTime > 1.2) {
+        // Close enough for a while but the spot in front keeps swinging away (mouse turns, shore): just start talking where he stands.
+        this.destination = { x: player.x, z: player.z }; this.mode = 'questioning'; this.speed = 0; this.closeTime = 0; return;
+      } else if (!player.wet && (Math.hypot(spot.x - this.position.x, spot.z - this.position.z) < 0.4 || (distance < MEETING_DISTANCE + 0.5 && ahead > 1.2))) {
         this.position = { ...spot }; this.destination = { x: player.x, z: player.z }; this.mode = 'questioning'; this.speed = 0; return;
       } else if (ahead < 1.0 && distance < 14) {
         // Behind or beside the person: walk round at arm's length so the meeting happens face to face.
@@ -75,7 +85,11 @@ export class Forester {
     if (this.timer > 95 && this.mode !== 'approaching') this.mode = 'leaving';
     if (this.mode === 'leaving') this.destination = { x: this.position.x >= 0 ? 108 : -108, z: this.position.z >= 0 ? 108 : -108 };
     // Some goals lie beyond a pass he must use (the lake path): head for the way in first.
-    const target = this.route?.(this.position, this.destination) ?? this.destination;
+    if (this.waypoint) {
+      this.waypointAge += delta;
+      if (this.waypointAge > 7 || Math.hypot(this.waypoint.x - this.position.x, this.waypoint.z - this.position.z) < 1.5) this.waypoint = null;
+    }
+    const target = this.waypoint ?? this.route?.(this.position, this.destination) ?? this.destination;
     const dx = target.x - this.position.x, dz = target.z - this.position.z;
     const remaining = Math.hypot(dx, dz);
     const step = Math.min(remaining, delta * (this.mode === 'approaching' ? 3.8 : 1.7));

@@ -18,8 +18,8 @@ const sitPitch = -0.43;
 /** Metres per source unit, and the body pivot in source units (z, y): the middle of the torso, 0.083 m up when sitting. */
 const k = 0.13, pivot = { z: 0.28, y: 0.64 }, sitHeight = 0.083;
 const SEGMENTS = 8;
-/** The scan is about half the size of the old procedural squirrel (tail included), so the whole animal is scaled up to match. */
-export const squirrelScale = 1.8;
+/** The scan is about half the size of the old procedural squirrel (tail included), so the whole animal is scaled up to match, and then some so a squirrel is easy to look over. */
+export const squirrelScale = 2.5;
 
 // Landmarks in source units (+z forward, y up from the ground, z measured from the middle of the mesh).
 const tailPath: [number, number][] = [[-0.36, 0.30], [-0.45, 0.70], [-0.40, 1.13], [-0.30, 1.50], [-0.50, 1.62], [-0.75, 1.45], [-0.85, 1.25]];
@@ -27,7 +27,7 @@ const neck = { z: 0.57, y: 0.96 }, hinge = { z: 0.685, y: 0.855 };
 const sigma = { body: 0.38, head: 0.2, tail: 0.14, arm: 0.07, leg: 0.08 };
 
 /** Bounding gait of the scan, in the animator's units (metres before `squirrelScale`, radians): body low enough that forepaws (stretched by `armReach`) and hind feet both land on the ground, nose slightly down. */
-const scanRun: ScanRun = { height: 0.068, pitch: 0.15, lift: 0.015, rock: 0.1, front: 1.25, frontSwing: 0.5, armReach: 2.1, climbReach: 0, digPitch: 0.3, digHeight: 0.06, digFront: 1.3, digSwing: 0.5, hind: 0.45, hindSwing: 0.5 };
+const scanRun: ScanRun = { height: 0.068, pitch: 0.15, lift: 0.015, rock: 0.1, front: 1.25, frontSwing: 0.5, armReach: 2.1, climbReach: 0.05, climbFront: 0.9, climbFrontSwing: 0.6, climbHind: 0.9, climbHindSwing: 0.7, climbPitch: 1, digPitch: 0.3, digHeight: 0.06, digFront: 1.3, digSwing: 0.5, hind: 0.45, hindSwing: 0.5 };
 
 let source: THREE.BufferGeometry | undefined, material: THREE.MeshStandardMaterial | undefined;
 

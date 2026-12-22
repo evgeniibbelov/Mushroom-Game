@@ -26,10 +26,10 @@ type Key = [u: number, pitch: number, drop: number, fh: number, fk: number, fw: 
 const keys: Key[] = [
   [0.00,  0.10, -0.02, -0.50,  0.25,  0.20,  0.10,  0.25, -0.10,  0.05],
   [0.14,  0.00, -0.04,  0.15,  0.10,  0.15, -0.20,  0.35, -0.15, -0.02],
-  [0.30,  0.30, -0.02, -0.10,  0.00,  0.10,  0.60, -0.55,  0.75, -0.08],
-  [0.42,  0.65,  0.00, -0.75,  0.20,  0.10,  1.30, -1.05,  1.80, -0.12],
-  [0.58,  0.75,  0.00, -0.85,  0.35,  0.20,  1.25, -0.95,  1.95, -0.02],
-  [0.76,  0.45,  0.00, -0.80,  0.30,  0.20,  0.60, -0.20,  0.60,  0.05],
+  [0.30,  0.35, -0.02, -0.40,  0.00,  0.10,  0.60, -0.45,  0.50, -0.08],
+  [0.42,  0.70,  0.00, -1.15,  0.10,  0.10,  1.05, -0.70,  0.85, -0.12],
+  [0.58,  0.85,  0.00, -1.30,  0.15,  0.15,  1.10, -0.70,  0.95, -0.02],
+  [0.76,  0.50,  0.00, -1.00,  0.20,  0.20,  0.55, -0.20,  0.50,  0.05],
   [0.90,  0.20,  0.00, -0.70,  0.10,  0.10,  0.05,  0.30, -0.10,  0.08],
   [1.00,  0.10, -0.02, -0.50,  0.25,  0.20,  0.10,  0.25, -0.10,  0.05],
 ];
@@ -42,9 +42,20 @@ function sample(u: number, channel: number): number {
   return keys[keys.length - 1][channel];
 }
 
-/** Where in the bound the hare is, and how far it is off the ground (m). */
-export function hareBound(elapsed: number, phase: number, gait: number): { u: number; lift: number } {
-  const rate = Math.max(0.35, gait) / boundSeconds, raw = elapsed * rate + phase * 0.37;
+/**
+ * Seconds since the hare began its current run of bounds. Every run starts at the gather (u = 0), so a hare that sets off crouches and pushes
+ * off from its seat instead of jumping into the middle of a bound. Safe to call more than once a frame with the same arguments.
+ */
+export function hareTime(data: Record<string, unknown>, elapsed: number, moving: boolean): number {
+  const run = (data.hareRun ??= { moving: false, start: elapsed }) as { moving: boolean; start: number };
+  if (moving && !run.moving) run.start = elapsed;
+  run.moving = moving;
+  return elapsed - run.start;
+}
+
+/** Where in the bound the hare is, and how far it is off the ground (m); `time` comes from `hareTime`. */
+export function hareBound(time: number, gait: number): { u: number; lift: number } {
+  const rate = Math.max(0.35, gait) / boundSeconds, raw = time * rate;
   const u = raw - Math.floor(raw);
   // Airborne from the end of the push-off until the forefeet touch down.
   const air = u < 0.26 ? 0 : (u - 0.26) / 0.74, height = 0.12 * Math.min(1, Math.sqrt(Math.max(0.35, gait)) * 0.85);

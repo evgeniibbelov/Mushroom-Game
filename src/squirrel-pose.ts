@@ -22,7 +22,7 @@ export function tailBend(pose: Pose, index: number, count: number): number {
  * the tail joints, which sway and flick on their own so the tail is never frozen in one curl.
  */
 /** Running pose of the scanned squirrel, whose short forelegs and body height differ from the procedural one (set by `dressPhotoSquirrel`). */
-export interface ScanRun { height: number; pitch: number; lift: number; rock: number; front: number; frontSwing: number; armReach: number; climbReach: number; digPitch: number; digHeight: number; digFront: number; digSwing: number; hind: number; hindSwing: number }
+export interface ScanRun { height: number; pitch: number; lift: number; rock: number; front: number; frontSwing: number; armReach: number; climbReach: number; climbFront: number; climbFrontSwing: number; climbHind: number; climbHindSwing: number; climbPitch: number; digPitch: number; digHeight: number; digFront: number; digSwing: number; hind: number; hindSwing: number }
 
 export function animateSquirrel(animal: AnimalInstance, elapsed: number, moving: boolean, mouth: number): void {
   const data = animal.mesh.userData;
@@ -38,9 +38,11 @@ export function animateSquirrel(animal: AnimalInstance, elapsed: number, moving:
   const beat = elapsed * 12.5 + animal.phase;
 
   const scanRun = data.scanRun as ScanRun | undefined;
-  const pitchTarget = pose === 'climb' ? (descending ? 1.3 : -1.3) : pose === 'sit' ? ((data.sitPitch as number | undefined) ?? -0.98) : pose === 'low' ? (scanRun?.digPitch ?? 0.16) : pose === 'run' && scanRun ? scanRun.pitch : 0;
-  const smoothed = (data.smoothed ??= { pitch: pitchTarget, height: 0.1, reach: 0, tail: tail.map((_, index) => tailBend(pose, index, tail.length)), legs: legs.map(() => 0), head: 0 }) as { pitch: number; height: number; reach: number; tail: number[]; legs: number[]; head: number };
+  const pitchTarget = pose === 'climb' ? (descending ? 1.3 - Math.PI : -1.3) * (scanRun ? scanRun.climbPitch : 1) : pose === 'sit' ? ((data.sitPitch as number | undefined) ?? -0.98) : pose === 'low' ? (scanRun?.digPitch ?? 0.16) : pose === 'run' && scanRun ? scanRun.pitch : 0;
+  const smoothed = (data.smoothed ??= { pitch: pitchTarget, height: 0.1, reach: 0, tail: tail.map((_, index) => tailBend(pose, index, tail.length)), legs: legs.map(() => 0), head: 0, turn: 0 }) as { pitch: number; height: number; reach: number; tail: number[]; legs: number[]; head: number; turn: number };
   smoothed.pitch += (pitchTarget - smoothed.pitch) * follow(10);
+  // Head-first down a trunk the belly must still face the bark: the body turns half a circle about its own axis, so the pitch stays the same as going up.
+  smoothed.turn += ((descending ? Math.PI : 0) - smoothed.turn) * follow(12);
   const heightTarget = pose === 'low' && scanRun ? scanRun.digHeight : pose === 'run' && scanRun ? scanRun.height : pose === 'sit' ? 0.083 : pose === 'climb' ? 0.1 : 0.1;
   smoothed.height += (heightTarget - smoothed.height) * follow(10);
   smoothed.reach += ((pose === 'climb' ? (scanRun?.climbReach ?? 0.07) : 0) - smoothed.reach) * follow(10);
@@ -49,8 +51,10 @@ export function animateSquirrel(animal: AnimalInstance, elapsed: number, moving:
   data.yawSeen = yaw; data.hopping = (((data.hopping as number | undefined) ?? 0) * (1 - follow(8))) + Math.min(1, Math.abs(spin) / 2) * follow(8);
   const hopping = pose === 'sit' && !activity ? data.hopping as number : 0, hop = Math.abs(Math.sin(elapsed * 13)) * hopping;
   const bound = pose === 'run' ? Math.sin(beat) : 0;
+  body.rotation.y = smoothed.turn;
   body.rotation.x = smoothed.pitch - bound * (scanRun && pose === 'run' ? scanRun.rock : 0.13);
-  body.position.set(0, smoothed.height + Math.max(0, bound) * (scanRun && pose === 'run' ? scanRun.lift : 0.035) + hop * 0.014, smoothed.reach);
+  const surge = pose === 'climb' && moving && scanRun ? Math.sin(elapsed * 11 + 0.8) * 0.012 : 0;
+  body.position.set(0, smoothed.height + surge + Math.max(0, bound) * (scanRun && pose === 'run' ? scanRun.lift : 0.035) + hop * 0.014, smoothed.reach);
 
   // Legs: bounding gait when running, alternating grips when climbing, tucked haunches and raised paws when sitting.
   legs.forEach((leg, index) => {
@@ -58,6 +62,7 @@ export function animateSquirrel(animal: AnimalInstance, elapsed: number, moving:
     let target = 0;
     if (pose === 'run' && scanRun) target = front ? scanRun.front + Math.sin(beat) * scanRun.frontSwing : scanRun.hind + Math.sin(beat + 0.9) * scanRun.hindSwing;
     else if (pose === 'run') target = front ? Math.sin(beat) * 0.75 - 0.1 : Math.sin(beat + 0.9) * 0.8 + 0.1;
+    else if (pose === 'climb' && scanRun) target = (front ? scanRun.climbFront + (descending ? 0.3 : 0) : scanRun.climbHind) + Math.sin(elapsed * 11 + (front ? 0 : 1.6) + (index % 2) * Math.PI) * (front ? scanRun.climbFrontSwing : scanRun.climbHindSwing) * (moving ? 1 : 0.1);
     else if (pose === 'climb') target = (front ? -0.5 : 0.35) + Math.sin(elapsed * 9 + leg.phase * 2 + index) * 0.4 * (moving ? 1 : 0.1);
     else if (pose === 'sit') target = front ? (activity === 'eat' ? -0.85 : 0.3 + Math.sin(elapsed * 0.9 + animal.phase) * 0.04 - hop * 0.3) : 0.74 + hop * 0.25;
     else if (pose === 'low' && scanRun) target = front ? scanRun.digFront + (activity === 'dig' ? Math.sin(elapsed * 17 + index * Math.PI) * scanRun.digSwing : 0) : scanRun.hind;
@@ -69,7 +74,7 @@ export function animateSquirrel(animal: AnimalInstance, elapsed: number, moving:
   });
 
   // Head: held level whatever the body is doing, dipped to dig or nibble, with an occasional look to the side when idle.
-  const headTarget = -smoothed.pitch * (pose === 'climb' ? 0.72 : 0.82) + (pose === 'low' ? 0.5 : 0) + (activity === 'eat' ? 0.42 + Math.sin(elapsed * 2.3) * 0.04 : 0);
+  const headTarget = -smoothed.pitch * (pose === 'climb' ? 0.4 : 0.82) + (pose === 'low' ? 0.5 : 0) + (activity === 'eat' ? 0.42 + Math.sin(elapsed * 2.3) * 0.04 : 0);
   smoothed.head += (headTarget - smoothed.head) * follow(12);
   head.rotation.x = smoothed.head + (pose === 'sit' && !activity ? Math.sin(elapsed * 0.7 + animal.phase) * 0.06 : 0);
   head.rotation.y = pose === 'sit' && !activity && animal.mood === 'idle' ? Math.sin(elapsed * 0.45 + animal.phase * 2) * 0.4 * Math.max(0, Math.sin(elapsed * 0.23 + animal.phase)) : head.rotation.y * 0.9;
@@ -85,7 +90,7 @@ export function animateSquirrel(animal: AnimalInstance, elapsed: number, moving:
   tail.forEach((joint, index) => {
     const reach = (index + 1) / tail.length;
     const wave = pose === 'run' ? Math.sin(beat - index * 0.9) * 0.16 : pose === 'climb' ? Math.sin(elapsed * 4.2 - index * 0.8) * 0.12 : Math.sin(elapsed * 1.3 + animal.phase - index * 0.7) * 0.1 * reach;
-    const target = (pose === 'climb' && descending && scanRun ? -1 : 1) * tailBend(pose, index, tail.length) + wave * 5 / tail.length * 1.6 + flick * flicking * 0.5 * Math.sin(elapsed * 22 - index);
+    const target = tailBend(pose, index, tail.length) + wave * 5 / tail.length * 1.6 + flick * flicking * 0.5 * Math.sin(elapsed * 22 - index);
     smoothed.tail[index] += (target - smoothed.tail[index]) * follow(7);
     joint.rotation.x = smoothed.tail[index];
     joint.rotation.y = Math.sin(elapsed * (pose === 'run' ? 6 : 1.7) + animal.phase * 2 - index * 0.9) * (pose === 'run' ? 0.11 : 0.1) * reach + flick * flicking * 0.35 * Math.sin(elapsed * 19 - index * 0.6);

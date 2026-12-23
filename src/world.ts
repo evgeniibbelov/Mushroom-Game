@@ -441,6 +441,8 @@ export function groundHeight(x: number, z: number): number {
 /** Surface of the bog pools. */
 export const bogWaterLevel = () => naturalGround(bog.x, bog.z) - 0.22;
 
+// A closed loop: the first point is not repeated at the end. A repeat makes a zero-length span at the seam, the curve hooks round
+// tighter than the path is wide, and the ribbon folds over itself into a fan of dark slivers by the start.
 export const trail = new THREE.CatmullRomCurve3([
   new THREE.Vector3(0, 0, 30), new THREE.Vector3(4, 0, 15),
   new THREE.Vector3(-5, 0, 1), new THREE.Vector3(1, 0, -15),
@@ -450,7 +452,7 @@ export const trail = new THREE.CatmullRomCurve3([
   new THREE.Vector3(30, 0, -78), new THREE.Vector3(-28, 0, -76),
   new THREE.Vector3(-75, 0, -40), new THREE.Vector3(-68, 0, 20),
   new THREE.Vector3(-32, 0, 65), new THREE.Vector3(12, 0, 75),
-  new THREE.Vector3(35, 0, 52), new THREE.Vector3(0, 0, 30),
+  new THREE.Vector3(35, 0, 52),
 ], true, 'catmullrom', 0.4);
 const pathSamples = trail.getPoints(600);
 /** The mountain in the north-east: its ground, trails, brooks and lookouts. */
@@ -4006,15 +4008,19 @@ export class ForestWorld {
     this.buildTower(this.eagles.nestOrigin, side);
   }
 
-  /** A lookout tower on open ground a few metres from the eyrie, to one side of the eagles' approach, its platform level with the nest. */
+  /** A lookout tower on open ground a few metres from the eyrie, off the trail, with a clear view into the nest; its platform level with the nest. */
   private buildTower(nest: THREE.Vector3, side: number): void {
     const field = this.eagles; if (!field) return;
     let best: { x: number; z: number; score: number } | null = null;
-    for (let step = 0; step < 90; step++) {
-      const angle = side + (step % 2 ? 1 : -1) * (Math.PI / 2 + (Math.floor(step / 2) - 22) * 0.09), radius = 6.5 + (step % 5) * 1.4;
+    // Every direction round the nest, 6.5–14 m out.
+    for (let step = 0; step < 72 * 11; step++) {
+      const angle = side + (step % 72) / 72 * Math.PI * 2, radius = 6.5 + Math.floor(step / 72) * 0.75;
       const x = nest.x + Math.cos(angle) * radius, z = nest.z + Math.sin(angle) * radius;
       const height = nest.y - groundHeight(x, z) + 1.1, half = towerBaseHalf(height) + 1.4;
       if (height < 4 || !inWorld(x, z, 8) || streamDistance(x, z) < half + 3) continue;
+      // Beside the trail, never on it: the trail and its plank bridges pass the tower by, with the footprint's corners (any yaw) a
+      // metre clear of the trodden strip. Trees keep off the trail, so without this the open strip looks the best ground there is.
+      if (pathDistance(x, z) < towerBaseHalf(height) * Math.SQRT2 + 2.5 || this.onBridge(x, z, half)) continue;
       let clear = Infinity;
       for (let index = 0; index < this.treePositions.length; index++) {
         const tree = this.treePositions[index], gap = Math.hypot(tree.x - x, tree.z - z) - this.treeRadii[index];
@@ -4024,14 +4030,29 @@ export class ForestWorld {
       if (clear < half) continue;
       let low = Infinity, high = -Infinity;
       for (const [dx, dz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const g = groundHeight(x + dx * half, z + dz * half); low = Math.min(low, g); high = Math.max(high, g); }
-      const score = -(high - low) * 2 - Math.abs(radius - 7.5) * 0.5 - pathDistance(x, z) * 0.15 - Math.abs(step) * 0.01;
+      // The watcher must see into the nest. Seen square from the side, the trunk rising out of the nest hides its far edge; seen from
+      // the outer rim, the feeding adult stands in front of the chicks. In between (~60° off the outward side) the trunk is behind the nest.
+      const offSide = Math.abs(Math.atan2(Math.sin(angle - side), Math.cos(angle - side)));
+      // No other tree's trunk or crown across the line of sight (the eyrie tree itself is the nest's own).
+      let blockers = 0;
+      for (let index = 0; index < this.adultTreeCount; index++) {
+        const tree = this.treePositions[index];
+        if (Math.hypot(tree.x - nest.x, tree.z - nest.z) < 2.5) continue;
+        const t = ((tree.x - x) * (nest.x - x) + (tree.z - z) * (nest.z - z)) / (radius * radius);
+        if (t < 0.05 || t > 1.1) continue;
+        if (Math.hypot(x + (nest.x - x) * t - tree.x, z + (nest.z - z) * t - tree.z) < this.treeRadii[index] + 2.6) blockers++;
+      }
+      const score = -(high - low) * 2 - Math.abs(radius - 8) * 0.4 - pathDistance(x, z) * 0.15 - Math.abs(offSide - 1.05) * 3 - blockers * 6;
       if (!best || score > best.score) best = { x, z, score };
     }
     if (!best) return;
-    // The ladder faces the nearest bit of trail, so walkers meet it as they approach.
+    // The nest lies square across the middle of a wall, never behind a corner post; of the three walls without the ladder, the one
+    // that leaves the ladder facing most nearly toward the nearest bit of trail, so walkers meet it as they approach.
     let nearest = pathSamples[0];
     for (const point of pathSamples) if (Math.hypot(point.x - best.x, point.z - best.z) < Math.hypot(nearest.x - best.x, nearest.z - best.z)) nearest = point;
-    const yaw = Math.atan2(nearest.x - best.x, nearest.z - best.z);
+    const toNest = Math.atan2(nest.x - best.x, nest.z - best.z), toTrail = Math.atan2(nearest.x - best.x, nearest.z - best.z);
+    const yaw = [Math.PI, Math.PI / 2, -Math.PI / 2].map(turn => toNest + turn)
+      .reduce((chosen, option) => Math.cos(option - toTrail) > Math.cos(chosen - toTrail) ? option : chosen);
     const tower = createTower({ x: best.x, z: best.z, ground: groundHeight, yaw, platformHeight: nest.y - groundHeight(best.x, best.z) + 1.1 });
     this.scene.add(tower.group);
     for (const box of tower.colliders) {

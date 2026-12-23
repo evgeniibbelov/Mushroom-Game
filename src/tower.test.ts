@@ -13,6 +13,18 @@ describe('lookout tower', () => {
     expect(tower.ladder.landing.y).toBeCloseTo(2 + 15);
     expect(tower.ladder.foot.y).toBeLessThan(tower.ladder.top.y - 10);
   });
+  it('on a slope sets its frame above the highest ground under it, keeping the platform at the same world height', () => {
+    const slope = (x: number) => 2 + (x - 10) * 0.12;
+    const tower = createTower({ x: 10, z: -5, ground: slope, yaw: 0.7, platformHeight: 15 });
+    const half = towerBaseHalf(15);
+    expect(tower.group.position.y).toBeGreaterThanOrEqual(slope(10 + half * Math.SQRT2) - 0.01);
+    expect(tower.group.position.y + tower.platformHeight).toBeCloseTo(2 + 15);
+    // The lowest ledger (0.35 m above the origin) clears the ground at every corner.
+    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const corner = new THREE.Vector3(sx * half, 0.35, sz * half).applyMatrix4(tower.group.matrixWorld);
+      expect(corner.y).toBeGreaterThan(slope(corner.x));
+    }
+  });
   it('puts the ladder on the outward face and the landing on the platform', () => {
     const tower = make(12, 1.1), { ladder, group } = tower;
     expect(ladder.outward.length()).toBeCloseTo(1);

@@ -19,7 +19,7 @@ export interface Ladder {
 
 export interface Tower {
   group: THREE.Group;
-  /** Floor height above the ground at the footprint centre. */
+  /** Floor height above the group origin: the highest ground under the footprint, so equal to the centre ground on the flat. */
   platformHeight: number;
   colliders: TowerColliders[];
   ladder: Ladder;
@@ -96,9 +96,19 @@ class Timber {
 
 export function createTower(options: TowerOptions): Tower {
   seed = 91;
-  const { x, z, ground, yaw, platformHeight: height } = options;
+  const { x, z, ground, yaw } = options;
   const group = new THREE.Group(); group.name = 'Lookout tower';
-  group.position.set(x, ground(x, z), z); group.rotation.y = yaw;
+  group.rotation.y = yaw;
+  // On a slope the frame is set out from the highest ground under the footprint: every ledger and brace then clears the earth,
+  // and the downhill posts simply run longer into the ground. The platform keeps its height above the centre.
+  const centreGround = ground(x, z), reach = towerBaseHalf(options.platformHeight) + 0.3, cos = Math.cos(yaw), sin = Math.sin(yaw);
+  let base = centreGround;
+  for (let u = -1; u <= 1; u += 0.25) for (let v = -1; v <= 1; v += 0.25) {
+    const lx = u * reach, lz = v * reach;
+    base = Math.max(base, ground(x + lx * cos + lz * sin, z - lx * sin + lz * cos));
+  }
+  const height = options.platformHeight - (base - centreGround);
+  group.position.set(x, base, z);
   group.updateMatrixWorld(true);
   const baseHalf = towerBaseHalf(height);
   const map = woodTexture();
@@ -137,7 +147,7 @@ export function createTower(options: TowerOptions): Tower {
 
   // Ledgers and crossed braces every ~2.4 m up the four faces.
   const sections = Math.max(2, Math.round(height / 2.4));
-  const levels = Array.from({ length: sections + 1 }, (_, index) => Math.max(foot[0], 0.35) + (height - 0.35) * index / sections);
+  const levels = Array.from({ length: sections + 1 }, (_, index) => 0.35 + (height - 0.35) * index / sections);
   levels[levels.length - 1] = height - 0.1;
   const face: [number, number][] = [[0, 1], [1, 2], [2, 3], [3, 0]];
   levels.forEach(y => {

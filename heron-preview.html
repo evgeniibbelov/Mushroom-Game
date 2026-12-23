@@ -1,0 +1,48 @@
+<!DOCTYPE html><html><body style="margin:0;background:#9ab"><script type="module">
+// Dev preview: one grey heron on a straight shore, stepped by hand from Playwright (window.step / window.view) to film its hunt and take-off.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadBirdModels } from '/src/bird-photo.ts';
+import { LakesideLife, lakesidePopulation } from '/src/lakeside.ts';
+import { HeronPrey } from '/src/heron-hunt.ts';
+const q = new URLSearchParams(location.search);
+if (q.get('scan') !== '0') await loadBirdModels(new GLTFLoader());
+for (const k of Object.keys(lakesidePopulation)) lakesidePopulation[k] = k === (q.get('kind') ?? 'grey-heron') ? 1 : 0;
+const W = 900, H = 600;
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H); document.body.appendChild(r.domElement);
+r.shadowMap.enabled = true;
+const s = new THREE.Scene(); s.background = new THREE.Color('#bcd0dc');
+s.add(new THREE.HemisphereLight('#fff', '#a98', 1.5)); const d = new THREE.DirectionalLight('#fff', 2.2); d.position.set(4, 8, 5); d.castShadow = true; s.add(d);
+const groundY = x => Math.max(-0.6, Math.min(0.4, -x * 0.12));
+const g = new THREE.PlaneGeometry(200, 200, 200, 4).rotateX(-Math.PI / 2); const p = g.attributes.position;
+for (let i = 0; i < p.count; i++) p.setY(i, groundY(p.getX(i)));
+g.computeVertexNormals();
+const land = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#b8a77e' })); land.receiveShadow = true; s.add(land);
+s.add(new THREE.Mesh(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2).translate(100, 0, 0), new THREE.MeshStandardMaterial({ color: '#5d8ea3', transparent: true, opacity: 0.55 })));
+const spot = (lo, hi) => rnd => ({ x: lo + rnd() * (hi - lo), z: (rnd() - 0.5) * 30 });
+const field = { ground: x => groundY(x), waterLevel: 0, shore: x => -x, walkable: x => x < -1, waterSpot: spot(6, 14), shallowSpot: spot(0.5, 1.5), bankSpot: spot(-6, -3), meadowSpot: spot(-40, -30), centre: { x: 20, z: 0 } };
+let seed = 7; const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const life = new LakesideLife(s, field, random);
+const c = life.creatures[0];
+const viewer = new THREE.Vector3(-60, 1.6, 0);
+const hooks = { advance: () => false, cry() {}, flee() {}, splash() {} };
+window.heron = c; window.life = life;
+/** Places the heron in the shallows facing +z with a fish just ahead, frozen and about to strike. */
+window.hunt = (kind = 'fish') => {
+  Object.assign(c, { x: 1, z: 0, heading: 0, state: 'freeze', timer: 0.6, speed: 0 }); c.y = groundY(1);
+  c.prey = new HeronPrey(kind, 1, c.animal.mesh.userData.scanBeak ? 0.42 : 0.55, 0, groundY(1), 0.3); life.group.add(c.prey.group); c.struck = false;
+  // Make sure the strike lands (the engine misses one in five).
+  const own = life.random; life.random = () => 0.1; setTimeout(() => {}, 0); window.restoreRandom = () => { life.random = own; };
+};
+const realRandom = random;
+window.takeoff = (x = 1, z = 40) => { Object.assign(c, { x: 1, z: 0, heading: 0, state: 'idle', timer: 99, speed: 0 }); c.y = groundY(1); life.takeOff(c, { x, z }, 7); };
+window.step = (seconds, dt = 1 / 60) => { for (let t = 0; t < seconds; t += dt) life.update(dt, viewer, hooks); };
+const cam = new THREE.PerspectiveCamera(35, W / H, 0.05, 400);
+/** Camera from the side (yaw, radians around the bird), at a distance, looking at the bird's middle or a fixed point. */
+window.view = (yaw = 1.57, dist = 3, height = 0.9, follow = true, at) => {
+  const tx = at ? at[0] : c.x, ty = at ? at[1] : c.y + height, tz = at ? at[2] : c.z;
+  cam.position.set(tx + Math.sin(yaw) * dist, ty + 0.1, tz + Math.cos(yaw) * dist); cam.lookAt(tx, ty, tz);
+  r.render(s, cam);
+};
+window.done = true;
+</script></body></html>

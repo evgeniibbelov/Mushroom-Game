@@ -122,16 +122,19 @@ def half_slice(index, side):
     for r, outward in ((0, 1), (rows - 1, -1)):
         s = mix(s0, s1, r / (rows - 1))
         h, w, yc = profile(s)
+        # The snout and the tail stump are the fish's own ends, not cuts: skin there, raw flesh only between slices.
+        outer = (index == 0 and r == 0) or (index == len(CUTS) - 2 and r == rows - 1)
+        paint = (lambda q: skin_colour(q, (q[1] - yc) / max(h, 1e-6), s)) if outer else flesh_colour
         ring = []
         for c in range(cols + 1):
             p = Vector(verts[grid[r][c]])
             ring.append(len(verts))
             verts.append(p)
-            colours.append(flesh_colour(p))
+            colours.append(paint(p))
             uvs.append((0, 0))
         centre = len(verts)
         verts.append(Vector((side * w * 0.3, yc, zof(s))))
-        colours.append(flesh_colour(verts[-1]))
+        colours.append(paint(verts[-1]))
         uvs.append((0, 0))
         for c in range(cols):
             tri = (ring[c], ring[c + 1], centre)

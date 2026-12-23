@@ -1616,11 +1616,11 @@ export class ForestWorld {
         this.scene.add(instances);
         return instances;
       });
-      // The far stand-in: every tree outside the detailed range is drawn with it, so no tree ever appears or vanishes with distance.
+      // Outside the detailed range every tree is drawn by `FarWoods` as a picture of this same shape, so no tree ever appears or vanishes with distance.
       this.treeGroups.push({ meshes, indices });
     }
-    // Past the detailed range every tree is drawn as a simple stand-in; the woods beyond the walls are planted there too.
-    this.farWoods = new FarWoods(this.scene);
+    // Past the detailed range every tree is drawn as a picture of its own shape; the woods beyond the walls are planted there too.
+    this.farWoods = new FarWoods(this.scene, () => this.lowQuality);
     const farTint = randomGenerator(6203);
     this.treeMatrices.forEach((matrix, index) => this.farWoods!.addWorldTree(this.treeModels[index], matrix, this.treePositions[index], farTint));
     this.farWoods.plantRim(rimContext, models, 8821);

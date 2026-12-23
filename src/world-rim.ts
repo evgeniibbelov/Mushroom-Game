@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { noise } from './mountain';
 import { randomGenerator } from './models';
 import { pickSpecies, type TreeModel, type TreeSpecies } from './trees';
+import { TreeImpostors } from './tree-impostors';
 
 /**
  * The land beyond the world's edge. The playable terrain mesh stops a few metres past the walls; without more, whatever stands on its edge
@@ -133,86 +133,34 @@ export function rimGround(context: RimContext, x: number, z: number): number {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
-// Trees: the real tree shapes near the walker, simple stand-ins farther out, so the woods read as woods from across the lake or from the mountain.
+// Trees: the real tree shapes near the walker; farther out, pictures of those same shapes (see `tree-impostors.ts`), so the woods
+// keep their leaves and branches from across the lake, from the tower or from the mountain.
 
-const conifers = new Set<TreeSpecies>(['spruce', 'pine']);
-/** A stand-in tree one unit tall and one unit across, its foot at the origin: a trunk under two stacked cones (conifers) or a cluster of rounded lobes (broadleaves), darker underneath. */
-function standInGeometry(conifer: boolean): THREE.BufferGeometry {
-  const trunk = new THREE.CylinderGeometry(conifer ? 0.03 : 0.04, conifer ? 0.045 : 0.055, conifer ? 0.22 : 0.5, 5, 1, true).translate(0, conifer ? 0.11 : 0.25, 0);
-  const crown = conifer
-    ? [new THREE.ConeGeometry(0.5, 0.62, 9, 1, true).translate(0, 0.46, 0), new THREE.ConeGeometry(0.34, 0.5, 9, 1, true).translate(0, 0.75, 0)]
-    : [[0, 0.7, 0, 0.3], [0.17, 0.56, 0.08, 0.24], [-0.15, 0.6, -0.1, 0.25], [0.02, 0.52, -0.18, 0.22], [-0.06, 0.82, 0.08, 0.2]].map(([x, y, z, r]) => new THREE.IcosahedronGeometry(r, 1).scale(1, 0.85, 1).translate(x, y, z));
-  // Each lobe keeps its own smooth normals; the colour runs from shaded below to lit above, so the crowns read as foliage and not as solid balls.
-  const shaded = (geometry: THREE.BufferGeometry, bark: boolean) => {
-    const flat = geometry.index ? geometry.toNonIndexed() : geometry;
-    if (!bark) { flat.deleteAttribute('normal'); flat.deleteAttribute('uv'); const merged = mergeVertices(flat); merged.computeVertexNormals(); return paint(merged.toNonIndexed(), bark); }
-    return paint(flat, bark);
-  };
-  const paint = (geometry: THREE.BufferGeometry, bark: boolean) => {
-    const position = geometry.getAttribute('position'), values = new Float32Array(position.count * 3);
-    for (let index = 0; index < position.count; index++) {
-      const light = bark ? 0.3 : 0.55 + 0.45 * Math.min(1, Math.max(0, (position.getY(index) - 0.35) / 0.6));
-      values.set(bark ? [0.36, 0.31, 0.27] : [light, light, light], index * 3);
-    }
-    geometry.setAttribute('color', new THREE.BufferAttribute(values, 3));
-    return geometry;
-  };
-  const parts = [shaded(trunk, true), ...crown.map(part => shaded(part, false))];
-  const merged = new THREE.BufferGeometry(), count = parts.reduce((sum, part) => sum + part.getAttribute('position').count, 0);
-  const position = new Float32Array(count * 3), normal = new Float32Array(count * 3), color = new Float32Array(count * 3);
-  let offset = 0;
-  for (const part of parts) {
-    position.set(part.getAttribute('position').array as Float32Array, offset * 3); normal.set(part.getAttribute('normal').array as Float32Array, offset * 3);
-    color.set(part.getAttribute('color').array as Float32Array, offset * 3); offset += part.getAttribute('position').count;
-  }
-  merged.setAttribute('position', new THREE.BufferAttribute(position, 3));
-  merged.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
-  merged.setAttribute('color', new THREE.BufferAttribute(color, 3));
-  return merged;
-}
-/** Crown colours of the stand-ins, close to the real shapes' foliage as seen through the haze. */
-const crownTone: Record<TreeSpecies, string> = { spruce: '#263d2b', pine: '#34492b', birch: '#5f7a3c', oak: '#42602f', beech: '#4a6a31' };
-
-/** The box a tree model fills, in its own units: where the stand-in's foot goes and how big it is. */
-const modelBoxes = new WeakMap<TreeModel, THREE.Box3>();
-function modelBox(model: TreeModel): THREE.Box3 {
-  let box = modelBoxes.get(model);
-  if (!box) {
-    box = new THREE.Box3();
-    for (const part of model.parts) { part.geometry.computeBoundingBox(); box.union(part.geometry.boundingBox!); }
-    modelBoxes.set(model, box);
-  }
-  return box;
-}
-/** Where a stand-in for a tree placed with `matrix` goes: the model's box, narrower, since a crown of leaves does not fill its box. */
-export function standInMatrix(model: TreeModel, matrix: THREE.Matrix4): THREE.Matrix4 {
-  const box = modelBox(model), size = box.getSize(new THREE.Vector3()), centre = box.getCenter(new THREE.Vector3());
-  return matrix.clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(centre.x, box.min.y, centre.z), new THREE.Quaternion(), new THREE.Vector3(size.x * 0.68, size.y, size.z * 0.68)));
-}
-
-interface FarTree { position: THREE.Vector3; species: TreeSpecies; stand: THREE.Matrix4; tint: THREE.Color; model?: TreeModel; matrix?: THREE.Matrix4 }
+interface FarTree { position: THREE.Vector3; model: TreeModel; matrix: THREE.Matrix4; tint: THREE.Color; rim: boolean }
 
 /**
- * Every tree beyond the detailed range is drawn as a stand-in, so the woods stay woods with distance instead of thinning to bare ground.
- * The rim's own trees are also drawn here with their real shapes when the walker is near (the world's trees draw theirs themselves).
+ * Every tree beyond the detailed range is drawn as a picture of its own shape, so the woods stay woods with distance instead of
+ * thinning to bare ground. The rim's own trees are also drawn here with their real shapes when the walker is near (the world's
+ * trees draw theirs themselves).
  */
 export class FarWoods {
   private readonly trees: FarTree[] = [];
-  private readonly standIns: Record<'conifer' | 'broadleaf', THREE.InstancedMesh>;
+  private readonly impostors: TreeImpostors;
+  private readonly far = new Map<TreeModel, THREE.InstancedMesh>();
   private readonly real = new Map<TreeModel, { meshes: THREE.InstancedMesh[]; trees: FarTree[] }>();
   /** Index of the first rim tree: those before it are the world's own, skipped while `skip` says they are replaced. */
   private worldTrees = 0;
   private readonly scene: THREE.Scene;
 
-  constructor(scene: THREE.Scene) {
+  /** `low` is asked when the pictures are taken, at the first frame: smaller pictures on the low quality setting. */
+  constructor(scene: THREE.Scene, low: () => boolean = () => false) {
     this.scene = scene;
-    const material = new THREE.MeshLambertMaterial({ vertexColors: true });
-    this.standIns = { conifer: new THREE.InstancedMesh(standInGeometry(true), material, 1), broadleaf: new THREE.InstancedMesh(standInGeometry(false), material, 1) };
+    this.impostors = new TreeImpostors(scene, low);
   }
 
-  /** The world's own trees: only their stand-ins are drawn here. */
+  /** The world's own trees: only their far pictures are drawn here. */
   addWorldTree(model: TreeModel, matrix: THREE.Matrix4, position: THREE.Vector3, random: () => number): void {
-    this.trees.push({ position, species: model.species, stand: standInMatrix(model, matrix), tint: this.tint(model.species, random) });
+    this.trees.push({ position, model, matrix, tint: this.tint(random), rim: false });
     this.worldTrees = this.trees.length;
   }
 
@@ -239,7 +187,7 @@ export class FarWoods {
       const ridge = rimRise(px, pz, outside, surface.wooded);
       const base = Math.min(...[[0, 0], [reach, 0], [-reach, 0], [0, reach], [0, -reach]].map(([dx, dz]) => context.ground(px + dx, pz + dz))) + ridge - 0.1;
       transform.position.set(px, base, pz); transform.scale.set(scale, scale * stretch, scale); transform.rotation.set(0, random() * Math.PI * 2, 0); transform.updateMatrix();
-      const tree: FarTree = { position: transform.position.clone(), species: model.species, stand: standInMatrix(model, transform.matrix), tint: this.tint(model.species, random), model, matrix: transform.matrix.clone() };
+      const tree: FarTree = { position: transform.position.clone(), model, matrix: transform.matrix.clone(), tint: this.tint(random), rim: true };
       this.trees.push(tree);
       const group = this.real.get(model) ?? this.real.set(model, { meshes: [], trees: [] }).get(model)!;
       group.trees.push(tree);
@@ -252,38 +200,38 @@ export class FarWoods {
         return mesh;
       });
     }
-    // Room for every stand-in at once; the count drawn is set on each cull.
-    for (const kind of ['conifer', 'broadleaf'] as const) {
-      const capacity = this.trees.filter(tree => conifers.has(tree.species) === (kind === 'conifer')).length;
-      const old = this.standIns[kind], mesh = new THREE.InstancedMesh(old.geometry, old.material, Math.max(1, capacity));
-      mesh.count = 0; mesh.frustumCulled = false; mesh.name = `Far ${kind}s`;
-      mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, capacity) * 3), 3);
-      this.standIns[kind] = mesh; this.scene.add(mesh);
-    }
+    this.buildFar();
   }
 
-  /** Real shapes for the rim's trees within `near` of the camera, stand-ins for every tree between `near` and `far`. */
+  /** Room for every tree's picture at once, one instanced mesh per shape; the count drawn is set on each cull. */
+  private buildFar(): void {
+    const counts = new Map<TreeModel, number>();
+    for (const tree of this.trees) counts.set(tree.model, (counts.get(tree.model) ?? 0) + 1);
+    for (const [model, count] of counts) if (!this.far.has(model)) this.far.set(model, this.impostors.mesh(model, count));
+  }
+
+  /** Real shapes for the rim's trees within `near` of the camera, pictures for every tree between `near` and `far`. */
   cull(camera: THREE.Vector3, near: number, far: number, skip: (index: number) => boolean): void {
-    const counts = { conifer: 0, broadleaf: 0 };
+    if (this.far.size === 0 && this.trees.length) this.buildFar();
     for (const group of this.real.values()) for (const mesh of group.meshes) mesh.count = 0;
+    for (const mesh of this.far.values()) mesh.count = 0;
     for (const [index, tree] of this.trees.entries()) {
       const distance = Math.hypot(tree.position.x - camera.x, tree.position.z - camera.z);
       if (distance >= far || (index < this.worldTrees && skip(index))) continue;
       if (distance < near) {
-        if (!tree.model) continue;
-        for (const mesh of this.real.get(tree.model)!.meshes) mesh.setMatrixAt(mesh.count++, tree.matrix!);
+        if (!tree.rim) continue;
+        for (const mesh of this.real.get(tree.model)!.meshes) mesh.setMatrixAt(mesh.count++, tree.matrix);
         continue;
       }
-      const kind = conifers.has(tree.species) ? 'conifer' : 'broadleaf', mesh = this.standIns[kind], slot = counts[kind]++;
-      mesh.setMatrixAt(slot, tree.stand); mesh.setColorAt(slot, tree.tint);
+      const mesh = this.far.get(tree.model)!, slot = mesh.count++;
+      mesh.setMatrixAt(slot, tree.matrix); mesh.setColorAt(slot, tree.tint);
     }
-    for (const kind of ['conifer', 'broadleaf'] as const) {
-      const mesh = this.standIns[kind]; mesh.count = counts[kind]; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    }
+    for (const mesh of this.far.values()) { mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; }
     for (const group of this.real.values()) for (const mesh of group.meshes) mesh.instanceMatrix.needsUpdate = true;
   }
 
-  private tint(species: TreeSpecies, random: () => number): THREE.Color {
-    return new THREE.Color(crownTone[species]).multiplyScalar(0.85 + random() * 0.3);
+  /** A slight difference of shade from tree to tree, as the real ones differ in light and age. */
+  private tint(random: () => number): THREE.Color {
+    return new THREE.Color(1, 1, 1).multiplyScalar(0.9 + random() * 0.18);
   }
 }

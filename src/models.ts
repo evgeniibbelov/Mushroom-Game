@@ -291,6 +291,13 @@ function capMushroom(kind: MushroomKind, young = false): THREE.Group {
   }
   const capGeometry = new THREE.LatheGeometry(capProfile.map(point => new THREE.Vector2(point[0], point[1])), 64);
   const positions = capGeometry.attributes.position;
+  if (family === 'morel') {
+    // Spread the honeycomb by length along the profile, so the pits on the short lower bands are not squashed.
+    const along = [0];
+    for (let point = 1; point < capProfile.length; point++) along.push(along[point - 1] + Math.hypot(capProfile[point][0] - capProfile[point - 1][0], capProfile[point][1] - capProfile[point - 1][1]));
+    const uv = capGeometry.attributes.uv, total = along[along.length - 1];
+    for (let index = 0; index < uv.count; index++) uv.setY(index, along[index % capProfile.length] / total);
+  }
   const ripple = (angle: number, radius: number) => {
     if (milkcap) return Math.sin(angle * 9 + 0.4) * radius * 0.02;
     if (family === 'funnel') return (Math.sin(angle * 9 + 0.4) * 0.65 + Math.sin(angle * 4 + 1.7) * 0.4 + Math.sin(angle * 15 + 2.2) * 0.15) * radius * 0.1;
@@ -306,7 +313,8 @@ function capMushroom(kind: MushroomKind, young = false): THREE.Group {
   const upperIndices: number[] = [], lowerIndices: number[] = [];
   for (let segment = 0; segment < 64; segment++) {
     for (let profile = 0; profile < capProfile.length - 1; profile++) {
-      const target = profile < 3 ? lowerIndices : upperIndices;
+      // A morel has no gills: its honeycomb runs right down to the cap's margin, only the flat ring against the stem is plain.
+      const target = profile < (family === 'morel' ? 1 : 3) ? lowerIndices : upperIndices;
       const offset = (segment * (capProfile.length - 1) + profile) * 6;
       for (let corner = 0; corner < 6; corner++) target.push(originalIndices.getX(offset + corner));
     }

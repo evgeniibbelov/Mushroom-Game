@@ -18,9 +18,13 @@ export interface InsectField {
 
 type State = 'rest' | 'walk' | 'fly' | 'hover' | 'jump';
 type Site = 'flower' | 'stem' | 'ground';
-interface Flight { from: THREE.Vector3; to: THREE.Vector3; t: number; duration: number; arch: number; dart: boolean; site: Site; stem: number }
+/** A stem (with a flower head, for flower visitors) that stands in the world for good: an insect lands on it and leaves it standing when it goes. */
+interface Perch { x: number; z: number; floor: number; height: number; prop: THREE.Group }
+/** Where a flight ends: on one of the insect's perches, or on the ground `stem` above the floor. */
+interface Flight { from: THREE.Vector3; to: THREE.Vector3; t: number; duration: number; arch: number; dart: boolean; site: Site; stem: number; perch?: Perch }
 interface Insect {
-  spec: InsectSpec; rig: InsectRig; animal: AnimalInstance; prop: THREE.Group; stemMesh: THREE.Mesh; headMesh: THREE.Mesh;
+  spec: InsectSpec; rig: InsectRig; animal: AnimalInstance;
+  /** The stems this insect keeps coming back to, always standing; `perch` is the one it sits on now, if any. */ perches: Perch[]; perch?: Perch;
   x: number; z: number; /** Height of the body's origin (its feet) above the world. */ y: number; heading: number; pitch: number; roll: number;
   state: State; timer: number; clock: number; seed: number;
   site: Site; stem: number; flight?: Flight; target?: { x: number; z: number };
@@ -56,6 +60,19 @@ const siteOf = (spec: InsectSpec): Site =>
   spec.group === 'butterfly' || spec.group === 'bee' || spec.group === 'hoverfly' || spec.kind === 'rose-chafer' || spec.kind === 'spotted-longhorn' || spec.kind === 'spanish-fly' ? 'flower'
   : spec.kind === 'field-cricket' || spec.kind === 'predatory-bush-cricket' ? 'ground'
   : spec.group === 'dragonfly' || spec.group === 'damselfly' || spec.group === 'ladybird' || spec.group === 'grasshopper' ? 'stem' : 'ground';
+/** How many standing stems each perching insect has to come back to. */
+const perchCount = 4;
+/** How far from where it starts an insect's perches stand: its usual flight. */
+const perchReach = (spec: InsectSpec): number => {
+  switch (spec.group) {
+    case 'dragonfly': return 12;
+    case 'damselfly': return 5;
+    case 'butterfly': return 9;
+    case 'ladybird': return 2.5;
+    case 'grasshopper': return 2.5;
+    default: return 6;
+  }
+};
 const basksOpen = (kind: InsectKind) => kind === 'peacock-butterfly' || kind === 'red-admiral' || kind === 'small-tortoiseshell' || kind === 'common-blue' || kind === 'swallowtail' || kind === 'scarce-swallowtail' || kind === 'russian-marbled-white' || kind === 'six-spot-burnet';
 
 /**
@@ -74,14 +91,19 @@ export class InsectLife {
     this.field = field; this.random = random; this.group.name = 'Insects'; parent.add(this.group);
     for (const spec of insectSpecs) for (let index = 0; index < spec.count; index++) {
       const rig = buildInsect(spec); rig.group.rotation.order = 'YXZ'; rig.group.userData.animalKind = spec.kind;
-      const prop = new THREE.Group(), stemMesh = new THREE.Mesh(stemGeometry, stemMaterial), headMesh = new THREE.Mesh(flowerGeometry, headMaterials[Math.floor(random() * headMaterials.length)]);
-      headMesh.add(new THREE.Mesh(heartGeometry, heart)); prop.add(stemMesh, headMesh); prop.visible = false; this.group.add(prop, rig.group);
-      for (const object of [prop, stemMesh, headMesh]) object.castShadow = false;
+      this.group.add(rig.group);
+      const site = siteOf(spec), perches: Perch[] = [];
+      if (site !== 'ground') for (let p = 0; p < perchCount; p++) {
+        const prop = new THREE.Group(), stemMesh = new THREE.Mesh(stemGeometry, stemMaterial); stemMesh.name = 'stem'; prop.add(stemMesh);
+        if (site === 'flower') { const headMesh = new THREE.Mesh(flowerGeometry, headMaterials[Math.floor(random() * headMaterials.length)]); headMesh.name = 'flower'; headMesh.add(new THREE.Mesh(heartGeometry, heart)); prop.add(headMesh); }
+        prop.traverse(object => { object.castShadow = false; }); prop.visible = false; this.group.add(prop);
+        perches.push({ x: 0, z: 0, floor: 0, height: 0, prop });
+      }
       const animal: AnimalInstance = { kind: spec.kind, mesh: rig.group, mood: 'idle', direction: new THREE.Vector3(0, 0, 1), phase: random() * 6, home: new THREE.Vector3() } as unknown as AnimalInstance;
       const previous = this.creatures[this.creatures.length - 1];
       this.creatures.push({
-        spec, rig, animal, prop, stemMesh, headMesh, x: 0, z: 0, y: 0, heading: random() * TAU, pitch: 0, roll: 0, state: 'rest', timer: random() * 4, clock: random() * 100, seed: random() * 100,
-        site: siteOf(spec), stem: 0, open: 0, flapping: 0, stride: random() * TAU, walk: 0, airborne: 0, hoverY: 0,
+        spec, rig, animal, perches, x: 0, z: 0, y: 0, heading: random() * TAU, pitch: 0, roll: 0, state: 'rest', timer: random() * 4, clock: random() * 100, seed: random() * 100,
+        site, stem: 0, open: 0, flapping: 0, stride: random() * TAU, walk: 0, airborne: 0, hoverY: 0,
         cluster: spec.kind === 'firebug' && previous && previous.spec.kind === 'firebug' && index % 4 !== 0 ? previous : undefined,
       });
     }
@@ -94,7 +116,8 @@ export class InsectLife {
     for (const c of this.creatures) {
       const spot = (c.cluster ? this.field.spot(c.spec.habitat, this.random, c.cluster, 1.6) : null) ?? this.field.spot(c.spec.habitat, this.random) ?? { x: 12 + this.random() * 6, z: 12 + this.random() * 6 };
       c.x = spot.x; c.z = spot.z; c.flight = undefined; c.target = undefined; c.pitch = 0; c.roll = 0; c.airborne = 0; c.walk = 0; c.flapping = 0;
-      this.settle(c, c.site === 'ground' ? 0 : this.stemHeight(c)); c.state = 'rest'; c.timer = this.random() * 5; c.open = this.random() < 0.5 ? 1 : 0;
+      this.placePerches(c);
+      this.settle(c, c.perches[0], 0); c.state = 'rest'; c.timer = this.random() * 5; c.open = this.random() < 0.5 ? 1 : 0;
       c.animal.mood = 'idle'; c.animal.home.set(c.x, c.y, c.z); this.pose(c, 0);
     }
   }
@@ -111,16 +134,31 @@ export class InsectLife {
       default: return 0.28 + r * 0.5;
     }
   }
-  /** Puts an insect at rest at its x, z on a stem of the given height, showing the stem (and a flower, for flower visitors). */
-  private settle(c: Insect, stem: number): void {
-    const floor = this.floorAt(c.x, c.z); c.stem = stem; c.y = floor + stem;
-    const visible = stem > 0.05 && c.site !== 'ground';
-    c.prop.visible = visible;
-    if (visible) {
-      c.prop.position.set(c.x, floor, c.z); c.stemMesh.scale.set(1, stem, 1);
-      c.headMesh.visible = c.site === 'flower'; c.headMesh.position.set(0, stem - 0.004, 0);
-      c.y = floor + stem + (c.site === 'flower' ? 0.012 : 0.0);
+  /** The ground an insect's perches stand on: the water's edge for dragonflies, its own woods for a ladybird, the open meadow or steppe for the rest. */
+  private perchHabitat(c: Insect): InsectHabitat {
+    const group = c.spec.group;
+    return group === 'dragonfly' || group === 'damselfly' ? 'water' : group === 'ladybird' ? c.spec.habitat : this.open(c);
+  }
+  /** Stands the insect's stems: the first where it starts, the rest round about within its usual flight. They stay put from then on. */
+  private placePerches(c: Insect): void {
+    const { random } = this, reach = perchReach(c.spec), habitat = this.perchHabitat(c);
+    for (const [index, perch] of c.perches.entries()) {
+      const spot = index === 0 ? { x: c.x, z: c.z } : this.field.spot(habitat, random, c, reach) ?? { x: c.x + (random() - 0.5) * 0.6, z: c.z + (random() - 0.5) * 0.6 };
+      perch.x = spot.x; perch.z = spot.z; perch.floor = this.floorAt(spot.x, spot.z); perch.height = Math.max(0.15, this.stemHeight(c));
+      perch.prop.position.set(perch.x, perch.floor, perch.z); perch.prop.rotation.y = random() * TAU;
+      for (const part of perch.prop.children) { if (part.name === 'stem') part.scale.set(1, perch.height, 1); else part.position.set(0, perch.height - 0.004, 0); }
     }
+  }
+  /** Puts an insect at rest: on top of a perch, or else at its x, z `stem` above the floor (a grasshopper on a grass blade, a beetle on the ground). */
+  private settle(c: Insect, perch: Perch | undefined, stem: number): void {
+    c.perch = perch;
+    if (perch) { c.x = perch.x; c.z = perch.z; c.stem = perch.height; c.y = perch.floor + perch.height + (c.site === 'flower' ? 0.012 : 0); return; }
+    c.stem = stem; c.y = this.floorAt(c.x, c.z) + stem;
+  }
+  /** One of the insect's perches other than the one it sits on, preferring those within `reach`. */
+  private otherPerch(c: Insect, reach = Infinity): Perch | undefined {
+    const choices = c.perches.filter(p => p !== c.perch && Math.hypot(p.x - c.x, p.z - c.z) <= reach);
+    return choices.length ? choices[Math.floor(this.random() * choices.length)] : undefined;
   }
   private walkable(c: Insect, x: number, z: number): boolean { return this.field.water(x, z) === undefined || c.spec.group === 'dragonfly' || c.spec.group === 'damselfly'; }
 
@@ -131,7 +169,10 @@ export class InsectLife {
     this.elapsed += delta;
     for (const c of this.creatures) {
       const distance = Math.hypot(viewer.x - c.x, viewer.z - c.z);
-      const near = distance < 90; c.rig.group.visible = distance < 70; if (!near) { c.prop.visible = c.prop.visible && distance < 70; continue; }
+      const near = distance < 90; c.rig.group.visible = distance < 70;
+      // The perches stand whether or not the insect is on them; they show as far off as the insect does.
+      for (const perch of c.perches) perch.prop.visible = c.rig.group.visible;
+      if (!near) continue;
       c.clock += delta; c.timer -= delta;
       this.think(c, delta);
       if (c.rig.group.visible) this.pose(c, delta);
@@ -193,7 +234,6 @@ export class InsectLife {
   /** At the end of a rest: crawl on, fly to a new place, hover, or leap, as the species does. */
   private next(c: Insect): void {
     const { random } = this, group = c.spec.group, canFly = c.spec.flight.speed > 0;
-    c.prop.visible = c.prop.visible && c.site !== 'ground';
     switch (group) {
       case 'butterfly': this.fly(c, this.open(c)); break;
       case 'bee': this.fly(c, this.open(c)); break;
@@ -216,37 +256,40 @@ export class InsectLife {
   private crawl(c: Insect): void {
     const { random } = this, near = this.field.spot(c.spec.habitat, random, c, 1.4);
     if (!near || !this.walkable(c, near.x, near.z)) { c.timer = 2 + random() * 3; return; }
-    c.target = near; c.state = 'walk'; c.timer = 25; c.prop.visible = false;
+    c.target = near; c.state = 'walk'; c.timer = 25; c.perch = undefined;
     c.y = this.floorAt(c.x, c.z);
   }
 
   private hoverHere(c: Insect, seconds: number): void {
     const { random } = this;
-    c.prop.visible = false; c.state = 'hover'; c.timer = seconds; c.hoverY = this.floorAt(c.x, c.z) + 0.5 + random() * 0.8;
+    c.perch = undefined; c.state = 'hover'; c.timer = seconds; c.hoverY = this.floorAt(c.x, c.z) + 0.5 + random() * 0.8;
   }
 
   private leap(c: Insect): void {
-    const { random } = this, spot = this.field.spot(this.open(c), random, c, 2.8);
-    if (!spot || !this.walkable(c, spot.x, spot.z)) { c.timer = 2; return; }
-    const floor = this.floorAt(c.x, c.z), stem = c.site === 'ground' ? 0 : random() < 0.5 ? 0.02 : this.stemHeight(c);
-    c.flight = { from: new THREE.Vector3(c.x, c.y, c.z), to: new THREE.Vector3(spot.x, this.floorAt(spot.x, spot.z) + stem, spot.z), t: 0, duration: 0.55, arch: 0.45 + random() * 0.4, dart: true, site: 'stem', stem };
-    c.prop.visible = false; c.state = 'jump'; c.heading = Math.atan2(spot.x - c.x, spot.z - c.z); void floor;
+    // Half the time onto one of its own stems near by, else into the grass, a blade's height above the ground.
+    const { random } = this, perch = random() < 0.5 ? this.otherPerch(c, 3.5) : undefined;
+    const spot = perch ?? this.field.spot(this.open(c), random, c, 2.8);
+    if (!spot || (!perch && !this.walkable(c, spot.x, spot.z))) { c.timer = 2; return; }
+    const stem = perch ? perch.height : c.site === 'ground' ? 0 : 0.02, floor = perch ? perch.floor : this.floorAt(spot.x, spot.z);
+    c.flight = { from: new THREE.Vector3(c.x, c.y, c.z), to: new THREE.Vector3(spot.x, floor + stem, spot.z), t: 0, duration: 0.55, arch: 0.45 + random() * 0.4, dart: true, site: 'stem', stem, perch };
+    c.perch = undefined; c.state = 'jump'; c.heading = Math.atan2(spot.x - c.x, spot.z - c.z);
   }
 
-  /** Picks a new resting place within reach and sets off for it. */
+  /** Picks a new resting place within reach (another of its perches, for those that sit on stems) and sets off for it. */
   private fly(c: Insect, habitat: InsectHabitat): void {
     const { random } = this, spec = c.spec, group = spec.group;
     const reach = group === 'dragonfly' ? 6 + random() * 10 : group === 'damselfly' ? 2 + random() * 5 : group === 'ladybird' ? 1 + random() * 3 : group === 'butterfly' ? 3 + random() * 9 : group === 'beetle' ? 3 + random() * 6 : 3 + random() * 7;
-    let spot = this.field.spot(habitat, random, c, reach);
+    const perch = c.site === 'ground' ? undefined : this.otherPerch(c, reach) ?? this.otherPerch(c);
+    let spot = perch ?? this.field.spot(habitat, random, c, reach);
     if (!spot) spot = this.field.spot(habitat, random);
     if (!spot) { c.timer = 3; return; }
-    const stem = c.site === 'ground' ? 0 : this.stemHeight(c);
-    const floor = this.floorAt(spot.x, spot.z);
+    const stem = perch ? perch.height : 0;
+    const floor = perch ? perch.floor : this.floorAt(spot.x, spot.z);
     const here = new THREE.Vector3(c.x, c.y, c.z), there = new THREE.Vector3(spot.x, floor + stem, spot.z);
     const distance = Math.hypot(there.x - here.x, there.z - here.z), dart = group === 'dragonfly' || group === 'damselfly' || group === 'bee' || group === 'hoverfly';
     const arch = group === 'butterfly' ? 0.5 + random() * 1.0 : group === 'dragonfly' ? 0.4 + random() * 0.9 : group === 'damselfly' ? 0.2 + random() * 0.4 : group === 'beetle' ? 0.5 + random() * 0.8 : 0.2 + random() * 0.5;
-    c.flight = { from: here, to: there, t: 0, duration: Math.max(0.7, distance / spec.flight.speed), arch, dart, site: c.site, stem };
-    c.prop.visible = false; c.state = 'fly'; c.heading = Math.atan2(there.x - here.x, there.z - here.z);
+    c.flight = { from: here, to: there, t: 0, duration: Math.max(0.7, distance / spec.flight.speed), arch, dart, site: c.site, stem, perch };
+    c.perch = undefined; c.state = 'fly'; c.heading = Math.atan2(there.x - here.x, there.z - here.z);
     // A flight begins with a lift from the perch.
     c.y = Math.max(c.y, floor) + 0.0;
   }
@@ -254,7 +297,7 @@ export class InsectLife {
   private land(c: Insect, f: Flight): void {
     const { random } = this, group = c.spec.group;
     c.x = f.to.x; c.z = f.to.z; c.flight = undefined; c.pitch = 0;
-    this.settle(c, f.stem);
+    this.settle(c, f.perch, f.stem);
     c.state = 'rest';
     c.timer = group === 'butterfly' ? 2.5 + random() * 7 : group === 'bee' ? 2 + random() * 4 : group === 'dragonfly' || group === 'damselfly' ? 3 + random() * 8 : group === 'ladybird' ? 4 + random() * 9 : group === 'hoverfly' ? 1 + random() * 2 : group === 'grasshopper' ? 2 + random() * 6 : 2 + random() * 5;
     c.open = group === 'butterfly' ? (basksOpen(c.spec.kind) ? 1 : 0) : c.open;

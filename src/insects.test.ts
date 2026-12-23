@@ -42,4 +42,19 @@ describe('insects', () => {
     expect(moved).toBeGreaterThan(life.creatures.length * 0.7);
     expect(insectSpecs.length).toBeGreaterThanOrEqual(20);
   });
+
+  it('leave their perch standing when they take off', () => {
+    const life = new InsectLife(new THREE.Group(), field, lcg(5));
+    const dragonfly = life.creatures.find(c => c.spec.group === 'dragonfly')!, viewer = new THREE.Vector3(dragonfly.x, 1.6, dragonfly.z);
+    const stands = dragonfly.perches.map(p => [p.x, p.z, p.height]);
+    life.update(0.05, viewer);
+    const first = dragonfly.perch!; expect(first).toBeDefined(); expect(first.prop.visible).toBe(true);
+    let left = false;
+    for (let step = 0; step < 20 * 60 && !left; step++) { life.update(0.05, viewer); left = dragonfly.state === 'fly' || dragonfly.state === 'hover'; }
+    expect(left).toBe(true);
+    // Airborne now, yet every one of its stems still stands where it stood, the one it left among them.
+    expect(dragonfly.perch).toBeUndefined();
+    for (const [index, perch] of dragonfly.perches.entries()) { expect(perch.prop.visible).toBe(true); expect([perch.x, perch.z, perch.height]).toEqual(stands[index]); }
+    expect(first.prop.visible).toBe(true);
+  });
 });

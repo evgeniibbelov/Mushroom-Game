@@ -510,3 +510,68 @@ export function createBranch(points: THREE.Vector3[], radii: number[], forks: { 
   for (const mesh of [barkMesh, cutMesh]) { mesh.castShadow = mesh.receiveShadow = true; group.add(mesh); }
   return group;
 }
+
+// --- Driftwood ----------------------------------------------------------------------------------------------------
+
+/**
+ * Driftwood, u around a limb and v along it: the bark long gone, silver-grey wood worn smooth, with the grain standing out as
+ * fine raised ribs between dark, eroded grooves, a few long checks and brown stains where it lay in the silt.
+ */
+function driftwoodGrain(u: number, v: number, out: Pixel): void {
+  const seed = 61, warp = (fbm(u, v, 3, 3, seed) - 0.5) * 2.2, across = u * 26 + warp + (fbm(u, v, 9, 2, seed + 4) - 0.5) * 0.8;
+  const rib = 1 - Math.abs((across - Math.floor(across)) * 2 - 1), groove = 1 - smooth(0.08, 0.32, rib);
+  const check = (1 - smooth(0.0, 0.06, Math.abs(fbm(u, v, 5, 2, seed + 9) - 0.5))) * smooth(0.55, 0.7, fbm(u * 0.5, v, 2, 2, seed + 13));
+  const tone = fbm(u, v, 4, 3, seed + 21), stain = smooth(0.58, 0.78, fbm(u, v, 3, 3, seed + 33)), fine = fbm(u, v, 48, 2, seed + 41);
+  let r = mix(118, 92, tone), g = mix(106, 82, tone), b = mix(90, 68, tone);
+  r = mix(r, 84, stain * 0.7); g = mix(g, 64, stain * 0.7); b = mix(b, 44, stain * 0.7);
+  const dark = Math.max(groove * 0.55, check * 0.85);
+  r = mix(r, 46, dark); g = mix(g, 40, dark); b = mix(b, 34, dark);
+  const shade = 0.86 + 0.24 * fine;
+  out[0] = r * shade; out[1] = g * shade; out[2] = b * shade; out[3] = 0.72 - groove * 0.4 - check * 0.35 + (fine - 0.5) * 0.08;
+}
+
+/** Driftwood material; below `waterLevel` the wood is soaked dark and carries an olive film of algae, with a dark wet band just above. */
+function driftwoodMaterial(waterLevel: number): THREE.Material {
+  const key = `driftwood:${waterLevel}`;
+  if (!materials.has(key)) {
+    const painted = cached('driftwood', () => paintWood(512, driftwoodGrain));
+    const material = new THREE.MeshStandardMaterial({
+      name: 'driftwood', vertexColors: true, roughness: 0.9, color: painted ? '#ffffff' : '#8a8172', map: painted?.map ?? null, bumpMap: painted?.bump ?? null, bumpScale: 3,
+    });
+    material.onBeforeCompile = shader => {
+      shader.uniforms.uWoodWater = { value: waterLevel };
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vWoodY;')
+        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWoodY = (modelMatrix * vec4(transformed, 1.0)).y;');
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vWoodY;\nuniform float uWoodWater;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+float woodUnder = smoothstep(0.0, -0.06, vWoodY - uWoodWater);
+float woodBand = smoothstep(0.12, 0.0, vWoodY - uWoodWater) * (1.0 - woodUnder);
+diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.55, woodBand);
+diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.42, 0.4, 0.27), woodUnder * 0.85);`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.5, smoothstep(0.12, 0.0, vWoodY - uWoodWater));');
+    };
+    material.customProgramCacheKey = () => 'driftwood';
+    materials.set(key, material);
+  }
+  return materials.get(key)!;
+}
+
+/**
+ * A snag of driftwood: bent, branching limbs or roots (each `points` with `radii`, world positions), bare grey wood with every end
+ * broken or sawn off square, showing pale wood. The first limb's base is capped too (it is where the piece was cut from the tree);
+ * the others start inside the limb they grow from. `tint` shades the whole piece (some are paler, some browner).
+ */
+export function createDriftwood(limbs: { points: THREE.Vector3[]; radii: number[] }[], waterLevel: number, tint = white): THREE.Group {
+  const group = new THREE.Group(), wood = new MeshBuilder(), cut = new MeshBuilder();
+  limbs.forEach((limb, index) => {
+    const sides = limb.radii[0] > 0.1 ? 11 : limb.radii[0] > 0.05 ? 9 : 7;
+    wood.limb(limb.points, limb.radii, sides, () => tint, cut);
+    if (index === 0 && limb.points.length > 1) {
+      const base = limb.points[0], back = base.clone().sub(limb.points[1]).normalize();
+      wood.limb([limb.points[1].clone().lerp(base, 0.5), base.clone().addScaledVector(back, limb.radii[0] * 0.05)], [limb.radii[0] * 0.98, limb.radii[0]], sides, () => tint, cut);
+    }
+  });
+  const woodMesh = new THREE.Mesh(wood.build(), driftwoodMaterial(waterLevel)), cutMesh = new THREE.Mesh(cut.build(), cutMaterial('spruce'));
+  for (const mesh of [woodMesh, cutMesh]) { mesh.castShadow = mesh.receiveShadow = true; group.add(mesh); }
+  return group;
+}

@@ -38,8 +38,11 @@ export interface CoveHooks {
   splash?(x: number, y: number, z: number, strength: number): void;
 }
 
-/** Sizes of the ten crayfish (1 = a 15.5 cm adult): from an 8.5 cm youngster to a 22 cm old male. */
-export const crayfishSizes = [0.55, 0.63, 0.72, 0.8, 0.88, 0.96, 1.05, 1.14, 1.26, 1.4];
+/**
+ * Sizes of the ten crayfish (1 = a 15.5 cm adult): from an 11.5 cm youngster to a 29.5 cm old male. They are drawn 35% bigger than
+ * life so a walker can make them out on the stony bed.
+ */
+export const crayfishSizes = [0.55, 0.63, 0.72, 0.8, 0.88, 0.96, 1.05, 1.14, 1.26, 1.4].map(size => size * 1.35);
 /** How close a walker may come before a crayfish threatens (it rears and raises its claws), and before it flees with tail-flips (metres, for a scale-1 animal). */
 export const crayfishThreat = 1.7, crayfishFlee = 0.95;
 

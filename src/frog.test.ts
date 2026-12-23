@@ -137,6 +137,22 @@ describe('frogs', () => {
     const before = spy.calls.length; run(life, 25, far, spy.result);
     expect(spy.calls.length).toBeGreaterThan(before);
   });
+  it('rings the water on every landing in it (not on a log or stone), the first one into the shallows included', () => {
+    const life = make(11), frog = grassFrog(life);
+    let rings = 0; life.disturb = () => rings++;
+    const walker = new THREE.Vector3(frog.x + 0.5, 1.7, frog.z);
+    let wetLandings = 0, previous = frog.state;
+    for (let t = 0; t < 60 && frog.state !== 'rest'; t += 0.05) {
+      const before = rings;
+      life.update(0.05, t < 0.1 ? walker : far);
+      const surface = waterSurface(frog.x, frog.z);
+      if (previous === 'jump' && frog.state !== 'jump' && !frog.perch && surface !== undefined && surface - groundHeight(frog.x, frog.z) > 0.005) {
+        wetLandings++; expect(rings).toBeGreaterThan(before);
+      }
+      previous = frog.state;
+    }
+    expect(wetLandings).toBeGreaterThanOrEqual(1);
+  });
   it('a frog on a log dives in when the walker comes within a metre', () => {
     const life = make(5), spy = hooks(), frog = life.frogs.find(item => item.state === 'rest')!, perch = frog.perch!;
     run(life, 0.2, new THREE.Vector3(perch.x + 0.8, 1.7, perch.z), spy.result);

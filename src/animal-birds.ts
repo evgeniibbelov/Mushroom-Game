@@ -88,10 +88,14 @@ export function buildBird(rig: Rig, kind: BirdName, palette: BirdPalette): void 
   for (const side of [-1, 1]) {
     rig.eye(animal, side * 0.037, 0.203, 0.105, 0.0075, kind === 'jay' ? '#9db7c4' : undefined);
     if (kind === 'blackbird') rig.ellipsoid(animal, [side * 0.0365, 0.203, 0.105], [0.0105, 0.0105, 0.0105], solid('#d79a22', 0.5)).scale.set(0.0105, 0.0105, 0.0085);
+    // Each leg hangs from a hip pivot (animal.userData.birdLegs) so it can be drawn back in flight; the geometry keeps its standing coordinates.
+    const hip = new THREE.Group(); hip.position.set(0, 0.075, 0); animal.add(hip);
+    const leg = new THREE.Group(); leg.position.set(0, -0.075, 0); hip.add(leg);
+    ((animal.userData.birdLegs ??= []) as THREE.Group[]).push(hip);
     const tarsus: V3[] = [[side * 0.026, 0.075, 0.0], [side * 0.026, 0.045, 0.012], [side * 0.026, 0.012, 0.03]];
-    tube(rig, animal, tarsus, [0.0045, 0.0034, 0.0032], dark);
-    for (const toe of [-0.012, 0, 0.012]) tube(rig, animal, [[side * 0.026, 0.01, 0.03], [side * 0.026 + toe, 0.004, 0.058]], [0.0028, 0.0018], dark);
-    tube(rig, animal, [[side * 0.026, 0.01, 0.03], [side * 0.026, 0.004, 0.004]], [0.0028, 0.0018], dark);
+    tube(rig, leg, tarsus, [0.0045, 0.0034, 0.0032], dark);
+    for (const toe of [-0.012, 0, 0.012]) tube(rig, leg, [[side * 0.026, 0.01, 0.03], [side * 0.026 + toe, 0.004, 0.058]], [0.0028, 0.0018], dark);
+    tube(rig, leg, [[side * 0.026, 0.01, 0.03], [side * 0.026, 0.004, 0.004]], [0.0028, 0.0018], dark);
   }
   const tailTint: Tint = (t, n, out) => { out.set(kind === 'jay' ? '#16181a' : palette.wing); if (kind === 'woodpecker') out.set('#191c1b'); };
   rig.add(animal, loft([st(0, 0.105, -0.12, 0.022, 0.007), st(0, 0.085, -0.2, 0.03, 0.006), st(0, 0.062, -0.28, kind === 'woodpecker' ? 0.024 : 0.03, 0.005)], { side: [1, 0, 0], radial: 10, steps: 4, capEnd: 0.6, color: palette.wing, tint: tailTint }), plume);

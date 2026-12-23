@@ -41,6 +41,8 @@ export interface LakesideHooks {
   cry(animal: AnimalInstance, distance: number, first: boolean): void;
   flee(animal: AnimalInstance): void;
   splash(x: number, y: number, z: number, strength: number): void;
+  /** An expanding ring on the lake at x, z: as an animal steps or settles into the water, and in its wake as it wades or swims. */
+  ripple?(x: number, z: number, size: number): void;
 }
 
 export const lakesidePopulation: Record<LakesideKind, number> = {
@@ -86,9 +88,13 @@ interface Creature {
   /** Place among animals of its kind (how far to one side it looks when it faces the walker); smoothed turning rate and last heading (the feet shuffle while the body pivots). */
   rank: number; yawRate: number; lastHeading: number;
   mother?: Creature; mate?: Creature; callAt: number; nextCallAt: number; stride: number; perch?: { x: number; z: number; y: number }; orbit?: number; notice: number;
+  /** Whether it was in the water last frame (unset before its first), and when it may next leave a ring in its wake. */
+  wet?: boolean; wakeAt?: number;
 }
 
 const TAU = Math.PI * 2;
+/** A flying bird's legs, as a tilt back from straight down in the world (radians): pulled up along the body, a touch below level. */
+const legTrail = 1.47;
 const huntStates: State[] = ['stalk', 'freeze', 'strike', 'swallow'];
 const strikeLength = 0.9;
 /** Seconds from lifting the prey out of the water to standing easy again with it swallowed. */
@@ -342,6 +348,7 @@ export class LakesideLife {
       c.notice = approach(c.notice, animal.mood === 'alert' ? 0.6 : 0, 3, delta);
       if (animal.mood === 'fleeing' && !eating && c.state !== 'fly' && c.state !== 'flee' && c.state !== 'dive' && c.state !== 'under' && c.state !== 'land' && c.archetype !== 'osprey') this.flee(c, viewer);
       this.think(c, delta, viewer, distance, hooks);
+      this.stir(c, hooks);
       // A creature that has noticed the walker and is standing still turns to look at them.
       if (animal.mood === 'alert' && c.speed < 0.3 && !['fly', 'flee', 'dive', 'plunge', 'climb', 'circle', 'under', 'land', 'strike', 'stalk', 'freeze', 'swallow'].includes(c.state)) {
         const wanted = Math.atan2(viewer.x - c.x, viewer.z - c.z) + viewerFacingOffset(c.rank, c.seed), limit = maxTurnRate(c.archetype === 'walker' || c.archetype === 'otter' ? 0.8 : 0.5) * delta;
@@ -349,6 +356,18 @@ export class LakesideLife {
       }
       this.pose(c, delta);
     }
+  }
+
+  /** Rings on the water: one the moment an animal comes down into it (feet, belly or breast), then a small one every so often while it moves through it. */
+  private stir(c: Creature, hooks?: LakesideHooks): void {
+    const { field } = this, wet = c.state !== 'under' && field.shore(c.x, c.z) < 0 && c.y < field.waterLevel + 0.1;
+    const size = c.kind === 'mute-swan' ? 1 : c.archetype === 'wader' || c.archetype === 'otter' ? 0.7 : c.kind === 'swan-cygnet' ? 0.5 : 0.6;
+    if (wet && c.wet === false) { hooks?.ripple?.(c.x, c.z, size); c.wakeAt = this.elapsed + 0.4; }
+    else if (wet && c.speed > 0.12 && this.elapsed >= (c.wakeAt ?? 0)) {
+      hooks?.ripple?.(c.x - Math.sin(c.heading) * 0.2, c.z - Math.cos(c.heading) * 0.2, size * 0.45);
+      c.wakeAt = this.elapsed + (c.archetype === 'wader' ? 0.9 : 0.55);
+    }
+    c.wet = wet;
   }
 
   private think(c: Creature, delta: number, viewer: THREE.Vector3, distance: number, hooks?: LakesideHooks): void {
@@ -668,13 +687,15 @@ export class LakesideLife {
     // The pose.
     const launch = 1 - smooth(h.age, crouch + 0.6, crouch + 3), landing = smooth(remaining, 5, 1.2), crouching = h.age < crouch ? smooth(h.age, 0, 0.25) : 1 - smooth(h.age, crouch, crouch + 0.15);
     const glide = smooth(h.s, h.dist - descLen, h.dist - descLen + 3) * (1 - smooth(remaining, 4, 6));
+    // The legs dangle only for the spring and the first strokes, then swing back to trail straight out behind, level with the body.
+    const tuck = smooth(h.age, crouch + 0.2, crouch + 1.3), trail = legTrail - c.pitch;
     if (h.age < crouch) c.wing = Math.PI / 2; // wings raised as it crouches: the first stroke is a downstroke
     c.fold = approach(c.fold, 0, h.age < crouch ? 7 : 10, delta);
     c.air = {
       rate: lerp(lerp(2.3, 3.3, launch), 3.4, landing) * (h.age < crouch ? 0 : 1),
       amp: h.age < crouch ? 0 : lerp(lerp(0.62, 0.95, Math.max(launch, landing)), 0.06, glide),
       raise: h.age < crouch ? 0.85 * smooth(h.age, 0.1, crouch) : glide * -0.12,
-      legs: lerp(lerp(1.3, 0.25, launch), -0.4 * smooth(remaining, 0.15, 1.6), landing), neck: lerp(lerp(-0.5, 0.65, launch), 0.2, landing), crouch: crouching,
+      legs: lerp(lerp(0.25, trail, tuck), -0.4 * smooth(remaining, 0.15, 1.6), landing), neck: lerp(lerp(-0.5, 0.65, launch), 0.2, landing), crouch: crouching,
       bob: 0.045 * Math.max(launch, landing),
     };
     c.pitch = approach(c.pitch, h.age < crouch ? 0.18 * crouching : lerp(lerp(-0.06, -0.32, launch), -0.45 + 0.25 * (1 - smooth(remaining, 0.2, 1.5)), landing), h.age < crouch ? 6 : 3, delta);
@@ -725,6 +746,17 @@ export class LakesideLife {
   }
 
   // --- Posing -------------------------------------------------------------------------------------------------------
+
+  /**
+   * Leg swing (from the body, radians back) of a bird in the air other than a heron: tucked back along the belly a moment after take-off,
+   * lowered forward for the touchdown at the end of a flight, and an osprey's thrown forward, talons first, as it hits the water.
+   */
+  private flightLegs(c: Creature, pitch: number): number {
+    const trail = legTrail - pitch, f = c.flight, k = f ? Math.min(1, f.t) : 1;
+    if (c.state === 'plunge') return lerp(trail, -1.5, smooth(k, 0.7, 0.92));
+    if (c.state === 'fly' && f) return lerp(lerp(0.3, trail, smooth(k * f.duration, 0.05, 0.5)), -0.2, smooth(k, 0.8, 0.97));
+    return trail;
+  }
 
   private pose(c: Creature, delta: number): void {
     const { parts, animal, kind } = c, mesh = animal.mesh, t = this.elapsed + c.seed;
@@ -784,15 +816,18 @@ export class LakesideLife {
       if (bird) {
         const swing = flying ? 0 : Math.sin(c.stride * TAU) * (c.archetype === 'wader' ? 0.45 : 0.6) * Math.max(Math.min(1, c.speed * 2 + 0.01), pivotAmp) * (wet ? 0.3 : 1);
         // In the air a heron's legs dangle as it rises, then swing back to trail; crouching to spring, they fold at the heel.
-        const airLegs = c.air ? c.air.legs + c.air.crouch * 0.55 : undefined, crouchShin = c.air ? -c.air.crouch * 1.1 : 0;
-        for (const [name, side] of [['legL', 1], ['legR', -1]] as const) { const leg = parts[name]; if (leg) leg.rotation.x = airLegs ?? (flying ? (kind === 'grey-heron' || kind === 'great-egret' ? 1.3 : 1.0) : swing * side); }
+        const airLegs = c.air ? c.air.legs + c.air.crouch * 0.55 : flying ? this.flightLegs(c, pitch) : undefined, crouchShin = c.air ? -c.air.crouch * 1.1 : 0;
+        for (const [name, side] of [['legL', 1], ['legR', -1]] as const) { const leg = parts[name]; if (leg) leg.rotation.x = airLegs ?? swing * side; }
         if (parts.shinL || parts.shinR) { const bend = flying ? -crouchShin : Math.max(0, Math.sin(c.stride * TAU)) * 0.4 * Math.max(Math.min(1, c.speed * 2), pivotAmp); if (parts.shinL) parts.shinL.rotation.x = -bend; if (parts.shinR) parts.shinR.rotation.x = flying ? crouchShin : -Math.max(0, -Math.sin(c.stride * TAU)) * 0.4 * Math.max(Math.min(1, c.speed * 2), pivotAmp); }
         if (!wet && !flying && (watch.stepL || watch.stepR)) {
           // Weight shifting: one foot comes up and forward, the shin folds, and the foot goes down again.
           if (parts.legL) parts.legL.rotation.x += watch.stepL * 0.45; if (parts.legR) parts.legR.rotation.x += watch.stepR * 0.45;
           if (parts.shinL) parts.shinL.rotation.x -= watch.stepL * 0.7; if (parts.shinR) parts.shinR.rotation.x -= watch.stepR * 0.7;
         }
-        if (wet && parts.feetL) parts.feetL.rotation.x = Math.sin(t * 3) * 0.3;
+        // Legs trailing, the toes point back in line with them instead of hanging down off the ankle.
+        const toes = flying && airLegs !== undefined ? smooth(airLegs + pitch, 0.4, legTrail) * 1.35 : 0;
+        if (parts.feetL) parts.feetL.rotation.x = wet && !flying ? Math.sin(t * 3) * 0.3 : toes;
+        if (parts.feetR) parts.feetR.rotation.x = toes;
       }
     }
     if (parts.legFL) {

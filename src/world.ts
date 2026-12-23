@@ -1032,7 +1032,18 @@ export class ForestWorld {
     advance: (animal: AnimalInstance, distance: number, delta: number) => advanceAnimalWarning(animal, distance, delta),
     cry: (animal: AnimalInstance, distance: number, first: boolean) => { if (first) this.disturbances++; this.onAnimalCall?.(animal.kind, distance, 1); },
     flee: (animal: AnimalInstance) => { this.discoveries.discover(animal); },
-    splash: (x: number, y: number, z: number, strength: number) => this.onFishSplash?.(x, y, z, strength),
+    splash: (x: number, y: number, z: number, strength: number) => { this.onFishSplash?.(x, y, z, strength); this.lakeFish?.ripple(x, z, Math.max(0.3, strength * 1.5)); },
+    ripple: (x: number, z: number, size: number) => this.lakeFish?.ripple(x, z, size),
+  };
+  /**
+   * A ring on whichever water is at x, z: each water body draws the rings of its own fish system (the lake, the mountain brooks, and the river,
+   * pond and bog pools sharing one), so an animal's ring has to go to the system of the water it is in, or it never shows.
+   */
+  private readonly rippleAt = (x: number, z: number, size: number): void => {
+    if (shoreDistance(x, z) < 1) { this.lakeFish?.ripple(x, z, size); return; }
+    const inRiver = Math.abs(z) <= streamExtent && Math.abs(x - streamCenter(z)) < riverHalfWidth(z, Math.sign(x - streamCenter(z)) || 1) + 0.5;
+    if (!inRiver && pondField(x, z) >= 1 && mountainTerrain.waterSurface(x, z) !== undefined) { this.brookFish?.ripple(x, z, size); return; }
+    this.fish?.ripple(x, z, size);
   };
   /** Saiga herd, ground squirrels and bustards of the northern steppe. */
   steppeLife: SteppeLife | null = null;
@@ -1921,6 +1932,14 @@ export class ForestWorld {
    */
   private buildBog(): void {
     const material = new THREE.MeshStandardMaterial({ color: '#2d2a1a', roughness: 0.08, metalness: 0.15, transparent: true, opacity: 0.82 });
+    // The frogs' and snakes' rings (the river and pond's ripple list): mostly a tilt of the glossy surface, with only a faint pale crest on the dark peat water.
+    material.onBeforeCompile = shader => {
+      shader.uniforms.uRipples = this.rippleUniform; shader.uniforms.uDrift = { value: 0 };
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWaterWorld;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWaterWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWaterWorld;\n' + rippleGlsl.declarations)
+        .replace('#include <map_fragment>', '#include <map_fragment>\nvec2 waterPoint = vWaterWorld.xz;\n' + rippleGlsl.compute + '\ndiffuseColor.rgb += vec3(0.22, 0.24, 0.2) * clamp(gRippleWave, -0.4, 0.8) * 0.5;')
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + rippleGlsl.normal);
+    };
     const water = new THREE.Mesh(bogWaterGeometry(bogWaterLevel()), material);
     water.renderOrder = 1; water.name = 'bog-pool';
     this.scene.add(water);
@@ -2742,7 +2761,7 @@ export class ForestWorld {
       count: 8, habitat: 'river', noPerches: true, onPerches: 0, walkable: clear,
       spot: (_habitat, r) => find(0.8, 6)(r),
     });
-    this.lakeFrogs.disturb = (x, z, size) => this.fish?.ripple(x, z, size);
+    this.lakeFrogs.disturb = this.rippleAt;
     this.lakeFrogs.splash = (x, y, z, strength) => this.onFishSplash?.(x, y, z, strength);
     for (const animal of this.lakeFrogs.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
     this.lakeSnakes = new SnakeLife(this.scene, field, randomGenerator(this.runSeed + 7349), props, {
@@ -2750,7 +2769,7 @@ export class ForestWorld {
       walkable: (x, z) => clear(x, z) && shoreDistance(x, z) > 1.2,
       spot: r => find(3, 24)(r),
     });
-    this.lakeSnakes.disturb = (x, z, size) => this.fish?.ripple(x, z, size);
+    this.lakeSnakes.disturb = this.rippleAt;
     this.lakeSnakes.onBite = kind => { this.encounter ??= kind as 'adder'; };
     for (const animal of this.lakeSnakes.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
     void random;
@@ -4099,7 +4118,7 @@ export class ForestWorld {
     this.brookRipple.value = this.brookFish.rippleUniform.value;
     this.brookFish.onSplash = (x, y, z, strength) => this.onFishSplash?.(x, y, z, strength);
     this.turtles = new TurtleLife(this.scene, field, randomGenerator(this.runSeed + 733));
-    this.turtles.disturb = (x, z, size) => this.fish?.ripple(x, z, size);
+    this.turtles.disturb = this.rippleAt;
     for (const animal of this.turtles.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
     this.scene.add(createPondProps(this.turtles.props));
     this.snakes = new SnakeLife(this.scene, field, randomGenerator(this.runSeed + 881), this.turtles.props, {
@@ -4114,7 +4133,7 @@ export class ForestWorld {
         return { x: 20, z: -20 };
       },
     });
-    this.snakes.disturb = (x, z, size) => this.fish?.ripple(x, z, size);
+    this.snakes.disturb = this.rippleAt;
     this.snakes.onBite = kind => { this.encounter ??= kind as 'adder'; };
     for (const animal of this.snakes.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
     this.buildFrogs(field);
@@ -4141,7 +4160,7 @@ export class ForestWorld {
       count: 9, habitat: 'pond', noPerches: true, onPerches: 0, walkable: open,
       spot: (_habitat, random) => around(random, 1.5, 2.6),
     });
-    this.bogFrogs.disturb = (x, z, size) => this.fish?.ripple(x, z, size);
+    this.bogFrogs.disturb = this.rippleAt;
     this.bogFrogs.splash = (x, y, z, strength) => this.onFishSplash?.(x, y, z, strength);
     for (const animal of this.bogFrogs.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
     this.bogSnakes = new SnakeLife(this.scene, field, randomGenerator(this.runSeed + 3037), props, {
@@ -4149,7 +4168,7 @@ export class ForestWorld {
       walkable: open,
       spot: random => around(random, 1.6, 3.4),
     });
-    this.bogSnakes.disturb = (x, z, size) => this.fish?.ripple(x, z, size);
+    this.bogSnakes.disturb = this.rippleAt;
     this.bogSnakes.onBite = kind => { this.encounter ??= kind as 'adder'; };
     for (const animal of this.bogSnakes.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
   }
@@ -4171,7 +4190,7 @@ export class ForestWorld {
         const sample = mountainTerrain.streams[0].samples[10]; return { x: sample.x + 1.5, z: sample.z };
       },
     });
-    this.mountainFrogs.disturb = (x, z, size) => this.fish?.ripple(x, z, size);
+    this.mountainFrogs.disturb = this.rippleAt;
     this.mountainFrogs.splash = (x, y, z, strength) => this.onFishSplash?.(x, y, z, strength);
     for (const animal of this.mountainFrogs.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
     this.mountainSnakes = new SnakeLife(this.scene, field, randomGenerator(this.runSeed + 887), props, {
@@ -4185,7 +4204,7 @@ export class ForestWorld {
         return { x: mountain.x - 12 * mountainScale, z: mountain.z + 5 * mountainScale };
       },
     });
-    this.mountainSnakes.disturb = (x, z, size) => this.fish?.ripple(x, z, size);
+    this.mountainSnakes.disturb = this.rippleAt;
     this.mountainSnakes.onBite = kind => { this.encounter ??= kind as 'adder'; };
     for (const animal of this.mountainSnakes.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
     // Desert snakes: harmless whip snakes and sand boas; venomous cobras, sand vipers and Halys pit vipers.
@@ -4236,7 +4255,7 @@ export class ForestWorld {
         return { x: pond.x, z: pond.z + pond.rz * 1.3 };
       },
     });
-    this.frogs.disturb = (x, z, size) => this.fish?.ripple(x, z, size);
+    this.frogs.disturb = this.rippleAt;
     this.frogs.splash = (x, y, z, strength) => this.onFishSplash?.(x, y, z, strength);
     for (const animal of this.frogs.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
   }
@@ -4248,7 +4267,7 @@ export class ForestWorld {
       setProgress: (progress: number) => { setDamProgress(progress); this.refreshRiver(); },
     };
     this.beavers = new BeaverLife(this.scene, field, randomGenerator(this.runSeed + 1701));
-    this.beavers.disturb = (x, z, size) => this.fish?.ripple(x, z, size);
+    this.beavers.disturb = this.rippleAt;
     for (const animal of this.beavers.animals) { this.wildlife.push(animal); this.animals.push(animal.mesh); }
   }
 

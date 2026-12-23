@@ -657,12 +657,13 @@ export class FrogLife {
     frog.pitch = 0; frog.x = jump.x1; frog.z = jump.z1; frog.y = jump.y1; frog.jump = undefined;
     if (jump.end === 'perch') { this.land(frog, jump.perch!, false); return; }
     if (jump.end === 'water') {
-      frog.state = 'swim'; frog.kick = 0.45; frog.swimTime = 0; frog.ext = 0.4; frog.arm = 1;
+      frog.state = 'swim'; frog.kick = 0.45; frog.swimTime = 0; frog.ext = 0.4; frog.arm = 1; frog.rippleAt = -1;
       this.disturb?.(frog.x, frog.z, 0.55); this.splash?.(frog.x, frog.y, frog.z, 0.22);
       this.chooseGoal(frog);
       return;
     }
-    // Landed on the bank.
+    // Landed on the bank, or in shallows too thin to swim in: there the water still takes the hop with a ring and a little spray.
+    if (this.depth(frog.x, frog.z) > 0.005) { this.disturb?.(frog.x, frog.z, 0.4); this.splash?.(frog.x, this.waterY(frog.x, frog.z) + 0.02, frog.z, 0.12); }
     if (frog.hopTarget) { frog.state = 'hop'; frog.pause = frog.panic ? 0.02 + this.random() * 0.06 : 0.35 + this.random() * 0.7; return; }
     this.settleDown(frog);
   }

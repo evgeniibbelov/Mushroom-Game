@@ -619,6 +619,8 @@ export function animateAnimal(animal: AnimalInstance, elapsed: number, moving: b
     // Wolves and bears straighten the hind legs and stretch up to full height.
     if (animal.kind === 'wolf' || animal.kind === 'bear') rear.position.y = 0.13 * standing;
   }
+  // A small forest bird in the air draws its legs back under the belly and tail instead of holding them as if it stood on a branch.
+  for (const hip of (animal.mesh.userData.birdLegs as THREE.Group[] | undefined) ?? []) hip.rotation.x = animal.flight ? 1.85 : 0;
   const birdLegWatch = isBird(animal.kind) ? birdWatch(elapsed, animal.phase, (animal.mesh.userData.watchAttention as number | undefined) ?? 0) : birdWatch(0, 0, 0);
   for (const [legIndex, leg] of (legs ?? []).entries()) {
     const bounding = isFox(animal.kind) && animal.mood === 'fleeing' && moving, bound = leg.pivot.userData.boundPhase as number | undefined;

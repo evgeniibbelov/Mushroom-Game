@@ -98,6 +98,10 @@ export interface Specimen {
   yaw: number;
   /** A young fruiting body growing beside an adult: smaller, with a closed rounded cap. */
   young?: boolean;
+  /** Age of a bracket fungus: 0 young, 1 mature, 2 old. */
+  age?: number;
+  /** A bracket fungus grown on a fallen log: its back is straight along the log instead of curled round a standing trunk. */
+  straight?: boolean;
   /** Direction the mushroom grows along (unit vector) when it sprouts from a trunk, stump or log instead of from level ground. */
   normal?: Position;
   /** Share (0-1) of the cap that deer or elk have eaten. */
@@ -127,7 +131,7 @@ export class MushroomCollection {
   gameOverReason: 'score' | 'wolf' | 'bear' | 'adder' | 'snow-leopard' | 'scorpion' | 'savanna' | null = null;
   private readonly rewardedRejections = new Set<number>();
 
-  constructor(spawns: { kind: MushroomKind; position: Position; scale?: number; yaw?: number; young?: boolean; normal?: Position }[]) {
+  constructor(spawns: { kind: MushroomKind; position: Position; scale?: number; yaw?: number; young?: boolean; age?: number; straight?: boolean; normal?: Position }[]) {
     this.specimens = spawns.map((spawn, index) => ({
       id: index,
       kind: spawn.kind,
@@ -140,6 +144,8 @@ export class MushroomCollection {
       scale: spawn.scale ?? 1,
       yaw: spawn.yaw ?? 0,
       young: spawn.young,
+      age: spawn.age,
+      straight: spawn.straight,
       normal: spawn.normal,
       // A sized spawn weighs in proportion to its size across the species range.
       weightGrams: Math.round(species[spawn.kind].weightRange[0] + (spawn.scale === undefined ? ((index * 9301 + Object.keys(species).indexOf(spawn.kind) * 49297 + 6781) % 233280) / 233280 : Math.min(1, Math.max(0, spawn.scale - 0.5))) * (species[spawn.kind].weightRange[1] - species[spawn.kind].weightRange[0])),
@@ -239,7 +245,7 @@ export class MushroomCollection {
     return [...grouped.values()];
   }
 
-  reset(spawns?: { kind: MushroomKind; position: Position; scale?: number; yaw?: number; young?: boolean; normal?: Position }[]): void {
+  reset(spawns?: { kind: MushroomKind; position: Position; scale?: number; yaw?: number; young?: boolean; age?: number; straight?: boolean; normal?: Position }[]): void {
     this.heldId = null;
     this.basket.clear();
     this.score = 0;

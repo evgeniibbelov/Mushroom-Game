@@ -54,7 +54,7 @@ export type FoxKind = 'red-fox' | 'dark-fox';
 export type HedgehogKind = 'hedgehog' | 'hedgehog-juvenile';
 export type ElkKind = 'elk' | 'elk-calf';
 export type BirdKind = keyof typeof birdSpecies;
-export type AnimalKind = ColonyKind | 'slug' | 'orange-slug' | 'hare' | 'red-deer' | 'roe-deer' | 'wild-boar' | 'boar-piglet' | 'rodent' | 'squirrel' | 'tortoise' | 'pond-turtle' | 'frog' | 'beaver' | HedgehogKind | SnakeKind | FoxKind | ElkKind | RemoteAnimalKind | BirdKind | 'argali' | 'argali-lamb' | 'lynx' | 'lynx-kitten' | 'snow-leopard' | DesertCreature | 'saiga' | 'saiga-calf' | 'little-suslik' | 'steppe-marmot' | 'bustard' | LakesideKind | SavannaKind | SavannaSnakeKind | InsectKind;
+export type AnimalKind = ColonyKind | 'slug' | 'orange-slug' | 'hare' | 'red-deer' | 'roe-deer' | 'wild-boar' | 'boar-piglet' | 'rodent' | 'squirrel' | 'tortoise' | 'pond-turtle' | 'frog' | 'beaver' | 'crayfish' | HedgehogKind | SnakeKind | FoxKind | ElkKind | RemoteAnimalKind | BirdKind | 'argali' | 'argali-lamb' | 'lynx' | 'lynx-kitten' | 'snow-leopard' | DesertCreature | 'saiga' | 'saiga-calf' | 'little-suslik' | 'steppe-marmot' | 'bustard' | LakesideKind | SavannaKind | SavannaSnakeKind | InsectKind;
 export const animalPopulation = { slug: 25, 'orange-slug': 25, hare: 8, squirrel: 10, tortoise: 3, hedgehog: 5, 'hedgehog-juvenile': 2, 'red-fox': 5, 'dark-fox': 3, elk: 3, 'elk-calf': 2 };
 /** Desert animals that never run from the walker: camels come to look, scorpions threaten, beetles carry on. */
 export function isFearless(kind: AnimalKind): boolean { return isColony(kind) || isInsect(kind) || kind === 'bactrian-camel' || kind === 'bactrian-calf' || kind === 'dromedary' || kind === 'dromedary-calf' || kind === 'scorpion-large' || kind === 'scorpion' || kind === 'scorpion-small' || kind === 'scarab' || kind === 'darkling-beetle'; }
@@ -80,6 +80,7 @@ export const animalNames: Record<AnimalKind, { english: string; russian: string 
   'pond-turtle': { english: 'European pond turtle', russian: 'Европейская болотная черепаха' },
   beaver: { english: 'Eurasian beaver', russian: 'Европейский бобр' },
   frog: { english: 'Edible frog', russian: 'Съедобная лягушка' },
+  crayfish: { english: 'Noble crayfish', russian: 'Широкопалый рак' },
   'grass-snake': { english: 'Grass snake', russian: 'Обыкновенный уж' },
   'smooth-snake': { english: 'Smooth snake', russian: 'Медянка' },
   adder: { english: 'Common adder (venomous)', russian: 'Обыкновенная гадюка (ядовитая)' },
@@ -180,6 +181,8 @@ export const animalRules: Record<AnimalKind, { name: string; alert: number; flee
   // Beavers tolerate a quiet watcher beyond a few strides, so the walker can see them work; closer than `flee` they slap the water and dive.
   beaver: { name: 'Biber', alert: 5.5, flee: 3.2, safe: 9, speed: 0.9 },
   frog: { name: 'Wasserfrosch', alert: 6, flee: 1, safe: 8.5, speed: 1.8 },
+  // Mirror crayfishThreat / crayfishFlee in crayfish.ts: it threatens with raised claws, then flips away tail first.
+  crayfish: { name: 'Edelkrebs', alert: 1.7, flee: 0.95, safe: 3, speed: 0.9 },
   'grass-snake': { name: 'Ringelnatter', alert: 5, flee: 3, safe: 14, speed: 0.5 },
   'smooth-snake': { name: 'Schlingnatter', alert: 5, flee: 3, safe: 14, speed: 0.9 },
   adder: { name: 'Kreuzotter', alert: 5, flee: 3, safe: 14, speed: 0.7 },
@@ -384,6 +387,8 @@ export function createAnimal(kind: Exclude<AnimalKind, 'rodent'>, variant: ElkVa
   if (kind === 'pond-turtle') { animal.add(createTurtle()); return animal; }
   if (kind === 'beaver') { animal.add(createBeaver()); return animal; }
   if (kind === 'frog') return createFrog();
+  // Crayfish are built and posed by crayfish.ts; this empty group only stands in where a generic animal is asked for.
+  if (kind === 'crayfish') return animal;
   if (isSnake(kind)) { animal.add(createSnake(kind)); return animal; }
   if (!isSlug(kind)) return createDetailedAnimal(kind, animal, variant);
   const color = kind === 'slug' ? '#30251d' : kind === 'orange-slug' ? '#ff7418' : '#897761';

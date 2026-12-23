@@ -157,6 +157,8 @@ export class Boat {
   occupied = false;
   private readonly parts: BoatParts;
   private velocity = new THREE.Vector2();
+  /** How fast the bow is swinging, radians a second: the oars build a turn up and let it die away rather than snapping. */
+  private yawRate = 0;
   private clock = 0;
   private stroke = 0;
   private catches = 0;
@@ -166,7 +168,7 @@ export class Boat {
   }
 
   reset(): void {
-    this.x = berth.x; this.z = berth.z; this.heading = berth.heading; this.velocity.set(0, 0); this.speed = 0; this.occupied = false;
+    this.x = berth.x; this.z = berth.z; this.heading = berth.heading; this.velocity.set(0, 0); this.yawRate = 0; this.speed = 0; this.occupied = false;
     for (const fish of this.fishViews.splice(0)) this.group.remove(fish);
     this.catches = 0; this.place(0);
   }
@@ -204,30 +206,78 @@ export class Boat {
     return true;
   }
 
-  /** Advance: `forward` and `sideways` are the walker's inputs in the view's frame (yaw is the view direction); null when nobody is rowing. */
-  update(delta: number, input: { forward: number; sideways: number; yaw: number } | null): void {
+  /**
+   * Advance: `forward` rows ahead (or back, slower) along the boat's own heading and `turn` swings the bow (+1 to starboard), whichever way
+   * the walker looks, so they can face the side or the stern and fish there while rowing on. Null when nobody is rowing.
+   * Returns how far the boat turned this step, in radians, so the seated walker turns with it.
+   */
+  update(delta: number, input: { forward: number; turn: number } | null): number {
     this.clock += delta;
+    const before = this.heading;
+    // The oars swing the bow even at rest; under way the turn is a little quicker.
+    const turnRate = input && input.turn ? -input.turn * (0.75 + Math.min(0.35, this.speed * 0.15)) : 0;
+    this.yawRate += (turnRate - this.yawRate) * (1 - Math.exp(-delta * (turnRate ? 3 : 2.2)));
+    if (Math.abs(this.yawRate) < 1e-4) this.yawRate = 0;
+    const heading = this.heading + this.yawRate * delta;
     const wanted = new THREE.Vector2();
-    if (input && (input.forward || input.sideways)) {
-      const length = Math.hypot(input.forward, input.sideways) || 1, forward = input.forward / length, sideways = input.sideways / length;
-      const sin = Math.sin(input.yaw), cos = Math.cos(input.yaw);
-      // View-relative: yaw 0 looks along -z.
-      wanted.set((-sin * forward + cos * sideways), (-cos * forward - sin * sideways)).multiplyScalar(forward < 0 ? 1.3 : 2.5);
+    if (input && input.forward) wanted.set(-Math.sin(heading), -Math.cos(heading)).multiplyScalar(input.forward * (input.forward < 0 ? 1.3 : 2.5));
+    // The keel keeps the boat running along its heading: way already on swings round with the bow, and the rest fades.
+    if (this.velocity.lengthSq() > 0) {
+      const along = this.velocity.x * -Math.sin(heading) + this.velocity.y * -Math.cos(heading), side = new THREE.Vector2(this.velocity.x, this.velocity.y).addScaledVector(new THREE.Vector2(-Math.sin(heading), -Math.cos(heading)), -along);
+      this.velocity.set(-Math.sin(heading) * along, -Math.cos(heading) * along).addScaledVector(side, Math.exp(-delta * 2.5));
     }
     this.velocity.lerp(wanted, 1 - Math.exp(-delta * (wanted.lengthSq() > 0 ? 1.5 : 0.9)));
     const length = this.velocity.length();
-    if (length > 0.02) {
+    if (length > 0.02 || heading !== this.heading) {
       const nextX = this.x + this.velocity.x * delta, nextZ = this.z + this.velocity.y * delta;
-      const heading = length > 0.25 ? this.heading + Math.atan2(Math.sin(Math.atan2(-this.velocity.x, -this.velocity.y) - this.heading), Math.cos(Math.atan2(-this.velocity.x, -this.velocity.y) - this.heading)) * (1 - Math.exp(-delta * 1.8)) : this.heading;
       if (this.clear(nextX, nextZ, heading)) { this.x = nextX; this.z = nextZ; this.heading = heading; }
       else if (this.clear(nextX, this.z, heading)) { this.x = nextX; this.heading = heading; this.velocity.y *= 0.3; }
       else if (this.clear(this.x, nextZ, heading)) { this.z = nextZ; this.heading = heading; this.velocity.x *= 0.3; }
-      else this.velocity.multiplyScalar(0.2);
+      else if (this.clear(this.x, this.z, heading)) { this.heading = heading; this.velocity.multiplyScalar(0.2); }
+      else { this.velocity.multiplyScalar(0.2); this.yawRate = 0; }
+      if (length <= 0.02) this.velocity.set(0, 0);
     } else this.velocity.set(0, 0);
     this.speed = this.velocity.length();
     this.stroke += delta * this.speed * 2.2;
     this.place(delta);
+    return this.heading - before;
   }
+
+  /** A point in the water in the boat's own frame (x to starboard, z aft, from the hull's middle), ignoring the gentle roll. */
+  private toLocal(x: number, z: number): { lx: number; lz: number } {
+    const dx = x - this.x, dz = z - this.z, sin = Math.sin(this.heading), cos = Math.cos(this.heading);
+    return { lx: dx * cos - dz * sin, lz: dx * sin + dz * cos };
+  }
+  /** Something floating where the hull now is (a float or lure the boat has run over) is shoved out to the nearer side. */
+  keepClear(point: { x: number; z: number }, margin = 0.15): void {
+    const { lx, lz } = this.toLocal(point.x, point.z), s = (lz + hullLength / 2) / hullLength;
+    if (s < -0.02 || s > 1.02) return;
+    const half = beamAt(Math.min(1, Math.max(0, s))) + margin;
+    if (Math.abs(lx) >= half) return;
+    const out = (lx < 0 ? -1 : 1) * half, sin = Math.sin(this.heading), cos = Math.cos(this.heading);
+    point.x = this.x + out * cos + lz * sin; point.z = this.z - out * sin + lz * cos;
+  }
+  /**
+   * Where a line from `tip` (over the boat) to `end` (out on the water), sagging by `sag` at its middle, would cut through the hull: the spot
+   * on the gunwale rail it rests on instead, in world space, or null if it clears the side. The line then runs tip to rail, rail to water.
+   */
+  lineRest(tip: THREE.Vector3, end: THREE.Vector3, sag: number, out = new THREE.Vector3()): THREE.Vector3 | null {
+    this.group.updateMatrixWorld();
+    const a = this.group.worldToLocal(this.localTip.copy(tip)), b = this.group.worldToLocal(this.localEnd.copy(end));
+    const inside = (t: number) => { const z = a.z + (b.z - a.z) * t, s = (z + hullLength / 2) / hullLength; return s >= 0 && s <= 1 && Math.abs(a.x + (b.x - a.x) * t) < beamAt(s); };
+    if (!inside(0)) return null;
+    // March out from the tip to the first step outside the footprint, then narrow down on the crossing.
+    let low = 0, high = -1;
+    for (let step = 1; step <= 40; step++) { const t = step / 40; if (!inside(t)) { high = t; break; } low = t; }
+    if (high < 0) return null;
+    for (let index = 0; index < 12; index++) { const mid = (low + high) / 2; if (inside(mid)) low = mid; else high = mid; }
+    const t = high, z = a.z + (b.z - a.z) * t, s = Math.min(1, Math.max(0, (z + hullLength / 2) / hullLength)), rail = gunwaleAt(s) + 0.045;
+    const y = a.y + (b.y - a.y) * t - Math.sin(t * Math.PI) * sag;
+    if (y >= rail) return null;
+    return this.group.localToWorld(out.set(a.x + (b.x - a.x) * t, rail, z));
+  }
+  private readonly localTip = new THREE.Vector3();
+  private readonly localEnd = new THREE.Vector3();
 
   private place(_delta: number): void {
     const sway = Math.sin(this.clock * 1.25) * 0.012, bob = Math.sin(this.clock * 1.7 + 1) * 0.02;

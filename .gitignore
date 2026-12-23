@@ -14,3 +14,6 @@ releases/
 deploy/amvera/dist/
 deploy/amvera/.git/
 .DS_Store
+
+__pycache__/
+*.orig

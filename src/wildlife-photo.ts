@@ -243,7 +243,7 @@ export function createPhotoLakesideMammal(kind: 'otter' | 'badger'): LakesideMod
   const size = spec.scale, rig = buildSkinned(spec, source, size, { cacheKey: kind });
   if (!rig) return undefined;
   rig.root.name = kind === 'otter' ? 'Eurasian otter' : 'European badger';
-  rig.body.name = 'body'; rig.body.userData.restY = spec.hipY * size; rig.head.name = 'head'; rig.tail.name = 'tail';
+  rig.body.name = 'body'; rig.body.userData.restY = spec.hipY * size; rig.neck.name = 'neck'; rig.head.name = 'head'; rig.tail.name = 'tail';
   const [fr, fl, br, bl] = rig.legs;
   fr.hip.name = 'legFR'; fl.hip.name = 'legFL'; br.hip.name = 'legBR'; bl.hip.name = 'legBL';
   rig.legs.forEach(leg => { leg.hip.userData.restPosition = leg.hip.position.clone(); });

@@ -48,9 +48,10 @@ export class LakeActivity {
     if (!this.canBoard(camera.position)) return false;
     this.riding = true; this.boat.occupied = true; this.camera = camera;
     const seat = this.boat.seatWorld(); player.teleport(seat.x, seat.y + 0.1, seat.z);
-    player.rider = (forward, sideways, delta, yaw) => {
-      this.boat.update(delta, { forward, sideways, yaw });
-      const spot = this.boat.seatWorld(); return { x: spot.x, y: spot.y + 0.1, z: spot.z };
+    // W and S row along the boat's heading, A and D swing the bow; the mouse only turns the walker's head, so they can fish off either side or the stern.
+    player.rider = (forward, sideways, delta) => {
+      const turn = this.boat.update(delta, { forward, turn: sideways });
+      const spot = this.boat.seatWorld(); return { x: spot.x, y: spot.y + 0.1, z: spot.z, turn };
     };
     this.rod.take();
     return true;
@@ -86,9 +87,12 @@ export class LakeActivity {
   update(delta: number, camera: THREE.Camera): void {
     this.camera = camera;
     if (!this.riding) this.boat.update(delta, null);
+    // The line runs from wherever the boat is now: rowing away from the float or lure drags it along on the line that is out.
+    this.rod.anchor.x = camera.position.x; this.rod.anchor.z = camera.position.z;
     this.rod.update(delta);
+    if (this.rod.state === 'waiting' || this.rod.state === 'bite' || this.rod.state === 'reeling') this.boat.keepClear(this.rod.bobber);
     const fish = this.rod.collect();
     if (fish) { this.boat.addCatch(fish.kind, fish.cm); this.onCatch?.(fish); }
-    this.gear?.update(delta, this.rod, camera, this.boat.basketWorld());
+    this.gear?.update(delta, this.rod, camera, this.boat.basketWorld(), this.boat);
   }
 }

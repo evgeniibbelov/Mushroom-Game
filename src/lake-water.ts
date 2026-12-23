@@ -3,7 +3,13 @@ import { lake, lakeLevel, shoreRadius } from './lake';
 import { rippleGlsl } from './fish';
 
 /** Uniforms the lake's water shares with the rest of the world: the clock, and the ripples its own fish stir. */
-export interface LakeUniforms { time: { value: number }; ripples: { value: THREE.Vector4[] } }
+export interface LakeUniforms {
+  time: { value: number }; ripples: { value: THREE.Vector4[] };
+  /** Silt clouds stirred off the bed (x, z, radius, strength; up to eight): the water turns murky brown and opaque over them. */
+  silt?: { value: THREE.Vector4[] };
+  /** A stretch of clear shallows (x, z, radius, strength) where the bed shows through better: the crayfish cove. */
+  clear?: { value: THREE.Vector4 };
+}
 
 /**
  * The lake surface: a fan of rings that follows the wobbling shoreline (and runs a little under the beach, which hides the rim).
@@ -37,6 +43,8 @@ export function createLakeWater(uniforms: LakeUniforms): THREE.Mesh {
   const material = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.1, metalness: 0.08, transparent: true, depthWrite: false, side: THREE.DoubleSide });
   material.onBeforeCompile = shader => {
     shader.uniforms.uTime = uniforms.time; shader.uniforms.uRipples = uniforms.ripples; shader.uniforms.uDrift = { value: 0 };
+    shader.uniforms.uSilt = uniforms.silt ?? { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 1, 0)) };
+    shader.uniforms.uClear = uniforms.clear ?? { value: new THREE.Vector4(0, 0, 1, 0) };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aShore;\nvarying float vShore;\nvarying vec3 vWaterWorld;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvShore = aShore;\nvWaterWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -45,6 +53,8 @@ export function createLakeWater(uniforms: LakeUniforms): THREE.Mesh {
 varying float vShore;
 varying vec3 vWaterWorld;
 uniform float uTime;
+uniform vec4 uSilt[8];
+uniform vec4 uClear;
 ${rippleGlsl.declarations}
 float lakeHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float lakeNoise(vec2 p) {
@@ -90,6 +100,21 @@ foam *= smoothstep(0.25, 0.7, foamBreak);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.97, 0.95), foam * 0.8);
 diffuseColor.a = mix(0.62, 0.94, smoothstep(0.0, 12.0, vShore)) * smoothstep(-0.5, 0.35, vShore);
 diffuseColor.a = max(diffuseColor.a, foam * 0.55 * step(-0.4, vShore));
+// Clear shallows: the stony bed and whatever moves on it show through.
+float clearWater = uClear.w * (1.0 - smoothstep(uClear.z * 0.65, uClear.z, distance(waterPoint, uClear.xy))) * (1.0 - smoothstep(5.0, 13.0, vShore));
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.14, 0.22, 0.19), clearWater * 0.55);
+diffuseColor.a *= mix(1.0, 0.32, clearWater);
+// Silt stirred off the bed: brown, opaque water that hides the bottom until the mud settles.
+float murk = 0.0;
+for (int index = 0; index < 8; index++) {
+  vec4 cloud = uSilt[index];
+  if (cloud.w <= 0.0) continue;
+  float edge = lakeNoise(waterPoint * 6.0 + float(index) * 3.1) * 0.35;
+  murk += cloud.w * (1.0 - smoothstep(cloud.z * (0.3 + edge), cloud.z * (1.0 + edge * 0.5), distance(waterPoint, cloud.xy)));
+}
+murk = clamp(murk, 0.0, 1.0);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.29, 0.25, 0.16), murk * 0.85);
+diffuseColor.a = mix(diffuseColor.a, 0.95, murk * 0.9);
 ${rippleGlsl.colour}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 normal = normalize(normal + (viewMatrix * vec4(-lakeGrad.x, 0.0, -lakeGrad.y, 0.0)).xyz * 1.1);

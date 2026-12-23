@@ -30,6 +30,7 @@ const specs: Record<BirdPhotoKey, { spec: Spec; top: number; wetOnly?: boolean; 
       tail: { base: [0, 0.8, -0.35], tip: [0, 0.65, -0.6] }, spine: { from: [0, 0.8, -0.4], to: [0, 1.0, 0.1] },
       sigma: { spine: 0.42, neck: 0.12, head: 0.1, upper: 0.05, lower: 0.035, tail: 0.1 }, bend: { front: 1, hind: 1 },
       headOnly: (_x, y, z) => y > 1.62 && z > -0.1,
+      limbOnly: (_x, y) => y < 0.48,
       mouth: beak([0, 1.77, 0.4], 1.772, 0, 0.5, 0.7, 1.74, '#e0b13a', 0.55),
     },
   },
@@ -103,18 +104,30 @@ export function attachBirdPhoto(key: BirdPhotoKey, group: THREE.Object3D, height
   const restY = procBody?.position.y ?? 0, bodyRest = rig.body.position.y;
   const [legL, , legR] = [rig.legs[0], undefined, rig.legs[1]];
   const mouth = rig.head.userData.mouth as THREE.Object3D[] | undefined, seam = rig.head.userData.seam as THREE.Material | undefined;
+  // Where a heron holds and swallows its prey on the scan: the grip near the beak tip and the gape (head bone space), and the gullet down the
+  // front of the neck (neck bone space). See BeakFrame in heron-hunt.ts.
+  const spec = entry.spec, scaled = (p: readonly number[]) => new THREE.Vector3(p[0] * k, p[1] * k, p[2] * k);
+  const joint = scaled(spec.headJoint), hinge = scaled(spec.mouth?.hinge ?? spec.headJoint), tip = scaled(spec.headTip);
+  const front = spec.sigma.neck * 0.16 * k;
+  group.userData.scanBeak = {
+    shown: () => rig.root.visible, head: rig.head, neck: rig.neck,
+    bite: hinge.clone().lerp(tip, 0.78).sub(joint), gape: hinge.clone().lerp(tip, 0.12).sub(joint),
+    gullet: [rig.head.position.clone().add(new THREE.Vector3(0, -0.03 * k, front * 0.7)), new THREE.Vector3(0, 0, front * 3.2)],
+  };
   group.userData.hybrid = (flying: boolean, wet: boolean): void => {
     const scan = !flying && (!entry.wetOnly || wet);
     rig.root.visible = scan;
     for (const child of procedural) child.visible = !scan;
     if (!scan) return;
     if (procBody) { rig.body.rotation.copy(procBody.rotation); rig.body.position.y = bodyRest + (procBody.position.y - restY); }
+    // The scan's legs hang from its body bone (the procedural ones from the root), so a body bowed forward must not tilt them.
+    const bow = procBody?.rotation.x ?? 0;
     if (procNeck) rig.neck.rotation.copy(procNeck.rotation);
     if (procHead) rig.head.rotation.copy(procHead.rotation);
     if (procJaw) rig.jaw.rotation.x = procJaw.rotation.x * 0.5;
     if (procTail) rig.tail.rotation.x = procTail.rotation.x;
     for (const [index, leg] of [legL, legR].entries()) {
-      leg.hip.rotation.x = procLegs[index]?.rotation.x ?? 0;
+      leg.hip.rotation.x = (procLegs[index]?.rotation.x ?? 0) - bow;
       leg.lower.rotation.x = procShins[index]?.rotation.x ?? 0;
     }
     const open = rig.jaw.rotation.x > 0.06;

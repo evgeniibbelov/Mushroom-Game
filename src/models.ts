@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { MushroomKind } from './mushrooms';
 import { species } from './mushrooms';
 
@@ -44,7 +44,7 @@ function morelCell(u: number, v: number): { ridge: number; tone: number } {
 const mushroomTemplates = new Map<string, THREE.Group>();
 
 /** Cap families whose young fruiting bodies look clearly different: a closed, rounded button instead of a spread cap. */
-export const hasYoungForm = (kind: MushroomKind): boolean => kind !== 'chanterelle' && ['bolete', 'amanita', 'parasol', 'bell', 'round', 'russula', 'morel'].includes(species[kind].shape);
+export const hasYoungForm = (kind: MushroomKind): boolean => kind !== 'chanterelle' && ['bolete', 'amanita', 'parasol', 'bell', 'round', 'russula', 'morel', 'honey'].includes(species[kind].shape);
 
 interface CustomProfile { stem?: number[][]; cap?: number[][]; ring?: [number, number]; }
 
@@ -250,7 +250,9 @@ function capMushroom(kind: MushroomKind, young = false): THREE.Group {
   const stemMaterial = new THREE.MeshStandardMaterial({ map: stemMap, roughness: 0.88 });
   const undersideMaterial = new THREE.MeshStandardMaterial({ color: appearance.underside, roughness: 0.93, side: THREE.DoubleSide });
   const milkcap = kind === 'saffron-milkcap';
-  const stemProfile = (young && family === 'morel' ? [[0, 0], [0.028, 0], [0.034, 0.02], [0.03, 0.06], [0.027, 0.1], [0.025, 0.11], [0, 0.112]] : undefined) ?? custom?.stem ?? (milkcap
+  // A young honey fungus button sits on a short, stout stem: the stem stretches as the cap opens.
+  const youngHoney = young && family === 'honey';
+  const stemProfile = (young && family === 'morel' ? [[0, 0], [0.028, 0], [0.034, 0.02], [0.03, 0.06], [0.027, 0.1], [0.025, 0.11], [0, 0.112]] : youngHoney ? [[0, 0], [0.02, 0], [0.023, 0.03], [0.021, 0.08], [0.019, 0.11], [0, 0.115]] : undefined) ?? custom?.stem ?? (milkcap
     ? [[0, 0], [0.036, 0], [0.043, 0.03], [0.045, 0.08], [0.041, 0.12], [0.036, 0.128], [0, 0.13]]
     : family === 'bolete'
     ? [[0, 0], [0.047, 0], [0.062, 0.04], [0.056, 0.12], [0.033, 0.23], [0.038, 0.27], [0, 0.28]]
@@ -270,6 +272,7 @@ function capMushroom(kind: MushroomKind, young = false): THREE.Group {
   if (family === 'bell') capProfile = [[0, 0.31], [0.055, 0.31], [0.12, 0.31], [0.145, 0.32], [0.11, 0.39], [0.06, 0.46], [0, 0.475]];
   if (family === 'round') capProfile = [[0, 0.31], [0.05, 0.31], [0.12, 0.31], [0.155, 0.32], [0.135, 0.36], [0.07, 0.39], [0, 0.395]];
   if (custom?.cap) capProfile = custom.cap;
+  if (youngHoney) capProfile = capProfile.map(([radius, height]) => [radius, height - 0.09]);
   if (young && family === 'morel') {
     // A young morel: a short pale stem and a slim, dark grey conical cap that is already pitted.
     capProfile = [[0, 0.1], [0.03, 0.102], [0.05, 0.115], [0.06, 0.16], [0.056, 0.23], [0.038, 0.3], [0.016, 0.35], [0, 0.375]];
@@ -488,124 +491,294 @@ function puffballMushroom(kind: MushroomKind): THREE.Group {
   return finalize(group);
 }
 
-function mushroomTemplate(kind: MushroomKind, young = false): THREE.Group {
+function mushroomTemplate(kind: MushroomKind, young = false, age?: number, straight = false): THREE.Group {
   const shape = species[kind].shape;
   if (young && hasYoungForm(kind)) return capMushroom(kind, true);
   if (shape === 'frond') return frondMushroom(kind);
   if (shape === 'puffball') return puffballMushroom(kind);
   if (kind === 'chanterelle') return chanterelleMushroom();
-  if (shape === 'conk') return kind === 'chaga' ? chagaConk(young) : bracketFungus(kind, young);
+  if (shape === 'conk') return kind === 'chaga' ? chagaConk(young) : bracketFungus(kind, age ?? (young ? 0 : 1), straight);
   // Honey fungus is one fruiting body here: the world sprouts it by the dozen from stumps, logs and trunks, which makes the tuft.
   return capMushroom(kind);
 }
 
+/** Width across the trunk of a chaga template, in metres at scale 1; chagaOnTrunk sizes it against the birch from this. */
+export const chagaWidth = 0.2;
+/** Radius of the trunk the base of a chaga template curls around, as a share of its width. */
+const chagaBarkRadius = 0.625;
+
 /**
- * Chaga: a black, cracked, charcoal-like lump on a birch trunk, rusty-brown where the crust has split. Its base sits on the
- * trunk at the origin and it swells along +y. Two forms: a broad flat cushion and a taller knobbly mass.
+ * Chaga: a sterile conk, a black, charcoal-like lump on a birch trunk. Its crust is split by deep cracks into knobbly blocks,
+ * rusty-brown where the cracks open onto the flesh beneath. The base sits on the trunk at the origin and it swells along +y;
+ * local x runs across the trunk (the base curls back with the bark's curve) and local z runs up and down it. Two forms: a
+ * low, broad cushion and a taller lump that juts further out of the bark.
  */
 function chagaConk(tall: boolean): THREE.Group {
   const group = new THREE.Group();
   const random = randomGenerator(tall ? 4417 : 2903);
   const map = texture((context, size) => {
-    context.fillStyle = '#15100c';
+    // Fine grit and pitting over the crust; the colour itself comes from the vertex colours.
+    context.fillStyle = '#d8d2cc';
     context.fillRect(0, 0, size, size);
-    for (let index = 0; index < 260; index++) {
-      context.fillStyle = `rgba(${random() > 0.5 ? '44,30,20' : '8,6,4'},${0.3 + random() * 0.4})`;
-      context.beginPath(); context.ellipse(random() * size, random() * size, 6 + random() * 22, 5 + random() * 16, random() * 6, 0, Math.PI * 2); context.fill();
+    for (let index = 0; index < 5000; index++) {
+      const shade = 70 + random() * 185;
+      context.fillStyle = `rgba(${shade},${shade * 0.92},${shade * 0.85},${0.25 + random() * 0.5})`;
+      context.fillRect(random() * size, random() * size, 1 + random() * 3, 1 + random() * 3);
     }
-    // The crust splits into blocks; the cracks show the rust-brown flesh beneath.
-    for (let index = 0; index < 420; index++) {
-      context.strokeStyle = random() < 0.35 ? `rgba(150,84,34,${0.5 + random() * 0.4})` : `rgba(66,46,30,${0.5 + random() * 0.4})`;
-      context.lineWidth = 1 + random() * 2.2;
+    for (let index = 0; index < 600; index++) {
+      context.strokeStyle = `rgba(20,14,10,${0.3 + random() * 0.5})`;
+      context.lineWidth = 0.6 + random() * 1.2;
       let x = random() * size, y = random() * size;
       context.beginPath(); context.moveTo(x, y);
-      for (let step = 0; step < 4; step++) { x += (random() - 0.5) * 46; y += (random() - 0.5) * 46; context.lineTo(x, y); }
+      for (let step = 0; step < 3; step++) { x += (random() - 0.5) * 14; y += (random() - 0.5) * 14; context.lineTo(x, y); }
       context.stroke();
     }
   }, 256);
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  const geometry = new THREE.SphereGeometry(1, 36, 24);
-  const position = geometry.getAttribute('position');
-  const lobes = Array.from({ length: tall ? 9 : 7 }, () => ({ direction: new THREE.Vector3(random() - 0.5, random() * 0.9, random() - 0.5).normalize(), amount: 0.12 + random() * 0.22, width: 3 + random() * 5 }));
-  const point = new THREE.Vector3();
+  map.repeat.set(3, 2);
+  // Cellular noise: the gap between the nearest and second-nearest seed is small along cell borders, which become the cracks.
+  const seeds = new Map<string, THREE.Vector3>();
+  const seed = (i: number, j: number, k: number) => {
+    const key = `${i},${j},${k}`;
+    if (!seeds.has(key)) seeds.set(key, new THREE.Vector3(i + random(), j + random(), k + random()));
+    return seeds.get(key)!;
+  };
+  const cells = (p: THREE.Vector3): number => {
+    const ci = Math.floor(p.x), cj = Math.floor(p.y), ck = Math.floor(p.z);
+    let first = Infinity, second = Infinity;
+    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (let k = ck - 1; k <= ck + 1; k++) {
+      const distance = p.distanceTo(seed(i, j, k));
+      if (distance < first) { second = first; first = distance; } else if (distance < second) second = distance;
+    }
+    return second - first;
+  };
+  const smooth = (edge: number, value: number) => { const t = Math.min(1, Math.max(0, value / edge)); return 1 - t * t * (3 - 2 * t); };
+  // A few broad swellings give the lump its outline; dozens of small knobs make the bumpy, warty surface.
+  const lobes = Array.from({ length: tall ? 6 : 5 }, () => ({ direction: new THREE.Vector3(random() - 0.5, 0.2 + random() * 0.8, random() - 0.5).normalize(), amount: 0.1 + random() * 0.18, width: 2.5 + random() * 3 }));
+  const knobs = Array.from({ length: 70 }, () => ({ direction: new THREE.Vector3(random() - 0.5, random() * 1.1 - 0.1, random() - 0.5).normalize(), amount: 0.04 + random() * 0.09, width: 30 + random() * 80 }));
+  // An icosphere has no poles, so no seam or pinch shows on the face of the lump.
+  const sphere = new THREE.IcosahedronGeometry(1, 32);
+  sphere.deleteAttribute('normal'); sphere.deleteAttribute('uv');
+  const geometry = mergeVertices(sphere);
+  const position = geometry.getAttribute('position'), colors: number[] = [], uvs: number[] = [];
+  const point = new THREE.Vector3(), probe = new THREE.Vector3(), colour = new THREE.Color();
+  const crust = new THREE.Color('#0b0806'), crustLight = new THREE.Color('#211a14'), rust = new THREE.Color('#7a4119'), deep = new THREE.Color('#2a180c');
+  const half = tall ? { x: 0.085, z: 0.13, y: 0.12 } : { x: 0.1, z: 0.115, y: 0.075 };
   for (let index = 0; index < position.count; index++) {
     point.fromBufferAttribute(position, index).normalize();
     let radius = 1;
     for (const lobe of lobes) radius += lobe.amount * Math.exp(-lobe.width * (1 - point.dot(lobe.direction)));
-    radius += Math.sin(point.x * 23 + point.z * 17) * 0.025 + Math.sin(point.y * 31 + point.x * 11) * 0.02;
+    for (const knob of knobs) radius += knob.amount * Math.exp(-knob.width * (1 - point.dot(knob.direction)));
+    const top = Math.max(0, point.y);
+    // Wide, deep cracks between blocks of crust, and finer ones splitting the blocks again.
+    const gap = cells(probe.copy(point).multiplyScalar(3.6).addScalar(11)), crack = smooth(0.075, gap) * Math.min(1, top * 3);
+    const fine = smooth(0.05, cells(probe.copy(point).multiplyScalar(8).addScalar(37))) * Math.min(1, top * 3);
+    // Each block of crust between the cracks bulges into its own knob.
+    radius += Math.sqrt(Math.min(gap, 0.35) / 0.35) * 0.09 * Math.min(1, top * 3) - crack * 0.12 - fine * 0.045;
     const below = point.y < 0;
-    // Broad cushion: wide and low; tall form: narrow along the trunk's width but swelling out further.
-    const x = point.x * radius * (tall ? 0.11 : 0.2), z = point.z * radius * (tall ? 0.19 : 0.14), y = below ? point.y * radius * 0.03 - 0.01 : point.y * radius * (tall ? 0.22 : 0.13);
+    const x = point.x * radius * half.x, z = point.z * radius * half.z;
+    const y = below ? point.y * radius * 0.025 - 0.012 : point.y * radius * half.y;
     position.setXYZ(index, x, y, z);
+    uvs.push(point.x * 0.5 + 0.5, point.z * 0.5 + 0.5);
+    colour.copy(crust).lerp(crustLight, Math.max(0, Math.sin(point.x * 17 + point.z * 13) * Math.sin(point.y * 19)) * 0.6 + random() * 0.15);
+    // Only the bottoms of the cracks show the rusty flesh; their walls and the finer splits stay dark.
+    colour.lerp(deep, Math.min(1, fine * 1.1 + crack * 0.6)).lerp(rust, Math.max(0, crack - 0.45) / 0.55);
+    colors.push(colour.r, colour.g, colour.b);
+  }
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  // Scale so the lump is exactly chagaWidth across the trunk.
+  geometry.computeBoundingBox();
+  const across = geometry.boundingBox!.max.x - geometry.boundingBox!.min.x;
+  geometry.scale(chagaWidth / across, chagaWidth / across, chagaWidth / across);
+  // Curl back with the trunk, so the edges of the base hug the bark instead of standing off it. chagaOnTrunk sizes each lump
+  // to the same share of its birch's girth, so one curve fits them all.
+  const bark = chagaWidth * chagaBarkRadius;
+  for (let index = 0; index < position.count; index++) {
+    const x = position.getX(index);
+    position.setY(index, position.getY(index) - (bark - Math.sqrt(Math.max(0, bark * bark - x * x))));
   }
   geometry.computeVertexNormals();
-  const material = new THREE.MeshStandardMaterial({ map, bumpMap: map, bumpScale: 4, roughness: 0.96, metalness: 0 });
+  const material = new THREE.MeshStandardMaterial({ map, bumpMap: map, bumpScale: 1.5, vertexColors: true, roughness: 0.97, metalness: 0 });
   group.add(new THREE.Mesh(geometry, material));
   return finalize(group);
 }
 
-interface BracketLook { w: number; d: number; h: number; top: string; ring: string; band?: [number, string]; margin: string; under: string; cracks?: boolean }
+/** One age of a bracket fungus: its shape against the template's half-width and its colours. */
+interface BracketAge {
+  /** Reach out of the bark, thickness where it meets the bark and thickness at the rim, as shares of the half-width. */
+  reach: number; base: number; rim: number;
+  /** Growth ridges across the upper surface (each year adds one) and how deeply they are cut, as a share of the half-width. */
+  ridges: number; ridge: number;
+  /** Upper crust (by the bark, the oldest part), the darker grooves between ridges, an optional coloured band behind the rim
+   * (from this share of the reach outward), the growing margin and how wide it is (share of the reach), and the pore surface. */
+  crust: string; groove: string; band?: [number, string]; margin: string; marginWidth: number; pores: string;
+  /** How cracked the crust is (0-1) and how much green algae has settled on it (0-1). */
+  cracks: number; algae: number;
+}
+interface BracketLook {
+  /** Shape of the upper surface from the bark to the rim: about 1 slopes all the way like a hoof, 3 is a domed cushion. */
+  slope: number;
+  /** Width of the attachment as a share of the full width (1: attached along the whole width; less: a kidney on a short neck). */
+  waist: number;
+  /** How far the rim rolls down below the pore surface, as a share of the half-width. */
+  lip: number;
+  /** Young (a soft rounded knob), mature and old (woody, dark, cracked). */
+  ages: [BracketAge, BracketAge, BracketAge];
+}
 const bracketLooks: Record<string, BracketLook> = {
-  'tinder-fungus': { w: 0.2, d: 0.17, h: 0.15, top: '#8c8173', ring: '#4d453b', band: [0.84, '#b49a72'], margin: '#c9ae80', under: '#a58b66' },
-  'birch-polypore': { w: 0.1, d: 0.085, h: 0.04, top: '#c8b496', ring: '#a89674', margin: '#efe7d3', under: '#efe8d8' },
-  'red-belted-conk': { w: 0.19, d: 0.15, h: 0.1, top: '#2c231d', ring: '#171210', band: [0.74, '#c0501e'], margin: '#e9d9ae', under: '#e9d9ae', cracks: true },
-  'oak-bracket': { w: 0.16, d: 0.14, h: 0.13, top: '#4b3320', ring: '#2a1b10', band: [0.9, '#a8742f'], margin: '#a8742f', under: '#8c5f2a', cracks: true },
+  // Fomes fomentarius: a grey hoof with deep growth ridges; brown and soft while young, black-grey, cracked and green with algae when old.
+  'tinder-fungus': { slope: 1.25, waist: 1, lip: 0, ages: [
+    { reach: 0.55, base: 0.7, rim: 0.3, ridges: 0, ridge: 0, crust: '#8a6a45', groove: '#6e5538', margin: '#e4d6b8', marginWidth: 0.4, pores: '#cdb994', cracks: 0, algae: 0 },
+    { reach: 1, base: 1.2, rim: 0.17, ridges: 5, ridge: 0.05, crust: '#8e8a83', groove: '#5c5852', band: [0.7, '#8f7759'], margin: '#c4a77c', marginWidth: 0.1, pores: '#9e8868', cracks: 0.12, algae: 0.1 },
+    { reach: 1.1, base: 1.5, rim: 0.2, ridges: 7, ridge: 0.07, crust: '#5a5651', groove: '#35322e', band: [0.84, '#5f574c'], margin: '#716859', marginWidth: 0.06, pores: '#5f4b37', cracks: 0.6, algae: 0.45 },
+  ] },
+  // Fomitopsis betulina: a white knob, then a smooth tan kidney on a short neck with a thick rolled white rim; grey-brown and peeling when old.
+  'birch-polypore': { slope: 3, waist: 0.5, lip: 0.07, ages: [
+    { reach: 0.7, base: 0.6, rim: 0.38, ridges: 0, ridge: 0, crust: '#efe9dc', groove: '#e3dac6', margin: '#f7f4ec', marginWidth: 0.25, pores: '#f4f0e6', cracks: 0, algae: 0 },
+    { reach: 1.25, base: 0.55, rim: 0.24, ridges: 0, ridge: 0, crust: '#b39875', groove: '#a08463', margin: '#efe6d2', marginWidth: 0.15, pores: '#f1eadb', cracks: 0.05, algae: 0 },
+    { reach: 1.3, base: 0.55, rim: 0.22, ridges: 0, ridge: 0, crust: '#7d6c59', groove: '#635445', margin: '#a99a80', marginWidth: 0.08, pores: '#c8b084', cracks: 0.55, algae: 0.15 },
+  ] },
+  // Fomitopsis pinicola: a cream-and-orange knob, then a dark shelf with a red-orange belt and a cream rim; dull and blackened when old.
+  'red-belted-conk': { slope: 1.6, waist: 1, lip: 0, ages: [
+    { reach: 0.55, base: 0.65, rim: 0.32, ridges: 0, ridge: 0, crust: '#c8742e', groove: '#b2602a', margin: '#efe2b6', marginWidth: 0.45, pores: '#efe3bd', cracks: 0, algae: 0 },
+    { reach: 1, base: 1, rim: 0.18, ridges: 5, ridge: 0.05, crust: '#3b2c24', groove: '#221915', band: [0.6, '#b4451c'], margin: '#ecdcae', marginWidth: 0.12, pores: '#e8d8ac', cracks: 0.1, algae: 0 },
+    { reach: 1.05, base: 1.25, rim: 0.2, ridges: 7, ridge: 0.06, crust: '#35302c', groove: '#1d1916', band: [0.78, '#6e3420'], margin: '#9c8b6d', marginWidth: 0.07, pores: '#a99371', cracks: 0.4, algae: 0.2 },
+  ] },
+  // Phellinus robustus: a rusty knob, then a woody grey-brown hoof with a rusty rim; old ones are black, deeply cracked and mossy.
+  'oak-bracket': { slope: 1.15, waist: 1, lip: 0, ages: [
+    { reach: 0.5, base: 0.7, rim: 0.32, ridges: 0, ridge: 0, crust: '#8a5a28', groove: '#74491f', margin: '#c68e3e', marginWidth: 0.4, pores: '#a26b2c', cracks: 0, algae: 0 },
+    { reach: 0.9, base: 1.25, rim: 0.18, ridges: 6, ridge: 0.05, crust: '#5b4b3d', groove: '#3a2f27', band: [0.8, '#8a5a2a'], margin: '#b07a34', marginWidth: 0.1, pores: '#8a5a28', cracks: 0.4, algae: 0.15 },
+    { reach: 1, base: 1.55, rim: 0.22, ridges: 8, ridge: 0.07, crust: '#423d38', groove: '#26221f', band: [0.9, '#4e3a26'], margin: '#5f4b35', marginWidth: 0.06, pores: '#5e3f1f', cracks: 0.8, algae: 0.4 },
+  ] },
 };
 
-/**
- * A bracket fungus (a shelf or hoof on a trunk). Local +y points out of the bark and the flat pore surface faces local +z (the world's
- * down once placed), so the bracket sticks out of the trunk with its pores underneath. `tall` is the thicker, more hoof-like form.
- */
-function bracketFungus(kind: MushroomKind, tall: boolean): THREE.Group {
-  const group = new THREE.Group(), look = bracketLooks[kind], random = randomGenerator(Object.keys(species).indexOf(kind) * 53 + (tall ? 7 : 3));
+/** Thickness at the bark and lip below the pores of a bracket of `age`, as shares of its half-width: what it takes up on the bark. */
+export function bracketBulk(kind: MushroomKind, age: number): { base: number; lip: number } {
+  const look = bracketLooks[kind];
+  return { base: look.ages[age].base + look.ages[age].ridge, lip: look.lip };
+}
+
+/** Full width across the trunk of every bracket template at scale 1, in metres; the world sizes each bracket from this. */
+export const bracketWidth = 0.2;
+/** Half-width of a bracket as a share of the radius of the bark it grows on: the curve its back is curled to. */
+export const bracketBarkShare = 0.6;
+
+/** Fine grit and pitting for a fungus crust; the colour itself comes from vertex colours. */
+function gritTexture(random: () => number): THREE.CanvasTexture {
   const map = texture((context, size) => {
-    // Rows run from the attachment point (v = 0) to the rim (v = 1): concentric growth zones, a coloured band, a pale margin.
-    const base = new THREE.Color(look.top), ring = new THREE.Color(look.ring), band = look.band ? new THREE.Color(look.band[1]) : null, margin = new THREE.Color(look.margin), mix = new THREE.Color();
-    for (let y = 0; y < size; y++) {
-      const rho = y / size, zone = Math.sin(rho * 46 + Math.sin(rho * 9) * 1.4) * 0.5 + 0.5;
-      mix.copy(base).lerp(ring, zone * 0.55 * (0.4 + rho * 0.6));
-      if (band && rho > look.band![0] && rho < 0.97) mix.lerp(band, 0.85);
-      if (rho >= 0.96) mix.lerp(margin, 0.9);
-      context.fillStyle = `#${mix.getHexString()}`; context.fillRect(0, y, size, 1);
+    context.fillStyle = '#e2ddd6';
+    context.fillRect(0, 0, size, size);
+    for (let index = 0; index < 4200; index++) {
+      const shade = 110 + random() * 145;
+      context.fillStyle = `rgba(${shade},${shade * 0.95},${shade * 0.9},${0.2 + random() * 0.45})`;
+      context.fillRect(random() * size, random() * size, 1 + random() * 2.5, 1 + random() * 2.5);
     }
-    for (let index = 0; index < (look.cracks ? 500 : 120); index++) {
-      context.strokeStyle = `rgba(10,8,6,${0.15 + random() * 0.3})`; context.lineWidth = 0.6 + random() * 1.4;
-      const x = random() * size, y = random() * size * 0.9; context.beginPath(); context.moveTo(x, y); context.lineTo(x + (random() - 0.5) * 30, y + 4 + random() * 22); context.stroke();
+    for (let index = 0; index < 260; index++) {
+      context.strokeStyle = `rgba(40,32,26,${0.15 + random() * 0.3})`;
+      context.lineWidth = 0.5 + random() * 0.9;
+      let x = random() * size, y = random() * size;
+      context.beginPath(); context.moveTo(x, y);
+      for (let step = 0; step < 3; step++) { x += (random() - 0.5) * 12; y += (random() - 0.5) * 12; context.lineTo(x, y); }
+      context.stroke();
     }
   }, 256);
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  const w = look.w * (tall ? 0.9 : 1.05), d = look.d * (tall ? 0.95 : 1.1), h = look.h * (tall ? 1.35 : 0.85), cols = 36, rows = 14;
-  const positions: number[] = [], uvs: number[] = [], top: number[] = [], under: number[] = [];
-  const sink = d * 0.18;
-  for (let i = 0; i <= cols; i++) for (let j = 0; j <= rows; j++) {
-    const theta = i / cols * Math.PI, rho = j / rows;
-    const x = w * rho * Math.cos(theta), y = d * rho * Math.sin(theta) - sink, depth = rho * Math.sin(theta);
-    // Thick against the trunk, thinning to a rounded rim; a slight wobble keeps the outline from being a perfect ellipse.
-    const wobble = 1 + Math.sin(theta * 5 + rho * 3) * 0.04;
-    const z = -h * Math.pow(Math.max(0, 1 - Math.pow(rho * wobble, 2.4)), 0.5) * (1 - 0.42 * depth);
-    positions.push(x, y, z); uvs.push(i / cols, rho);
+  map.repeat.set(3, 3);
+  return map;
+}
+
+/**
+ * A bracket fungus (a shelf or hoof on a trunk), at one of three ages: 0 young, 1 mature, 2 old. Local +y points out of the
+ * bark and the pore surface faces local +z (the world's down once placed); local x runs across the trunk. It meets the bark
+ * along its whole thick base, which is curled to the trunk's curve (see bracketBarkShare), and grows out to a thinner rounded
+ * rim. The upper crust carries the year-by-year growth ridges, darker towards the bark, with a paler growing margin.
+ */
+function bracketFungus(kind: MushroomKind, stage: number, straight = false): THREE.Group {
+  const group = new THREE.Group(), look = bracketLooks[kind], age = look.ages[stage];
+  const random = randomGenerator(Object.keys(species).indexOf(kind) * 53 + stage * 17 + 5);
+  const half = bracketWidth / 2, reach = age.reach * half, base = age.base * half, rim = age.rim * half, lip = look.lip * half;
+  const phase = random() * Math.PI * 2, phase2 = random() * Math.PI * 2, crackPhase = random() * 100;
+  const smooth = (low: number, high: number, value: number) => { const t = Math.min(1, Math.max(0, (value - low) / (high - low))); return t * t * (3 - 2 * t); };
+  // Cellular noise for the cracked crust: the gap between the nearest and second-nearest seed is small along cell borders.
+  const seeds = new Map<string, THREE.Vector3>();
+  const seed = (i: number, j: number, k: number) => {
+    const key = `${i},${j},${k}`;
+    if (!seeds.has(key)) seeds.set(key, new THREE.Vector3(i + random(), j + random(), k + random()));
+    return seeds.get(key)!;
+  };
+  const probe = new THREE.Vector3();
+  const cells = (x: number, y: number, z: number): number => {
+    probe.set(x, y, z);
+    const ci = Math.floor(x), cj = Math.floor(y), ck = Math.floor(z);
+    let first = Infinity, second = Infinity;
+    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (let k = ck - 1; k <= ck + 1; k++) {
+      const distance = probe.distanceTo(seed(i, j, k));
+      if (distance < first) { second = first; first = distance; } else if (distance < second) second = distance;
+    }
+    return second - first;
+  };
+  // Fine enough for several vertices across each growth ridge.
+  const sphere = new THREE.IcosahedronGeometry(1, 40);
+  sphere.deleteAttribute('normal'); sphere.deleteAttribute('uv');
+  const geometry = mergeVertices(sphere);
+  const position = geometry.getAttribute('position'), colours: number[] = [], uvs: number[] = [];
+  const point = new THREE.Vector3(), colour = new THREE.Color();
+  const crust = new THREE.Color(age.crust), groove = new THREE.Color(age.groove), band = age.band ? new THREE.Color(age.band[1]) : null;
+  const margin = new THREE.Color(age.margin), pores = new THREE.Color(age.pores), algae = new THREE.Color('#5a6a38'), dark = new THREE.Color('#15110e');
+  const barkRadius = straight ? Infinity : half / bracketBarkShare;
+  for (let index = 0; index < position.count; index++) {
+    point.fromBufferAttribute(position, index).normalize();
+    // The sphere's +y half becomes the body (t: 0 at the bark, 1 at the rim); its -y half is squashed into a flat pad on the bark.
+    const t = Math.max(0, point.y), ring = Math.sqrt(Math.max(1e-8, 1 - point.y * point.y));
+    // Across a slice parallel to the bark, s runs from -1 on the upper crust to 1 on the pore surface.
+    const s = THREE.MathUtils.clamp(point.z / ring, -1, 1);
+    const plan = Math.atan2(t, point.x);
+    const wobble = 1 + Math.sin(plan * 3 + phase) * 0.05 + Math.sin(plan * 7 + phase2) * 0.025;
+    const waist = look.waist + (1 - look.waist) * smooth(0, 0.5, t);
+    const x = half * point.x * wobble * waist;
+    let y = point.y >= 0 ? reach * point.y * wobble : point.y * 0.012;
+    // Thickness falls from the base to the rim; the growth ridges stand on top as rolls with grooves between them.
+    const thick = rim + (base - rim) * Math.pow(Math.max(0, 1 - Math.pow(t, look.slope)), 0.8);
+    // Each year's layer is a shell under the last one, so its edge runs parallel to the rim: across the top it follows the
+    // distance from the bark, down the flanks it turns level. `grown` runs 0 at the oldest crust to 1 at the rim and the pores.
+    const fall = s < 0 ? 0.5 - 0.5 * Math.pow(-s, 0.55) : 0.5 + 0.5 * Math.pow(s, 0.28);
+    const grown = 1 - (1 - t) * (1 - fall * 0.85);
+    const yearly = age.ridges * grown + Math.sin(plan * 2 + phase) * 0.15;
+    const roll = age.ridges ? 1 - Math.pow(2 * (yearly - Math.floor(yearly)) - 1, 2) : 0;
+    const ridged = roll * age.ridge * half * smooth(0.04, 0.2, grown) * smooth(0.98, 0.8, grown);
+    const bottom = lip * smooth(0.72, 1, t), top = -thick - ridged;
+    const middle = (top + bottom) / 2;
+    let z = s < 0 ? middle + (top - middle) * Math.pow(-s, 0.55) : middle + (bottom - middle) * Math.pow(s, 0.28);
+    // The crust splits into blocks as it ages: cracks sink into the top and darken.
+    const upper = smooth(-0.15, -0.55, s), crackGap = age.cracks ? cells(x * 60 + crackPhase, y * 60, z * 45) : 1;
+    const crack = age.cracks ? smooth(0.09 * age.cracks + 0.02, 0, crackGap) * upper * smooth(0.05, 0.25, t) : 0;
+    z += crack * 0.004 * age.cracks;
+    // Sit the pad a little into the bark and curl the base with the trunk, so its edges hug the bark instead of standing off it.
+    y -= 0.008 + (straight ? 0 : barkRadius - Math.sqrt(Math.max(0, barkRadius * barkRadius - x * x)));
+    position.setXYZ(index, x, y, z);
+    uvs.push(x / half * 0.5 + 0.5, y / half * 0.5 + 0.5 - z / half * 0.5);
+    // Colours: grooves between ridges darker, the oldest crust by the bark darkest, a band behind the rim, the pale growing margin.
+    colour.copy(crust).lerp(groove, (age.ridges ? (1 - roll) * 0.75 : 0.25 * (1 - grown)) + (1 - grown) * 0.15);
+    if (band && age.band) colour.lerp(band, smooth(age.band[0] - 0.04, age.band[0] + 0.06, grown) * 0.85);
+    colour.lerp(margin, smooth(1 - age.marginWidth, 1 - age.marginWidth * 0.35, grown));
+    // Green algae settle in patches on the upper crust of the old ones.
+    if (age.algae) {
+      const patch = Math.sin(x * 70 + phase) * Math.sin(y * 55 + phase2) + Math.sin((x + y) * 130) * 0.4;
+      colour.lerp(algae, age.algae * upper * smooth(0.2, 0.9, patch));
+    }
+    colour.lerp(dark, crack * 0.85);
+    // The pore surface underneath, with the rim's own colour wrapping round the rounded edge.
+    colour.lerp(pores, smooth(0.15, 0.55, s) * (1 - smooth(0.9, 1, t) * 0.6));
+    colour.multiplyScalar(0.96 + random() * 0.06);
+    colours.push(colour.r, colour.g, colour.b);
   }
-  const count = (rows + 1) * (cols + 1), flatStart = count;
-  for (let i = 0; i <= cols; i++) for (let j = 0; j <= rows; j++) {
-    const theta = i / cols * Math.PI, rho = j / rows;
-    positions.push(w * rho * Math.cos(theta), d * rho * Math.sin(theta) - sink, 0.004); uvs.push(i / cols, rho);
-  }
-  for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
-    const a = i * (rows + 1) + j, b = a + 1, c = a + rows + 1, e = c + 1;
-    top.push(a, c, b, b, c, e); under.push(flatStart + a, flatStart + b, flatStart + c, flatStart + b, flatStart + e, flatStart + c);
-  }
-  // A solid back wall where the bracket meets the bark, so no hollow shows when the fungus is picked and turned in the hand.
-  for (const i of [0, cols]) for (let j = 0; j < rows; j++) {
-    const a = i * (rows + 1) + j, b = a + 1, fa = flatStart + a, fb = flatStart + b;
-    top.push(a, fa, b, b, fa, fb);
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geometry.setIndex([...top, ...under]); geometry.addGroup(0, top.length, 0); geometry.addGroup(top.length, under.length, 1);
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geometry.computeVertexNormals();
-  const upper = new THREE.MeshStandardMaterial({ map, bumpMap: map, bumpScale: 2, roughness: 0.92, side: THREE.DoubleSide });
-  const lower = new THREE.MeshStandardMaterial({ color: look.under, roughness: 0.95, side: THREE.DoubleSide });
-  group.add(new THREE.Mesh(geometry, [upper, lower]));
+  const map = gritTexture(random);
+  const material = new THREE.MeshStandardMaterial({ map, bumpMap: map, bumpScale: stage === 0 ? 0.6 : 1.4, vertexColors: true, roughness: stage === 0 ? 0.85 : 0.95, metalness: 0 });
+  group.add(new THREE.Mesh(geometry, material));
   return finalize(group);
 }
 
@@ -654,9 +827,14 @@ export function biteMushroom(mushroom: THREE.Group, eaten: number, seed = 0): vo
   for (const part of parts) { part.visible = true; part.geometry = trimTriangles(part.userData.pristine, (x, _y, z) => dx * x + dz * z < threshold); }
 }
 
-export function createMushroom(kind: MushroomKind, young = false): THREE.Group {
-  const key = young && (hasYoungForm(kind) || species[kind].shape === 'conk') ? `${kind}:young` : kind;
-  if (!mushroomTemplates.has(key)) mushroomTemplates.set(key, mushroomTemplate(kind, young));
+/**
+ * `age` picks a bracket fungus's form: 0 young, 1 mature, 2 old (without it, `young` chooses between the first two); `straight`
+ * gives it the straight back of one grown on a fallen log.
+ */
+export function createMushroom(kind: MushroomKind, young = false, age?: number, straight = false): THREE.Group {
+  const bracket = species[kind].shape === 'conk' && kind !== 'chaga';
+  const key = bracket ? `${kind}:age${age ?? (young ? 0 : 1)}${straight ? ':straight' : ''}` : young && (hasYoungForm(kind) || species[kind].shape === 'conk') ? `${kind}:young` : kind;
+  if (!mushroomTemplates.has(key)) mushroomTemplates.set(key, mushroomTemplate(kind, young, age, straight));
   return mushroomTemplates.get(key)!.clone();
 }
 

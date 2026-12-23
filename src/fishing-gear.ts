@@ -67,6 +67,125 @@ function buildRod(spinning: boolean): RodModel {
   return { group, segments, tip, crank, flex: spinning ? 1.2 : 1.7 };
 }
 
+let lureSky: THREE.Texture | null = null;
+/**
+ * The scene has no environment map, so bare metal would reflect nothing and look dark grey. The lure carries its own: a bright sky with a
+ * sun, a pale horizon and darker water below, so the spoon flashes as it turns.
+ */
+function lureEnvironment(): THREE.Texture {
+  if (lureSky) return lureSky;
+  const canvas = document.createElement('canvas'); canvas.width = 256; canvas.height = 128;
+  const context = canvas.getContext('2d')!, sky = context.createLinearGradient(0, 0, 0, 128);
+  sky.addColorStop(0, '#7fa6d6'); sky.addColorStop(0.2, '#b8d4f2'); sky.addColorStop(0.44, '#f6f9ff'); sky.addColorStop(0.5, '#ffffff');
+  sky.addColorStop(0.52, '#5f7c7e'); sky.addColorStop(0.7, '#2a4046'); sky.addColorStop(1, '#101a1d');
+  context.fillStyle = sky; context.fillRect(0, 0, 256, 128);
+  // A dark ragged treeline on the far shore: the hard edge between it and the sky is what makes polished metal read as polished.
+  context.fillStyle = '#1d2a1c'; context.beginPath(); context.moveTo(0, 64);
+  for (let x = 0; x <= 256; x += 4) context.lineTo(x, 58 - 5 * Math.abs(Math.sin(x * 0.11)) - 4 * Math.abs(Math.sin(x * 0.037 + 1)));
+  context.lineTo(256, 64); context.closePath(); context.fill();
+  const sun = context.createRadialGradient(70, 30, 0, 70, 30, 26);
+  sun.addColorStop(0, 'rgba(255,255,250,1)'); sun.addColorStop(0.35, 'rgba(255,252,235,0.9)'); sun.addColorStop(1, 'rgba(255,250,230,0)');
+  context.fillStyle = sun; context.fillRect(0, 0, 256, 128);
+  // A few soft bright clouds, so the reflection streaks as the spoon twists.
+  context.fillStyle = 'rgba(255,255,255,0.85)';
+  for (const [x, y, w, h] of [[150, 40, 40, 8], [200, 28, 30, 6], [20, 45, 34, 7], [110, 52, 26, 5]]) { context.beginPath(); context.ellipse(x, y, w, h, 0, 0, Math.PI * 2); context.fill(); }
+  lureSky = new THREE.CanvasTexture(canvas); lureSky.mapping = THREE.EquirectangularReflectionMapping; lureSky.colorSpace = THREE.SRGBColorSpace;
+  return lureSky;
+}
+
+/**
+ * A spoon blade: a teardrop, widest toward the hook end, cupped across and arched along its length. Local +z is the nose (line end),
+ * -z the tail; the convex back faces +y. UVs: u across the blade, v along it from nose to tail.
+ */
+function spoonGeometry(length: number, width: number, cup: number): THREE.BufferGeometry {
+  const along = 28, across = 12, positions: number[] = [], uvs: number[] = [], indices: number[] = [];
+  for (let i = 0; i <= along; i++) {
+    const s = i / along, half = width / 2 * Math.pow(Math.sin(Math.PI * Math.pow(s, 1.3)), 0.55), z = length / 2 - s * length;
+    const arch = cup * 0.6 * Math.sin(Math.PI * s);
+    for (let j = 0; j <= across; j++) {
+      const v = j / across * 2 - 1;
+      positions.push(v * half, arch + cup * (1 - v * v) * Math.sqrt(Math.sin(Math.PI * s)), z); uvs.push(j / across, 1 - s);
+    }
+  }
+  for (let i = 0; i < along; i++) for (let j = 0; j < across; j++) {
+    const a = i * (across + 1) + j, b = a + across + 1;
+    indices.push(a, a + 1, b, a + 1, b + 1, b);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices); geometry.computeVertexNormals();
+  return geometry;
+}
+
+/** The paint on the spoon's back: polished nickel with a red stripe down the middle and a fine hammered pattern (color map, then roughness/metal map). */
+function spoonPaint(): { color: THREE.Texture; surface: THREE.Texture } {
+  const make = (draw: (context: CanvasRenderingContext2D) => void): THREE.Texture => {
+    const canvas = document.createElement('canvas'); canvas.width = 64; canvas.height = 256; draw(canvas.getContext('2d')!);
+    const texture = new THREE.CanvasTexture(canvas); texture.anisotropy = 4; return texture;
+  };
+  const stripe = (context: CanvasRenderingContext2D): void => { context.beginPath(); context.ellipse(32, 136, 9, 92, 0, 0, Math.PI * 2); context.fill(); };
+  const color = make(context => {
+    context.fillStyle = '#ffffff'; context.fillRect(0, 0, 64, 256);
+    // Hammered dimples catch the light unevenly.
+    for (let index = 0; index < 90; index++) { const x = (index * 37) % 64, y = (index * 71) % 256; context.fillStyle = index % 2 ? 'rgba(225,229,236,0.45)' : 'rgba(255,255,255,1)'; context.beginPath(); context.arc(x, y, 3 + index % 3, 0, Math.PI * 2); context.fill(); }
+    context.fillStyle = '#e8231a'; stripe(context);
+    context.fillStyle = '#ffd23a'; context.beginPath(); context.ellipse(32, 210, 4, 10, 0, 0, Math.PI * 2); context.fill();
+  });
+  color.colorSpace = THREE.SRGBColorSpace;
+  // Green = roughness, blue = metalness: mirror nickel everywhere but the enamel stripe.
+  const surface = make(context => {
+    context.fillStyle = 'rgb(0,34,255)'; context.fillRect(0, 0, 64, 256);
+    for (let index = 0; index < 90; index++) { const x = (index * 37) % 64, y = (index * 71) % 256; context.fillStyle = `rgb(0,${index % 2 ? 50 : 10},255)`; context.beginPath(); context.arc(x, y, 3 + index % 3, 0, Math.PI * 2); context.fill(); }
+    context.fillStyle = 'rgb(0,70,20)'; stripe(context); context.beginPath(); context.ellipse(32, 210, 4, 10, 0, 0, Math.PI * 2); context.fill();
+  });
+  return { color, surface };
+}
+
+/**
+ * A treble hook hanging from a split ring: one shank, three bends 120° apart, each ending in a needle point with a barb on its inner side.
+ * Built down the -z axis from `top`; the bends curve outward and back up toward the ring.
+ */
+function trebleHook(material: THREE.Material, top: number): THREE.Group {
+  const treble = new THREE.Group(), wire = 0.0011;
+  // The bend's profile in (radius, z) from the eye down: straight shank, round bend, then the point standing parallel to the shank.
+  const profile: [number, number][] = [[0, top], [0, top - 0.012], [0, top - 0.024], [0.0032, top - 0.0305], [0.0082, top - 0.031], [0.0112, top - 0.0255], [0.0112, top - 0.0185], [0.0102, top - 0.0128]];
+  for (let index = 0; index < 3; index++) {
+    const angle = Math.PI / 2 + index * Math.PI * 2 / 3, out = new THREE.Vector3(Math.cos(angle), Math.sin(angle), 0);
+    const at = (r: number, z: number): THREE.Vector3 => out.clone().multiplyScalar(r).setZ(z);
+    const curve = new THREE.CatmullRomCurve3(profile.map(([r, z]) => at(r, z)), false, 'centripetal');
+    treble.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 28, wire, 6), material));
+    // The needle point: a cone carrying on along the wire's last direction.
+    const end = curve.getPoint(1), tangent = curve.getTangent(1).normalize(), pointLength = 0.0048;
+    const point = new THREE.Mesh(new THREE.ConeGeometry(wire, pointLength, 6), material);
+    point.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tangent); point.position.copy(end).addScaledVector(tangent, pointLength / 2); treble.add(point);
+    // The barb: a sharp spur just below the tip on the inner side, raked back down toward the bend.
+    const inward = out.clone().negate(), barbDirection = inward.multiplyScalar(0.62).addScaledVector(tangent, -0.78).normalize(), barbLength = 0.0034;
+    const barb = new THREE.Mesh(new THREE.ConeGeometry(wire * 0.85, barbLength, 5), material);
+    barb.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), barbDirection);
+    barb.position.copy(end).addScaledVector(tangent, pointLength * 0.35).addScaledVector(barbDirection, barbLength / 2).addScaledVector(out, -wire * 0.5); treble.add(barb);
+  }
+  // The hook's eye, at right angles to the split ring it hangs from.
+  const eye = new THREE.Mesh(new THREE.TorusGeometry(0.0028, wire * 0.9, 6, 14), material); eye.position.z = top + 0.0024; eye.rotation.x = Math.PI / 2; treble.add(eye);
+  return treble;
+}
+
+/** The spinning lure: a bright nickel spoon with a red-enamel stripe, split rings at both ends, and a treble hook with barbed points at the tail. */
+export function buildLure(): THREE.Group {
+  const lure = new THREE.Group(), length = 0.09, sky = lureEnvironment(), paint = spoonPaint();
+  const back = new THREE.MeshStandardMaterial({ color: '#ffffff', map: paint.color, metalness: 1, roughness: 1, metalnessMap: paint.surface, roughnessMap: paint.surface, envMap: sky, envMapIntensity: 1.6, emissive: '#2a2c30', side: THREE.FrontSide });
+  const hollow = new THREE.MeshStandardMaterial({ color: '#f6f8fb', metalness: 1, roughness: 0.16, envMap: sky, envMapIntensity: 1.8, emissive: '#2a2c30', side: THREE.BackSide });
+  const steel = new THREE.MeshStandardMaterial({ color: '#e4e7ea', metalness: 1, roughness: 0.18, envMap: sky, envMapIntensity: 1.4, emissive: '#1c1e20' });
+  const blade = spoonGeometry(length, 0.042, 0.007);
+  lure.add(new THREE.Mesh(blade, back), new THREE.Mesh(blade, hollow));
+  // Split rings through holes drilled at the nose and the tail.
+  const nose = new THREE.Mesh(new THREE.TorusGeometry(0.0055, 0.0012, 6, 16), steel); nose.position.set(0, 0.002, length / 2 + 0.002); nose.rotation.y = Math.PI / 2; lure.add(nose);
+  const tail = new THREE.Mesh(new THREE.TorusGeometry(0.0048, 0.0012, 6, 16), steel); tail.position.set(0, 0.002, -length / 2 - 0.001); tail.rotation.y = Math.PI / 2; lure.add(tail);
+  // Drawn a little larger than life, so its points and barbs still read at arm's length.
+  const treble = trebleHook(steel, 0); treble.scale.setScalar(1.4); treble.position.z = -length / 2 - 0.0085 * 1.4 + 0.0016; lure.add(treble);
+  lure.userData.noseOffset = length / 2 + 0.0075;
+  return lure;
+}
+
 /**
  * What the walker sees while fishing: the rod held at the lower right of the view (in the foreground scene, like the basket), the bobber
  * and the line out on the water, and the landed fish flying into the boat's basket.
@@ -75,7 +194,7 @@ export class FishingGear {
   readonly view = new THREE.Group();
   private readonly models: Record<Tackle, RodModel>;
   private model: RodModel;
-  private readonly lure = new THREE.Group();
+  private readonly lure: THREE.Group;
   private readonly bobber = new THREE.Group();
   private readonly line: THREE.Line;
   /** A bright flash on the water where a cast lure lands. */
@@ -93,6 +212,7 @@ export class FishingGear {
   private readonly hookPoint = new THREE.Vector3();
   private readonly start = new THREE.Vector3();
   private readonly mouth = new THREE.Vector3();
+  private readonly rest = new THREE.Vector3();
 
   private readonly worldScene: THREE.Scene;
   constructor(foreground: THREE.Scene, world: THREE.Scene) {
@@ -109,13 +229,7 @@ export class FishingGear {
     const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0035, 0.05, 6), new THREE.MeshStandardMaterial({ color: '#d8392b', roughness: 0.4 })); antenna.position.y = 0.215;
     const band = new THREE.Mesh(new THREE.CylinderGeometry(0.0215, 0.0215, 0.012, 14), new THREE.MeshStandardMaterial({ color: '#d8392b', roughness: 0.4 })); band.position.y = 0.012;
     this.bobber.add(body, stripe, antenna, band); this.bobber.position.y = 0.0; this.bobber.visible = false; world.add(this.bobber);
-    // The lure: a silver spoon with a red stripe, a split ring at the front and a treble hook at the back.
-    const silver = new THREE.MeshStandardMaterial({ color: '#d4d7da', metalness: 0.95, roughness: 0.2 });
-    const spoon = new THREE.Mesh(new THREE.SphereGeometry(0.045, 14, 10), silver); spoon.scale.set(0.5, 0.13, 1.0);
-    const redStripe = new THREE.Mesh(new THREE.SphereGeometry(0.0455, 14, 10), new THREE.MeshStandardMaterial({ color: '#c2342b', roughness: 0.4 })); redStripe.scale.set(0.16, 0.135, 0.7);
-    const eye = new THREE.Mesh(new THREE.TorusGeometry(0.009, 0.0022, 5, 10), silver); eye.position.z = 0.047;
-    this.lure.add(spoon, redStripe, eye);
-    for (let index = 0; index < 3; index++) { const barb = new THREE.Mesh(new THREE.CylinderGeometry(0.0016, 0.0016, 0.03, 4), silver); const angle = index * Math.PI * 2 / 3; barb.position.set(Math.sin(angle) * 0.011, -Math.cos(angle) * 0.011 - 0.004, -0.058); barb.rotation.set(0.5 * Math.cos(angle), 0, -0.5 * Math.sin(angle)); this.lure.add(barb); }
+    this.lure = buildLure();
     this.lure.visible = false; world.add(this.lure);
     const geometry = new THREE.BufferGeometry().setFromPoints(this.linePoints);
     this.line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 1, toneMapped: false }));
@@ -140,7 +254,7 @@ export class FishingGear {
   /**
    * Pose everything for this frame: `camera` is the walker's camera, `basket` the boat basket's mouth, where a landed fish arcs to.
    */
-  update(delta: number, rod: Rod, camera: THREE.Camera, basket: THREE.Vector3): void {
+  update(delta: number, rod: Rod, camera: THREE.Camera, basket: THREE.Vector3, hull?: { lineRest(tip: THREE.Vector3, end: THREE.Vector3, sag: number, out?: THREE.Vector3): THREE.Vector3 | null }): void {
     this.clock += delta;
     const active = rod.state !== 'stowed';
     this.view.visible = active;
@@ -222,14 +336,28 @@ export class FishingGear {
     const dangling = spinning && rod.state === 'ready';
     if (dangling) position.set(tip.x, tip.y - 0.42, tip.z);
     this.bobber.visible = shown && !spinning; this.lure.visible = (shown || dangling) && spinning; this.lure.scale.setScalar(dangling ? 1.6 : 1);
-    this.lure.position.copy(position); this.lure.rotation.set(rod.state === 'casting' ? 0.4 : carrying || dangling ? -Math.PI / 2 + (dangling ? Math.sin(this.clock * 1.6) * 0.12 : 0) : 0, Math.atan2(tip.x - position.x, tip.z - position.z), rod.state === 'bite' ? 0.6 : 0, 'YXZ');
+    // Hanging, the spoon twists back and forth on the line and its faces flash in turn; in the water it wobbles as it is retrieved.
+    const twist = dangling ? Math.sin(this.clock * 0.9) * 1.6 : 0, wobble = rod.state === 'waiting' ? Math.sin(this.clock * 9) * 0.5 : 0;
+    this.lure.position.copy(position); this.lure.rotation.set(rod.state === 'casting' ? 0.4 : carrying || dangling ? -Math.PI / 2 + (dangling ? Math.sin(this.clock * 1.6) * 0.12 : 0) : 0, Math.atan2(tip.x - position.x, tip.z - position.z) + twist, rod.state === 'bite' ? 0.6 : wobble, 'YXZ');
+    // It hangs by the split ring at its nose, so the line ends at the ring rather than at the middle of the blade.
+    if (dangling) this.lure.position.y -= this.lure.userData.noseOffset * this.lure.scale.y;
     this.bobber.position.copy(position);
     this.bobber.rotation.z = rod.state === 'bite' ? 0.5 : Math.sin(this.clock * 1.7) * 0.06;
     // The line: a sagging curve from the rod tip to the float (to the fish's mouth when landing).
     const end = carrying ? this.mouth : position, taut = dangling ? 0.02 : rod.state === 'reeling' ? 0.04 : rod.state === 'casting' ? 0.15 : spinning && (rod.state === 'waiting' || rod.state === 'bite') ? (rod.state === 'bite' ? 0.02 : 0.12) : 0.5;
-    for (let index = 0; index < this.linePoints.length; index++) {
+    const sag = taut * (0.4 + Math.min(1, tip.distanceTo(end) / 12));
+    // A line out on the water behind or beside the boat cannot pass through the hull: it lies over the gunwale and drops from there.
+    const rest = !carrying && !dangling && rod.state !== 'casting' && hull ? hull.lineRest(tip, end, sag, this.rest) : null;
+    if (rest) {
+      const inboard = 4, count = this.linePoints.length, outSag = taut * (0.4 + Math.min(1, rest.distanceTo(end) / 12));
+      for (let index = 0; index < count; index++) {
+        if (index <= inboard) { this.linePoints[index].lerpVectors(tip, rest, index / inboard); this.linePoints[index].y -= Math.sin(index / inboard * Math.PI) * 0.02; continue; }
+        const t = (index - inboard) / (count - 1 - inboard);
+        this.linePoints[index].lerpVectors(rest, end, t); this.linePoints[index].y -= Math.sin(t * Math.PI) * outSag;
+      }
+    } else for (let index = 0; index < this.linePoints.length; index++) {
       const t = index / (this.linePoints.length - 1);
-      this.linePoints[index].lerpVectors(tip, end, t); this.linePoints[index].y -= Math.sin(t * Math.PI) * taut * (0.4 + Math.min(1, tip.distanceTo(end) / 12));
+      this.linePoints[index].lerpVectors(tip, end, t); this.linePoints[index].y -= Math.sin(t * Math.PI) * sag;
     }
     this.line.geometry.setFromPoints(this.linePoints); this.line.visible = rod.state !== 'ready' || dangling;
   }

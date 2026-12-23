@@ -91,9 +91,10 @@ export class PlayerController {
     const forward = Number(this.keys.has('KeyW') || this.keys.has('ArrowUp')) - Number(this.keys.has('KeyS') || this.keys.has('ArrowDown')) + this.touch.y + (Math.abs(this.wheelForward) > 0.001 ? Math.sign(this.wheelForward) : 0);
     const sideways = Number(this.keys.has('KeyD') || this.keys.has('ArrowRight')) - Number(this.keys.has('KeyA') || this.keys.has('ArrowLeft')) + this.touch.x + (Math.abs(this.wheelSideways) > 0.001 ? Math.sign(this.wheelSideways) : 0);
     if (this.rider) {
-      // Rowing: the boat takes the walker's inputs and carries them; the walker only looks around.
+      // Rowing: the boat takes the walker's inputs and carries them; the walker only looks around, and turns as the boat turns under them.
       const spot = this.rider(enabled ? Math.max(-1, Math.min(1, forward)) : 0, enabled ? Math.max(-1, Math.min(1, sideways)) : 0, delta, this.yaw);
-      this.body.setNextKinematicTranslation(spot);
+      this.body.setNextKinematicTranslation({ x: spot.x, y: spot.y, z: spot.z });
+      if (spot.turn) { this.yaw += spot.turn; this.camera.rotation.set(this.pitch, this.yaw, 0); }
       this.wheelForward -= Math.sign(this.wheelForward) * Math.min(Math.abs(this.wheelForward), delta * 2.65);
       this.wheelSideways -= Math.sign(this.wheelSideways) * Math.min(Math.abs(this.wheelSideways), delta * 2.65);
       this.moving = false; this.running = false; this.quiet = true; this.verticalSpeed = 0;
@@ -245,7 +246,7 @@ export class PlayerController {
   }
 
   /** While set, the walker sits in a boat: each step calls this with the inputs and gets the body's new position. */
-  rider: ((forward: number, sideways: number, delta: number, yaw: number) => { x: number; y: number; z: number }) | null = null;
+  rider: ((forward: number, sideways: number, delta: number, yaw: number) => { x: number; y: number; z: number; turn?: number }) | null = null;
   /** Moves the walker at once (boarding or leaving the boat). */
   teleport(x: number, y: number, z: number): void {
     this.body.setTranslation({ x, y, z }, true); this.body.setNextKinematicTranslation({ x, y, z });

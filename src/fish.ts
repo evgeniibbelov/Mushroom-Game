@@ -16,6 +16,12 @@ interface FishSpecies {
   paint: Paint;
   finColor: string; finOpacity: number; eye: string;
   dorsal: FinSpec[]; anal: FinSpec; pectoral: number; fork: number; tailHeight: number;
+  /** Head shape: half-depth at the snout tip relative to the deepest point (a pike's flat bill is low, a tench's head blunt), and its width likewise. */
+  snout?: number; snoutWidth?: number;
+  /** How much higher the back arches than the belly hangs, as a share of depth (a perch's or bream's hump is large). */
+  arch?: number;
+  /** Where the pelvic fins and the eye sit along the body, the gape of the mouth along the cheek, and the eye's size relative to the usual. */
+  pelvic?: number; eyeAt?: number; mouth?: number; eyeSize?: number;
   /** Seconds between jumps (mean), 0 = never jumps. */
   jumpEvery: number; jumpSpeed: number;
   /** Cruising speed in body lengths per second. */
@@ -53,6 +59,7 @@ const circle = (context: CanvasRenderingContext2D, x: number, y: number, radius:
 export const fishSpecies: Record<FishKind, FishSpecies> = {
   'brown-trout': {
     english: 'Brown trout', german: 'Bachforelle', length: 0.38, depth: 0.095, width: 0.062, peak: 0.42, waist: 0.4,
+    snout: 0.42, arch: 0.08, mouth: 0.085, pelvic: 0.5,
     paint: (context, width, height, random) => {
       base(context, width, height, '#4d4a28', '#7d7338', '#b39a52', '#cdb878', '#ece4c6');
       dots(context, width, height, random, 150, (x, y, size) => circle(context, x, y, 1.6 * size, '#1f1a14', 'rgba(230,226,205,0.65)'), 0.2);
@@ -66,6 +73,7 @@ export const fishSpecies: Record<FishKind, FishSpecies> = {
   },
   grayling: {
     english: 'Grayling', german: 'Äsche', length: 0.34, depth: 0.085, width: 0.055, peak: 0.4, waist: 0.36,
+    snout: 0.34, snoutWidth: 0.5, arch: 0.12, mouth: 0.04, pelvic: 0.5, eyeSize: 1.1,
     paint: (context, width, height, random) => {
       base(context, width, height, '#5b5f6e', '#8d92a0', '#b7bbbc', '#c9cbc6', '#ecece6');
       // Faint violet lateral stripes along the scale rows.
@@ -81,6 +89,7 @@ export const fishSpecies: Record<FishKind, FishSpecies> = {
   },
   perch: {
     english: 'European perch', german: 'Flussbarsch', length: 0.24, depth: 0.165, width: 0.07, peak: 0.36, waist: 0.3,
+    snout: 0.3, arch: 0.26, mouth: 0.075, pelvic: 0.3, eyeSize: 0.95,
     paint: (context, width, height) => {
       base(context, width, height, '#34401f', '#68762f', '#a39c3c', '#c4bb58', '#efeed0');
       context.fillStyle = 'rgba(22,26,14,0.7)';
@@ -96,6 +105,7 @@ export const fishSpecies: Record<FishKind, FishSpecies> = {
   },
   roach: {
     english: 'Common roach', german: 'Rotauge', length: 0.22, depth: 0.105, width: 0.05, peak: 0.4, waist: 0.34,
+    snout: 0.36, arch: 0.14, mouth: 0.04, pelvic: 0.46, eyeSize: 1.15,
     paint: (context, width, height, random) => {
       base(context, width, height, '#4e6c70', '#8ea6a5', '#cfd8d4', '#e3e8e2', '#f4f4ee');
       context.strokeStyle = 'rgba(255,255,255,0.28)'; context.lineWidth = 1;
@@ -109,6 +119,7 @@ export const fishSpecies: Record<FishKind, FishSpecies> = {
   },
   carp: {
     english: 'Common carp', german: 'Karpfen', length: 0.58, depth: 0.15, width: 0.1, peak: 0.4, waist: 0.4,
+    snout: 0.36, arch: 0.2, mouth: 0.035, pelvic: 0.44, eyeSize: 0.85,
     paint: (context, width, height, random) => {
       base(context, width, height, '#4b4524', '#8a7a37', '#cfa23f', '#e0b85a', '#f1e2b0');
       for (let index = 0; index < 560; index++) {
@@ -126,6 +137,7 @@ export const fishSpecies: Record<FishKind, FishSpecies> = {
   },
   bleak: {
     english: 'Bleak', german: 'Ukelei', length: 0.13, depth: 0.065, width: 0.03, peak: 0.36, waist: 0.22,
+    snout: 0.34, arch: -0.04, mouth: 0.035, pelvic: 0.46, eyeSize: 1.2,
     paint: (context, width, height) => {
       base(context, width, height, '#4f747c', '#a2bcbc', '#e2e9e6', '#eff2ee', '#fbfbf7');
       context.strokeStyle = 'rgba(255,255,255,0.4)'; context.lineWidth = 1.4; context.beginPath(); context.moveTo(0, height * 0.55); context.lineTo(width, height * 0.55); context.stroke();
@@ -137,6 +149,7 @@ export const fishSpecies: Record<FishKind, FishSpecies> = {
   },
   ruffe: {
     english: 'Ruffe', german: 'Kaulbarsch', length: 0.13, depth: 0.12, width: 0.055, peak: 0.3, waist: 0.3,
+    snout: 0.42, arch: 0.16, mouth: 0.05, pelvic: 0.3, eyeSize: 1.2,
     paint: (context, width, height, random) => {
       base(context, width, height, '#4a4a26', '#7a763a', '#a49a52', '#bfb472', '#e6e0b8');
       dots(context, width, height, random, 70, (x, y, size) => circle(context, x, y, 1.6 * size, 'rgba(36,30,18,0.8)'), 0.2);
@@ -148,6 +161,7 @@ export const fishSpecies: Record<FishKind, FishSpecies> = {
   },
   rudd: {
     english: 'Rudd', german: 'Rotfeder', length: 0.26, depth: 0.13, width: 0.055, peak: 0.4, waist: 0.32,
+    snout: 0.36, arch: 0.12, mouth: 0.035, pelvic: 0.44, eyeSize: 1.1,
     paint: (context, width, height) => { base(context, width, height, '#4f5b2c', '#9a8a3e', '#d5bf68', '#e6d68a', '#f4ecc8'); },
     finColor: '#d8402a', finOpacity: 0.9, eye: '#e0a42c',
     dorsal: [{ s0: 0.56, s1: 0.68, height: 0.1, rake: 0.3 }],
@@ -156,6 +170,7 @@ export const fishSpecies: Record<FishKind, FishSpecies> = {
   },
   crucian: {
     english: 'Crucian carp', german: 'Karausche', length: 0.3, depth: 0.17, width: 0.075, peak: 0.42, waist: 0.4,
+    snout: 0.34, arch: 0.22, mouth: 0.03, pelvic: 0.44,
     paint: (context, width, height, random) => {
       base(context, width, height, '#4a4a22', '#8a7a34', '#c9a246', '#dcb85c', '#efe0a8');
       for (let index = 0; index < 300; index++) { const x = random() * width, y = (0.2 + random() * 0.78) * height; context.strokeStyle = `rgba(120,86,26,${0.1 + random() * 0.2})`; context.beginPath(); context.arc(x, y, 3.2, 0.1, Math.PI - 0.1); context.stroke(); }
@@ -167,6 +182,7 @@ export const fishSpecies: Record<FishKind, FishSpecies> = {
   },
   bream: {
     english: 'Common bream', german: 'Brachse', length: 0.45, depth: 0.215, width: 0.055, peak: 0.4, waist: 0.3,
+    snout: 0.26, snoutWidth: 0.6, arch: 0.2, mouth: 0.035, pelvic: 0.4, eyeSize: 0.9,
     paint: (context, width, height, random) => {
       base(context, width, height, '#46483a', '#7a7a60', '#aeab88', '#c8c4a0', '#e9e6cd');
       context.strokeStyle = 'rgba(255,255,255,0.18)'; context.lineWidth = 1;
@@ -179,6 +195,7 @@ export const fishSpecies: Record<FishKind, FishSpecies> = {
   },
   tench: {
     english: 'Tench', german: 'Schleie', length: 0.4, depth: 0.14, width: 0.095, peak: 0.42, waist: 0.46,
+    snout: 0.46, arch: 0.08, mouth: 0.035, pelvic: 0.44, eyeSize: 0.7,
     paint: (context, width, height, random) => {
       base(context, width, height, '#2e3d1c', '#4f6428', '#7d8a36', '#a09a46', '#cbc27a');
       for (let index = 0; index < 120; index++) { const x = random() * width, y = (0.2 + random() * 0.78) * height; context.fillStyle = `rgba(210,190,90,${0.08 + random() * 0.12})`; context.fillRect(x, y, 3, 2); }
@@ -190,6 +207,7 @@ export const fishSpecies: Record<FishKind, FishSpecies> = {
   },
   pike: {
     english: 'Northern pike', german: 'Hecht', length: 0.85, depth: 0.088, width: 0.06, peak: 0.55, waist: 0.4,
+    snout: 0.24, snoutWidth: 0.75, arch: 0.04, mouth: 0.13, pelvic: 0.55, eyeAt: 0.14, eyeSize: 1.0,
     paint: (context, width, height, random) => {
       base(context, width, height, '#2c3a1c', '#4d5e26', '#7a8a3a', '#a2a850', '#e8e8c8');
       context.fillStyle = 'rgba(226,222,140,0.55)';
@@ -202,6 +220,7 @@ export const fishSpecies: Record<FishKind, FishSpecies> = {
   },
   zander: {
     english: 'Zander', german: 'Zander', length: 0.62, depth: 0.098, width: 0.052, peak: 0.4, waist: 0.3,
+    snout: 0.3, snoutWidth: 0.6, arch: 0.1, mouth: 0.09, pelvic: 0.32, eyeAt: 0.1,
     paint: (context, width, height, random) => {
       base(context, width, height, '#3f4a38', '#6b7658', '#a9b090', '#cdd0b0', '#f0f0e0');
       // Soft dark saddles crossing the back and flanks, the zander's blurred bars, plus fine dark spots on the back.
@@ -223,16 +242,33 @@ export const fishSpecies: Record<FishKind, FishSpecies> = {
 };
 export const fishKinds = Object.keys(fishSpecies) as FishKind[];
 
-/** Body half-extents at s (0 at the snout, 1 at the tail root), as fractions of fish length. */
-function bodyAt(species: FishSpecies, s: number): { rx: number; ry: number } {
-  const forward = Math.pow(Math.min(1, s / species.peak), 0.62);
-  const t = Math.max(0, (s - species.peak) / (1 - species.peak));
-  const rear = species.waist + (1 - species.waist) * (1 - Math.pow(t, 1.7));
-  const envelope = s < species.peak ? Math.max(0.12, forward) : rear;
-  return { rx: Math.max(0.006, species.width * envelope), ry: Math.max(0.01, species.depth * envelope) };
+/**
+ * Body shape at s (0 at the snout, 1 at the tail root), as fractions of fish length: half-width, half-depth and how far the
+ * centre of the cross-section sits above the fish's axis (the back arches higher than the belly hangs).
+ */
+function bodyAt(species: FishSpecies, s: number): { rx: number; ry: number; yc: number } {
+  const snout = species.snout ?? 0.4, snoutWidth = species.snoutWidth ?? 0.55, arch = species.arch ?? 0.12;
+  let depth: number, width: number;
+  if (s < species.peak) {
+    // A blunt, rounded head: the profile rises quickly from the snout instead of tapering to a point.
+    const rise = Math.sin(Math.min(1, s / species.peak) * Math.PI / 2);
+    depth = snout + (1 - snout) * Math.pow(rise, 0.9);
+    width = snoutWidth + (1 - snoutWidth) * Math.pow(rise, 0.7);
+  } else {
+    // The trunk narrows into a slim tail stock, which flares a little again where the caudal fin rays begin.
+    const t = (s - species.peak) / (1 - species.peak), fall = Math.pow(Math.cos(Math.min(1, t / 0.93) * Math.PI / 2), 1.15);
+    const flare = THREE.MathUtils.smoothstep(s, 0.9, 1) * 0.28;
+    depth = species.waist * (1 + flare) + (1 - species.waist) * fall;
+    width = 0.34 + 0.66 * fall;
+  }
+  const yc = species.depth * arch * Math.sin(Math.PI * Math.min(1, s)) * Math.min(1, depth * 1.4);
+  return { rx: Math.max(0.006, species.width * width), ry: Math.max(0.01, species.depth * depth), yc };
 }
 const SEAM = 0.56;
 const zAt = (s: number) => 0.5 - s;
+const RADIAL = 20;
+/** How far the rounded nose cap reaches in front of s = 0. */
+const noseLength = (species: FishSpecies) => { const { rx, ry } = bodyAt(species, 0); return 0.9 * (rx + ry) / 2; };
 
 function remapUv(geometry: THREE.BufferGeometry, radial: number, offset: number): void {
   const positions = geometry.getAttribute('position'), row = radial + 1, rings = positions.count / row, uv = geometry.getAttribute('uv');
@@ -244,13 +280,15 @@ function remapUv(geometry: THREE.BufferGeometry, radial: number, offset: number)
   }
 }
 
-function bodyPart(species: FishSpecies, from: number, to: number, ratios: number[], startCap: boolean, offset: number): THREE.BufferGeometry {
+function bodyPart(species: FishSpecies, from: number, to: number, ratios: number[], startCap: boolean, offset: number, plug = 0): THREE.BufferGeometry {
   const stations: Station[] = ratios.map(ratio => {
-    const s = from + (to - from) * ratio, { rx, ry } = bodyAt(species, s);
-    return st(0, 0, zAt(s) - offset, rx, ry);
+    const s = from + (to - from) * ratio, { rx, ry, yc } = bodyAt(species, s);
+    return st(0, yc, zAt(s) - offset, rx, ry);
   });
-  const geometry = loft(stations, { radial: 16, steps: 5, capStart: startCap ? 0.8 : 0, capEnd: startCap ? 0 : 0.15 });
-  remapUv(geometry, 16, offset);
+  // A slightly slimmer collar reaching past the joint, hidden inside the next segment, so no crack opens there when the body bends.
+  if (plug) { const { rx, ry, yc } = bodyAt(species, to + plug); stations.push(st(0, yc, zAt(to + plug) - offset, rx * 0.94, ry * 0.94)); }
+  const geometry = loft(stations, { radial: RADIAL, steps: 5, capStart: startCap ? 0.9 : 0, capEnd: startCap ? 0 : 0.12 });
+  remapUv(geometry, RADIAL, offset);
   return geometry;
 }
 
@@ -270,12 +308,44 @@ function finGeometry(points: [number, number][], rays: 'up' | 'back', offset: nu
   return geometry;
 }
 
-/** Top-edge fin: a base along the back with a raked apex and a concave trailing edge. */
+/** Points along a quadratic curve from a to b bending towards control c, without the start point. */
+function curve(a: [number, number], c: [number, number], b: [number, number], count = 8): [number, number][] {
+  const out: [number, number][] = [];
+  for (let index = 1; index <= count; index++) {
+    const t = index / count, u = 1 - t;
+    out.push([u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]]);
+  }
+  return out;
+}
+
+/** Fin along the back (flip 1) or belly (flip -1): its base follows the body's outline, then a curved leading edge to a raked apex and a concave trailing edge. */
 function dorsalPolygon(species: FishSpecies, fin: FinSpec, flip = 1): [number, number][] {
-  const z0 = zAt(fin.s0), z1 = zAt(fin.s1), a = bodyAt(species, fin.s0), b = bodyAt(species, fin.s1);
-  const y0 = flip * (a.ry - 0.012), y1 = flip * (b.ry - 0.012), apexZ = z0 + (z1 - z0) * fin.rake;
-  const top = (y0 + y1) / 2 + flip * fin.height;
-  return [[z0, y0], [apexZ + (z0 - apexZ) * 0.3, top * 0.9], [apexZ, top], [z1 + (apexZ - z1) * 0.35, (top + y1) / 2 + flip * fin.height * 0.15], [z1 + (z1 - z0) * 0.04, y1 + flip * fin.height * 0.18], [z1, y1]];
+  const edge = (s: number) => { const { ry, yc } = bodyAt(species, s); return yc + flip * (ry - 0.008); };
+  const z0 = zAt(fin.s0), z1 = zAt(fin.s1), y0 = edge(fin.s0), y1 = edge(fin.s1);
+  const apexZ = z0 + (z1 - z0) * fin.rake, top = Math.max(flip * y0, flip * y1) * flip + flip * fin.height;
+  const start: [number, number] = [z0, y0], apex: [number, number] = [apexZ, top], back: [number, number] = [z1 + (z1 - z0) * 0.08, y1 + flip * fin.height * 0.12];
+  const points: [number, number][] = [start];
+  points.push(...curve(start, [z0 + (apexZ - z0) * 0.15, y0 + (top - y0) * 0.75], apex, 6));
+  points.push(...curve(apex, [apexZ + (z1 - apexZ) * 0.45, y1 + flip * fin.height * 0.3], back, 6));
+  points.push([z1, y1]);
+  // Back along the body to the start, so the fin's root hugs the curve of the back.
+  for (let index = 1; index < 6; index++) { const s = fin.s1 + (fin.s0 - fin.s1) * index / 6; points.push([zAt(s), edge(s)]); }
+  return points;
+}
+
+/** The caudal fin about its own root: two lobes whose trailing edge is forked, straight or rounded according to the species. */
+function caudalPolygon(species: FishSpecies): [number, number][] {
+  const h = species.tailHeight, len = h * 1.1, root = bodyAt(species, 1).ry * 0.92;
+  const notch = -len * (1 - Math.min(0.52, species.fork * 7)), forked = species.fork > 0.02;
+  const lobe = (sign: number): [number, number][] => {
+    const tip: [number, number] = [-len, sign * h], start: [number, number] = [0, sign * root];
+    const leading = curve(start, [-len * 0.5, sign * (root + (h - root) * 0.45)], tip, 8);
+    const trailing = curve(tip, forked ? [notch - len * 0.03, sign * h * 0.52] : [-len * 1.12, sign * h * 0.45], [notch, 0], 8);
+    return [start, ...leading, ...trailing];
+  };
+  const upper = lobe(1), lower = lobe(-1).reverse();
+  // Upper: root top, leading edge, tip, trailing edge to the notch; then the lower lobe walked back from the notch to the root.
+  return [...upper, ...lower.slice(1)];
 }
 
 const finTextures = new Map<string, THREE.CanvasTexture>();
@@ -301,51 +371,72 @@ function buildTemplate(kind: FishKind): THREE.Group {
     map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace; map.wrapS = THREE.RepeatWrapping; map.flipY = false; map.anisotropy = 4;
   }
   const skin = new THREE.MeshStandardMaterial({ map, color: map ? '#ffffff' : '#9aa', roughness: 0.32, metalness: 0.08 });
-  const fins = new THREE.MeshStandardMaterial({ map: finTexture(species.finColor), color: map ? '#ffffff' : species.finColor, roughness: 0.6, transparent: true, opacity: species.finOpacity, side: THREE.DoubleSide, depthWrite: false });
+  // Fins write depth: drawn before the water, they must not let the lake surface paint over them when a fish leaps.
+  const fins = new THREE.MeshStandardMaterial({ map: finTexture(species.finColor), color: map ? '#ffffff' : species.finColor, roughness: 0.6, transparent: true, opacity: Math.max(0.9, species.finOpacity), side: THREE.DoubleSide, depthWrite: true, alphaTest: 0.05 });
   const front = new THREE.Group(); front.name = 'front';
   const rear = new THREE.Group(); rear.name = 'rear'; rear.position.z = zAt(SEAM);
   const tail = new THREE.Group(); tail.name = 'tail'; rear.add(tail);
   fish.add(front, rear);
-  const frontBody = new THREE.Mesh(bodyPart(species, 0, SEAM, [0, 0.05, 0.12, 0.25, 0.4, 0.55, 0.72, 0.88, 1], true, 0), skin);
-  const rearBody = new THREE.Mesh(bodyPart(species, SEAM, 1, [0, 0.25, 0.55, 0.85, 1], false, zAt(SEAM)), skin);
+  const frontBody = new THREE.Mesh(bodyPart(species, 0, SEAM, [0, 0.03, 0.08, 0.15, 0.25, 0.37, 0.5, 0.64, 0.78, 0.9, 1], true, 0, 0.04), skin);
+  const rearBody = new THREE.Mesh(bodyPart(species, SEAM, 1, [0, 0.2, 0.42, 0.62, 0.8, 0.92, 1], false, zAt(SEAM)), skin);
   front.add(frontBody); rear.add(rearBody);
   const rearOffset = zAt(SEAM), tailRoot = zAt(1) - rearOffset;
-  const fork = species.fork, h = species.tailHeight, len = Math.max(0.1, h * 0.9);
   // The caudal fin is drawn about its own root, so the tail group can swing about the joint with the body instead of about the middle of the fish.
-  const tailShape: [number, number][] = [[0, 0.012], [-len * 0.55, h * 0.62], [-len, h], [-len * 0.86, h * 0.45], [-len * 0.72 + fork, 0], [-len * 0.86, -h * 0.45], [-len, -h], [-len * 0.55, -h * 0.62], [0, -0.012]];
-  const tailMesh = new THREE.Mesh(finGeometry(tailShape, 'back', 0), fins);
-  tail.position.z = tailRoot; tail.add(tailMesh);
+  const tailMesh = new THREE.Mesh(finGeometry(caudalPolygon(species), 'back', 0), fins);
+  tail.position.z = tailRoot + 0.012; tail.add(tailMesh);
   const addFin = (group: THREE.Group, polygon: [number, number][], offset: number) => { const mesh = new THREE.Mesh(finGeometry(polygon, 'up', offset), fins); group.add(mesh); };
   for (const fin of species.dorsal) {
     const group = fin.s0 + 0.01 < SEAM ? front : rear;
     addFin(group, dorsalPolygon(species, fin), group === rear ? rearOffset : 0);
   }
   addFin(rear, dorsalPolygon(species, species.anal, -1), rearOffset);
-  // Paired fins hinge near the body: pectoral behind the gill, pelvic beneath.
+  // Paired fins: the pectorals hinge low behind the gill cover and sweep back and out; the pelvics sit on the belly.
+  const size = species.pectoral * 1.25, pelvicAt = species.pelvic ?? 0.44;
   for (const side of [-1, 1]) {
     const hinge = new THREE.Group(); hinge.name = side < 0 ? 'pectoralL' : 'pectoralR';
-    const { rx, ry } = bodyAt(species, 0.2);
-    hinge.position.set(side * rx * 0.9, -ry * 0.35, zAt(0.2)); hinge.userData.side = side;
-    const size = species.pectoral;
-    const geometry = finGeometry([[0, 0], [-size * 0.55, size * 0.45], [-size * 1.1, size * 0.15], [-size * 0.9, -size * 0.05], [-size * 0.2, -size * 0.12]], 'back', 0);
-    const mesh = new THREE.Mesh(geometry, fins); mesh.rotation.x = side * 0.9; hinge.add(mesh); hinge.rotation.y = side * 0.45; front.add(hinge);
-    const pelvic = new THREE.Mesh(finGeometry([[0, 0], [-size * 0.5, -size * 0.55], [-size * 0.8, -size * 0.1]], 'back', 0), fins);
-    const { rx: px, ry: py } = bodyAt(species, 0.38);
-    pelvic.position.set(side * px * 0.6, -py * 0.85, zAt(0.38)); pelvic.rotation.x = side * 0.7; front.add(pelvic);
+    const at = 0.23, { rx, ry, yc } = bodyAt(species, at);
+    hinge.position.set(side * rx * 0.82, yc - ry * 0.55, zAt(at)); hinge.userData.side = side;
+    const outline: [number, number][] = [[0, 0.004], ...curve([0, 0.004], [-size * 0.5, size * 0.42], [-size * 1.05, size * 0.12], 6), ...curve([-size * 1.05, size * 0.12], [-size * 0.85, -size * 0.12], [-size * 0.15, -size * 0.1], 5), [0, -0.004]];
+    const mesh = new THREE.Mesh(finGeometry(outline, 'back', 0), fins); mesh.rotation.x = side * 0.95; hinge.add(mesh); hinge.rotation.y = side * 0.5; front.add(hinge);
+    const pelvicSize = species.pectoral * 0.95, { rx: px, ry: py, yc: pc } = bodyAt(species, pelvicAt);
+    const pelvicOutline: [number, number][] = [[0, 0.004], ...curve([0, 0.004], [-pelvicSize * 0.45, -pelvicSize * 0.5], [-pelvicSize * 0.95, -pelvicSize * 0.3], 5), ...curve([-pelvicSize * 0.95, -pelvicSize * 0.3], [-pelvicSize * 0.6, -pelvicSize * 0.05], [-pelvicSize * 0.1, -0.004], 4)];
+    const pelvic = new THREE.Mesh(finGeometry(pelvicOutline, 'back', 0), fins);
+    pelvic.position.set(side * px * 0.45, pc - py * 0.9, zAt(pelvicAt)); pelvic.rotation.set(side * 0.55, side * 0.15, 0);
+    (pelvicAt + 0.02 < SEAM ? front : rear).add(pelvic);
+    if (pelvicAt + 0.02 >= SEAM) pelvic.position.z -= rearOffset;
   }
-  // Eyes.
-  const { rx: ex, ry: ey } = bodyAt(species, 0.075);
+  // Eyes: flattened against the head, set high and forward, with a domed pupil.
+  const eyeAt = species.eyeAt ?? 0.085, { rx: ex, ry: ey, yc: eyc } = bodyAt(species, eyeAt);
+  const eyeMaterial = new THREE.MeshStandardMaterial({ color: species.eye, roughness: 0.25 }), pupilMaterial = new THREE.MeshStandardMaterial({ color: '#080806', roughness: 0.05, metalness: 0.2 });
   for (const side of [-1, 1]) {
-    const radius = 0.016 + species.depth * 0.05;
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(radius, 14, 12), new THREE.MeshStandardMaterial({ color: species.eye, roughness: 0.25 }));
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.58, 12, 10), new THREE.MeshStandardMaterial({ color: '#080806', roughness: 0.1 }));
-    pupil.position.x = side * radius * 0.5;
-    eye.position.set(side * ex * 0.93, ey * 0.2, zAt(0.075)); eye.add(pupil); front.add(eye);
+    const radius = (species.eyeSize ?? 1) * (0.02 + species.depth * 0.06);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(radius, 16, 12), eyeMaterial);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.56, 14, 10), pupilMaterial);
+    eye.scale.x = 0.5; pupil.position.x = side * radius * 0.62;
+    const height = 0.28;
+    eye.position.set(side * ex * Math.sqrt(1 - height * height) * 0.93, eyc + ey * height, zAt(eyeAt)); eye.add(pupil); front.add(eye);
   }
-  // Barbels on the carp.
-  if (kind === 'carp') for (const side of [-1, 1]) {
-    const barbel = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0065, 0.05, 6), new THREE.MeshStandardMaterial({ color: '#c09a4c', roughness: 0.7 }));
-    barbel.rotation.set(Math.PI / 2 + 0.4, 0, side * 0.4); barbel.position.set(side * 0.03, -0.03, 0.49); front.add(barbel);
+  // The mouth: a dark lip line round the front of the snout, slightly below the eye line, running back along each cheek.
+  {
+    const nose = noseLength(species), tip = bodyAt(species, 0), gape = species.mouth ?? 0.055, drop = -0.22, path: THREE.Vector3[] = [];
+    const at = (side: number, s: number) => { const { rx, ry, yc } = bodyAt(species, s); return new THREE.Vector3(side * rx * Math.sqrt(1 - drop * drop) * 1.0, yc + ry * drop, zAt(s)); };
+    for (const side of [-1, 1]) {
+      const run: THREE.Vector3[] = [];
+      for (let index = 4; index >= 1; index--) run.push(at(side, gape * index / 4));
+      for (let index = 0; index <= 4; index++) {
+        const angle = index / 5 * Math.PI / 2, scale = Math.cos(angle);
+        run.push(new THREE.Vector3(side * tip.rx * Math.sqrt(1 - drop * drop) * scale, tip.yc + tip.ry * drop * scale, zAt(0) + nose * Math.sin(angle)));
+      }
+      if (side < 0) path.push(...run); else path.push(...run.reverse());
+    }
+    const lips = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path), 40, 0.0035 + species.depth * 0.01, 5, false), new THREE.MeshStandardMaterial({ color: '#1c1a14', roughness: 0.6 }));
+    lips.name = 'mouth'; front.add(lips);
+  }
+  // Barbels on the carp and the tench.
+  if (kind === 'carp' || kind === 'tench') for (const side of [-1, 1]) {
+    const tip = bodyAt(species, 0.02);
+    const barbel = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.006, 0.045, 6), new THREE.MeshStandardMaterial({ color: kind === 'carp' ? '#c09a4c' : '#6a6a32', roughness: 0.7 }));
+    barbel.rotation.set(Math.PI / 2 + 0.6, 0, side * 0.5); barbel.position.set(side * tip.rx * 0.9, tip.yc - tip.ry * 0.45, zAt(0.02)); front.add(barbel);
   }
   fish.traverse(object => { if ((object as THREE.Mesh).isMesh) object.castShadow = false; });
   return fish;

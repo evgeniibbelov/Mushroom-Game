@@ -65,7 +65,9 @@ export function blocksWalker(x: number, z: number): boolean { return lakeWaterDe
 export function hillRise(x: number, z: number): number {
   if (x > 60 || z > -96) return 0;
   const west = 1 - smooth(x - basin.x0, 4, 70), north = (1 - smooth(z - basin.z0, 4, 70)) * (1 - smooth(x, -20, 44));
-  const weight = 1 - (1 - west) * (1 - north), south = 1 - smooth(z, -170, -112);
+  // The hills' south end, facing the forest square, is a ragged front of spurs and bays, not one even ramp across the basin.
+  const front = z + 14 * Math.sin(x * 0.047 + 1.2) + 9 * noise(x * 0.05 + 2, z * 0.05 - 6);
+  const weight = 1 - (1 - west) * (1 - north), south = (1 - smooth(front, -172, -116)) * (1 - smooth(z, -124, -102));
   if (weight <= 0 || south <= 0) return 0;
   const shore = shoreDistance(x, z), away = shore > 900 ? 1 : smooth(shore, 9, 44);
   const height = 21 * (0.72 + 0.28 * noise(x * 0.035 + 3, z * 0.035)) + 2.6 * noise(x * 0.13, z * 0.13 + 4);
@@ -74,7 +76,8 @@ export function hillRise(x: number, z: number): number {
 
 /** The ground around the lake: the shore slopes under the water, a beach climbs out of it, and the rolling forest ground takes over a few dozen metres inland. */
 export function lakeGround(x: number, z: number, natural: number): number {
-  if (x > 64 || z > -90 || x < -125 || z < -345) return natural;
+  // The hills run on past the west and north walls, under the land beyond the world's edge.
+  if (x > 64 || z > -90 || x < -210 || z < -425) return natural;
   const distance = shoreDistance(x, z);
   let height = natural;
   if (distance < 0) height = lakeLevel - bedDepth(-distance);

@@ -62,7 +62,8 @@ describe('voices', () => {
   // Piglets squeal with the boar recording, played higher.
   const synthesised = [...Object.keys(savannaVoiceProxy), 'tortoise', 'pond-turtle', 'beaver', 'frog', 'grass-snake', 'smooth-snake', 'adder', 'boar-piglet', 'hedgehog', 'hedgehog-juvenile', 'argali', 'argali-lamb', 'lynx', 'lynx-kitten', 'snow-leopard', 'whip-snake', 'sand-boa', 'cobra', 'sand-viper', 'halys', 'monitor', 'agama', 'tarantula', 'suslik', ...lakesideKinds];
   for (const kind of Object.keys(animalRules) as AnimalKind[]) {
-    if (isSlug(kind) || isFearless(kind) || kind === 'osprey') continue;
+    // Crayfish are silent: they threaten with their claws instead.
+    if (isSlug(kind) || isFearless(kind) || kind === 'osprey' || kind === 'crayfish') continue;
     it(`${kind} has a voice and gives exactly three warning calls`, () => {
       expect(kind in animalRecordings || synthesised.includes(kind)).toBe(true);
       const animal: AnimalInstance = { kind, mesh: new THREE.Group(), mood: 'idle', direction: new THREE.Vector3(), phase: 0, home: new THREE.Vector3() };

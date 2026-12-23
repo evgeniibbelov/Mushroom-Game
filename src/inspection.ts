@@ -76,7 +76,7 @@ export class InspectionController {
       },
     };
     for (const specimen of this.collection.specimens) {
-      const mesh = createMushroom(specimen.kind, specimen.young);
+      const mesh = createMushroom(specimen.kind, specimen.young, specimen.age, specimen.straight);
       mesh.scale.setScalar(0.7 * specimen.scale);
       orientMushroom(mesh, specimen);
       mesh.position.copy(specimen.position);
@@ -273,7 +273,7 @@ export class InspectionController {
     this.hand.visible = true;
     this.hand.position.copy(approachStart);
     this.heldDisplay.clear();
-    const held = createMushroom(specimen.kind, specimen.young);
+    const held = createMushroom(specimen.kind, specimen.young, specimen.age, specimen.straight);
     const heldScale = specimen.young ? baseHeldScale * 0.72 : baseHeldScale;
     if (specimen.eaten) biteMushroom(held, specimen.eaten, specimen.id);
     // Each finger closes on the stem thickness at its own height; the hand also backs off from the cap.
@@ -396,7 +396,7 @@ export class InspectionController {
   private addBasketContents(): void {
     for (const child of [...this.basketView.children]) if (child.userData.basketSpecimen) this.basketView.remove(child);
     [...this.collection.basket].slice(-8).forEach((id, index) => {
-      const mushroom = createMushroom(this.collection.specimens[id].kind, this.collection.specimens[id].young);
+      const mushroom = createMushroom(this.collection.specimens[id].kind, this.collection.specimens[id].young, this.collection.specimens[id].age, this.collection.specimens[id].straight);
       mushroom.scale.setScalar(0.25);
       mushroom.position.set((index % 3 - 1) * 0.08, 0.015 + Math.floor(index / 3) * 0.012, (Math.floor(index / 3) - 1) * 0.055);
       mushroom.rotation.set(0.4, index * 1.4, -0.3);
@@ -519,7 +519,7 @@ export class InspectionController {
     this.meshes.clear();
     this.collection.reset(this.world.spawns());
     for (const specimen of this.collection.specimens) {
-      const mesh = createMushroom(specimen.kind, specimen.young); mesh.scale.setScalar(0.7 * specimen.scale); mesh.userData.specimenId = specimen.id;
+      const mesh = createMushroom(specimen.kind, specimen.young, specimen.age, specimen.straight); mesh.scale.setScalar(0.7 * specimen.scale); mesh.userData.specimenId = specimen.id;
       this.meshes.set(specimen.id, mesh); this.world.scene.add(mesh);
     }
     this.mode = 'walking';

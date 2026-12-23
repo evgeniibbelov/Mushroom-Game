@@ -38,6 +38,8 @@ export interface Spec {
   yaw?: number; shiftX?: number;
   /** Vertices matching this test belong wholly to the head (horns, ears). */
   headOnly?: (x: number, y: number, z: number) => boolean;
+  /** Vertices matching this test are skinned to the leg bones only (a bird's long toes, which the body's broad weight would otherwise drag about). */
+  limbOnly?: (x: number, y: number, z: number) => boolean;
   /** Vertices matching this test belong wholly to the tail (a hanging tail that would otherwise be dragged along by the hind legs). */
   tailOnly?: (x: number, y: number, z: number) => boolean;
   /** Ears that can twitch: the base of the right ear (the left is its mirror), how far above the base the ear is fully free, and which vertices are ear. */
@@ -242,6 +244,7 @@ export function buildSkinned(spec: Spec, source: PhotoSource, size: number, opti
   const indices = new Uint16Array(position.count * 4), weights = new Float32Array(position.count * 4);
   const point = new THREE.Vector3(), scratch = new THREE.Vector3(), scored: { index: number; weight: number }[] = [];
   const headIndex = bones.indexOf(head), jawIndex = bones.indexOf(jaw), bodyIndex = bones.indexOf(body);
+  const legBones = new Set(legs.flatMap(leg => [leg.hip, leg.lower, leg.foot]));
   for (let i = 0; i < position.count; i++) {
     point.fromBufferAttribute(position, i);
     // The chin: below the lip line and in front of the cheek, it follows the jaw bone.
@@ -260,6 +263,16 @@ export function buildSkinned(spec: Spec, source: PhotoSource, size: number, opti
     }
     if (spec.tailOnly?.(point.x / k, point.y / k, point.z / k)) {
       indices[i * 4] = bones.indexOf(tail); weights[i * 4] = 1; continue;
+    }
+    if (spec.limbOnly?.(point.x / k, point.y / k, point.z / k)) {
+      // Wholly the nearest leg bone: far from every capsule (a long toe), the Gaussian weights would round to nothing.
+      let best = bodyIndex, nearest = Infinity;
+      for (const capsule of capsules) {
+        if (!legBones.has(capsule.bone)) continue;
+        const distance = segmentDistance(point, capsule.a, capsule.b, scratch);
+        if (distance < nearest) { nearest = distance; best = bones.indexOf(capsule.bone); }
+      }
+      indices[i * 4] = best; weights[i * 4] = 1; continue;
     }
     scored.length = 0;
     for (const capsule of capsules) {

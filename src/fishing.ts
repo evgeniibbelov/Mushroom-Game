@@ -122,6 +122,10 @@ export class Rod {
   /** Set once a fish is landed, for the caller to take. */
   landed: FishCatch | null = null;
   reelHeld = false;
+  /** Where the line comes from now: the walker in the boat, kept up to date by the caller as the boat moves. */
+  anchor = { x: 0, z: 0 };
+  /** How much line is out, in metres: the float or lure can drift no farther from the anchor, so a rowing boat drags it along. */
+  lineLength = 0;
   private origin = { x: 0, y: 0, z: 0 };
   private wait = 0;
   private slack = 0;
@@ -151,7 +155,8 @@ export class Rod {
     const reach = direction.y < -0.03 ? Math.min(maxReach, Math.max(minReach, (from.y - lakeLevel) / -direction.y * flat)) : maxReach * 0.55;
     const x = from.x + direction.x / flat * reach, z = from.z + direction.z / flat * reach;
     if (lakeWaterDepth(x, z) < 0.5) { this.say('Cast out over the water'); return false; }
-    this.origin = { ...from }; this.bobber = { x, y: lakeLevel, z }; this.state = 'casting'; this.clock = 0;
+    this.origin = { ...from }; this.anchor = { x: from.x, z: from.z }; this.bobber = { x, y: lakeLevel, z }; this.state = 'casting'; this.clock = 0;
+    this.lineLength = Math.hypot(x - from.x, z - from.z);
     return true;
   }
   /** The bobber's position while it flies. */
@@ -182,22 +187,27 @@ export class Rod {
     } else if (this.state === 'waiting') {
       this.clock += delta; this.nibble -= delta;
       if (this.tackle === 'spinning') {
-        // The lure is drawn slowly back toward the boat; a hungry predator takes it on the way.
-        const dx = this.origin.x - this.bobber.x, dz = this.origin.z - this.bobber.z, distance = Math.hypot(dx, dz), step = (this.reelHeld ? lureFastSpeed : lureSpeed) * delta;
-        this.bobber.x += dx / (distance || 1) * step; this.bobber.z += dz / (distance || 1) * step;
+        // The lure is drawn slowly back toward the boat (where it is now, not where the cast was made); a hungry predator takes it on the way.
+        // Rowing on past it drags it along behind on the line that is out.
+        this.lineLength = Math.max(0, Math.min(this.lineLength, Math.hypot(this.anchor.x - this.bobber.x, this.anchor.z - this.bobber.z)) - (this.reelHeld ? lureFastSpeed : lureSpeed) * delta);
+        this.tether();
+        const distance = Math.hypot(this.anchor.x - this.bobber.x, this.anchor.z - this.bobber.z);
         this.trail -= delta; if (this.trail <= 0) { this.trail = 0.55; this.host.ripple(this.bobber.x, this.bobber.z, 0.3); }
         if (this.fish && this.clock >= this.wait) { this.state = 'bite'; this.clock = 0; this.host.splash(this.bobber.x, lakeLevel, this.bobber.z, 0.9); this.host.ripple(this.bobber.x, this.bobber.z, 1.4); this.say('A strike! Click now to set the hook'); }
         else if (distance < 3.2 || lakeWaterDepth(this.bobber.x, this.bobber.z) < 0.4) { this.state = 'ready'; this.fish = null; this.say('The lure is back. Click to cast again'); }
         return;
       }
+      // A float left out while the boat rows away is towed along behind it; into the shallows, and it is lifted out.
+      if (this.tether() && lakeWaterDepth(this.bobber.x, this.bobber.z) < 0.3) { this.state = 'ready'; this.fish = null; this.say('Click to cast the line'); return; }
       if (this.fish && this.nibble <= 0) { this.nibble = 1.2 + random() * 2; this.host.ripple(this.bobber.x, this.bobber.z, 0.35); }
       if (this.fish && this.clock >= this.wait) { this.state = 'bite'; this.clock = 0; this.host.splash(this.bobber.x, lakeLevel, this.bobber.z, 0.4); this.host.ripple(this.bobber.x, this.bobber.z, 1.0); this.say('A bite! Click now'); }
       else if (!this.fish && this.clock >= this.wait) { this.state = 'ready'; this.fish = null; this.say('Click to cast the line'); }
     } else if (this.state === 'bite') {
-      this.clock += delta;
+      this.clock += delta; this.tether();
       if (Math.floor(this.clock * 6) !== Math.floor((this.clock - delta) * 6)) this.host.ripple(this.bobber.x, this.bobber.z, 0.5);
       if (this.clock >= (this.tackle === 'spinning' ? spinBiteWindow : biteWindow)) { this.state = 'ready'; this.fish = null; this.say('It got away. Click to cast again'); }
     } else if (this.state === 'reeling' && this.fish) {
+      this.tether();
       const fight = fightSeconds(this.fish);
       this.run -= delta;
       if (this.run <= 0 && random() < delta * 0.5) this.run = 0.5 + random() * 0.6;
@@ -218,6 +228,13 @@ export class Rod {
       this.clock += delta;
       if (this.clock >= dropSeconds && this.fish) { this.landed = this.fish; this.fish = null; this.state = 'ready'; this.say('Click to cast the line'); }
     }
+  }
+  /** Keeps the float or lure within the line that is out: pulled toward the anchor if the boat has moved away. True if it was pulled. */
+  private tether(): boolean {
+    const dx = this.bobber.x - this.anchor.x, dz = this.bobber.z - this.anchor.z, distance = Math.hypot(dx, dz);
+    if (distance <= this.lineLength || distance < 1e-6) return false;
+    this.bobber.x = this.anchor.x + dx / distance * this.lineLength; this.bobber.z = this.anchor.z + dz / distance * this.lineLength;
+    return true;
   }
   /** Takes the landed fish, if one has just been brought aboard. */
   collect(): FishCatch | null { const fish = this.landed; this.landed = null; return fish; }

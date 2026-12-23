@@ -1,0 +1,24 @@
+<!DOCTYPE html><html><body style="margin:0;background:#9ab"><script type="module">
+// Dev preview: the bee tree's hollow seen from the lookout distance through binoculars. ?zoom=8&dist=12&t=20 ; window.shot(seconds) steps the bees.
+import * as THREE from 'three';
+import { BeeTree } from '/src/beetree.ts';
+const q = new URLSearchParams(location.search);
+const W = +(q.get('w') ?? 900), H = +(q.get('h') ?? 650);
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H); document.body.appendChild(r.domElement);
+r.toneMapping = THREE.ACESFilmicToneMapping;
+const s = new THREE.Scene(); s.background = new THREE.Color('#a9b8b4'); s.fog = new THREE.Fog('#a9b8b4', 30, 160);
+s.add(new THREE.HemisphereLight('#dfe8ee', '#5a5040', 1.1)); const d = new THREE.DirectionalLight('#fff4e0', 1.4); d.position.set(-6, 14, 10); s.add(d);
+let seed = 7; const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const dist = +(q.get('dist') ?? 12), hollow = 9;
+const view = new THREE.Vector3(0, hollow + 2.05, dist);
+const site = { x: 0, y: 0, z: 0, facing: Math.PI / 2, height: 13, hollow, trunkRadius: 0.85, view };
+const tree = new BeeTree(s, site, { ground: () => 0, flower: rnd => ({ x: (rnd() - 0.5) * 60, z: 20 + rnd() * 30 }) }, random, q.get('crown') === '0' ? undefined : []);
+const cam = new THREE.PerspectiveCamera(60 / +(q.get('zoom') ?? 8), W / H, 0.05, 400);
+const aim = new THREE.Vector3(+(q.get('ax') ?? 0), hollow + +(q.get('ay') ?? 0), 0.6);
+cam.position.copy(view).add(new THREE.Vector3(+(q.get('cx') ?? 0), +(q.get('cy') ?? 0), 0)); cam.lookAt(aim);
+window.tree = tree; window.cam = cam;
+window.step = (seconds, dt = 1 / 30) => { for (let t = 0; t < seconds; t += dt) tree.update(dt, cam.position); r.render(s, cam); };
+window.step(+(q.get('t') ?? 10));
+if (q.get('aq')) { cam.lookAt(tree.bees[tree.queenIndex].position); r.render(s, cam); }
+window.ready = true;
+</script></body></html>

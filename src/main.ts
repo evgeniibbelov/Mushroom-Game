@@ -205,6 +205,8 @@ function enterBinoculars(): void {
 	player.clearInput(); hideAnimalName();
 	binoView.show(binoView.zoom);
 	applyBinocularZoom();
+	// Raised to the eye, they always start on the bees' hollow; from there the walker looks wherever they like.
+	if (world.beeTree) player.aimAt(world.beeTree.entranceWorld(new THREE.Vector3()), Infinity);
 	if (world.binoculars) world.binoculars.visible = false;   // they are in the walker's hands now
 	world.setTowerSeeThrough(true);
 	document.body.dataset.binoculars = 'on'; binoKey = ''; binoMisses = 0; binoClock = 1;

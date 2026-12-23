@@ -25,7 +25,7 @@ export interface BeeField { ground: (x: number, z: number) => number; /** A plac
 const TAU = Math.PI * 2;
 export const beeRange = 110;
 const reserves = 130, ballSize = 114, porterCount = 15;
-const flyers = 72, fanners = 6, guards = 5, crawlers = 120, courtiers = 8, drones = 6, queens = 1;
+const flyers = 72, fanners = 6, guards = 5, crawlers = 440, courtiers = 10, drones = 6, queens = 1;
 
 // --- Textures ---------------------------------------------------------------------------------------------------
 
@@ -51,55 +51,130 @@ function barkTexture(): THREE.CanvasTexture | null {
   return texture;
 }
 
-/** A hexagonal wax comb face: capped and open honey on top, a band of pollen, brood in the middle (eggs, curled white larvae in open cells, brown-capped pupae), empty cells at the bottom. */
-function combTexture(seed: number): THREE.CanvasTexture | null {
-  const made = canvasOf(768, 960); if (!made) return null;
-  const { canvas, c } = made, random = rng(seed), cell = 22, rowHeight = cell * 0.866;
-  c.fillStyle = '#c9a24a'; c.fillRect(0, 0, 768, 960);
-  for (let row = 0; row * rowHeight < 990; row++) {
-    for (let col = 0; col * cell * 2 < 840; col++) {
-      const x = col * cell * 2 + (row % 2 ? cell : 0), y = row * rowHeight + cell * 0.6, v = y / 960;
-      const noise = random();
-      let fill: string, rim = 'rgba(110,72,18,0.75)', kind = 'plain';
-      if (v < 0.07) fill = '#e8dca8';                                        // the wax at the roof
-      else if (v < 0.36) fill = noise < 0.58 ? '#eadfae' : noise < 0.85 ? '#e39a14' : '#f0b030';   // capped honey (pale) and open honey (amber)
-      else if (v < 0.46) fill = noise < 0.3 ? '#e8a020' : noise < 0.55 ? '#c4651a' : noise < 0.8 ? '#e8d048' : '#7a5a2a';  // pollen stores
-      else if (v < 0.84) {
-        // The brood nest: a solid patch of capped brood round a core of larvae and eggs, thinning at the edges.
-        const centre = Math.hypot((x - 384) / 330, (v - 0.62) / 0.26), edge = noise + centre * 0.55;
-        if (edge < 0.55) { fill = '#b79258'; kind = 'capped'; }
-        else if (edge < 0.9) { fill = '#d8c488'; kind = 'larva'; }
-        else if (edge < 1.1) { fill = '#cdb272'; kind = 'egg'; }
-        else fill = '#9c7a3a';
+/** Pixels of comb texture per metre of slab, and the circumradius of a worker cell in pixels: cells about 1.8 cm across the flats, a little under half a bee's length, as in life. */
+const combPixels = 768, cellRadius = 8;
+type CellKind = 'roof' | 'capHoney' | 'openHoney' | 'pollen' | 'capped' | 'larva' | 'egg' | 'emptyBrood' | 'empty';
+/**
+ * What fills a cell at height `v` (0 under the roof, 1 at the lower edge) and `x` (0 the back of the slab, 1 its front, by the opening), as in a wild nest:
+ * an arc of capped and open honey under the roof, a band of bee bread below it, and the brood nest near the entrance: capped pupae in the middle,
+ * ringed by larvae, then eggs, then pollen; old empty brood cells at the bottom.
+ */
+function cellAt(v: number, x: number, noise: number): CellKind {
+  if (v < 0.05) return 'roof';
+  if (v < 0.33) return noise < 0.64 ? 'capHoney' : 'openHoney';
+  if (v < 0.43) return noise < 0.86 ? 'pollen' : 'openHoney';
+  if (v < 0.87) {
+    const centre = Math.hypot((x - 0.7) / 0.5, (v - 0.65) / 0.23), edge = noise * 0.55 + centre * 0.8;
+    return edge < 0.66 ? 'capped' : edge < 0.95 ? 'larva' : edge < 1.1 ? 'egg' : edge < 1.22 ? 'pollen' : 'emptyBrood';
+  }
+  return 'empty';
+}
+const pollenColours = ['#e8a020', '#c4651a', '#e6cf48', '#9a7a2a', '#d88a3a', '#b8a838', '#a0522a'];
+/** Wall and cell colours of each kind, and the height of what lies in the cell for the bump map (the cell walls stand at 1). */
+const cellLook: Record<CellKind, { wall: string; inside: string; height: number }> = {
+  roof: { wall: '#f4e9c0', inside: '#e2cf92', height: 0.62 },
+  capHoney: { wall: '#e2cf90', inside: '#f2e6b8', height: 0.9 },
+  openHoney: { wall: '#f0d688', inside: '#d98a12', height: 0.5 },
+  pollen: { wall: '#e6cc84', inside: '#e8a020', height: 0.55 },
+  capped: { wall: '#a87a3c', inside: '#c39552', height: 0.86 },
+  larva: { wall: '#c8a660', inside: '#4a2e10', height: 0.16 },
+  egg: { wall: '#c8a660', inside: '#432a0e', height: 0.1 },
+  emptyBrood: { wall: '#a07436', inside: '#4e3214', height: 0.08 },
+  empty: { wall: '#bc9250', inside: '#5e4018', height: 0.1 },
+};
+const hexPath = (c: CanvasRenderingContext2D, x: number, y: number, r: number) => {
+  c.beginPath();
+  for (let k = 0; k < 6; k++) { const a = k * TAU / 6 + TAU / 12, px = x + Math.cos(a) * r, py = y + Math.sin(a) * r; if (k) c.lineTo(px, py); else c.moveTo(px, py); }
+  c.closePath();
+};
+const grey = (h: number) => { const g = Math.round(THREE.MathUtils.clamp(h, 0, 1) * 255); return `rgb(${g},${g},${g})`; };
+
+/**
+ * The textures of one comb slab `width` x `height` metres: the face (a true hexagonal grid of cells, pointy-topped as bees build them, each with
+ * its pale wax wall and its contents) with a bump map that sinks the open cells and domes the cappings; and the edge, where the comb is seen
+ * end-on: the midrib down the middle and the cells as short tubes running out from it to both faces, filled or capped like the face beside them.
+ */
+function combTextures(seed: number, width: number, height: number): { face: THREE.CanvasTexture; faceBump: THREE.CanvasTexture; edge: THREE.CanvasTexture; edgeBump: THREE.CanvasTexture } | null {
+  const w = Math.round(width * combPixels), h = Math.round(height * combPixels);
+  const made = canvasOf(w, h), bumped = canvasOf(w, h), edged = canvasOf(64, h), edgeBumped = canvasOf(64, h);
+  if (!made || !bumped || !edged || !edgeBumped) return null;
+  const { c } = made, b = bumped.c, random = rng(seed), r = cellRadius, across = Math.sqrt(3) * r, rowStep = 1.5 * r;
+  const age = 0.12 + random() * 0.22;   // older combs are darker: brood leaves cocoons in the cells
+  c.fillStyle = '#c9a65a'; c.fillRect(0, 0, w, h); b.fillStyle = grey(1); b.fillRect(0, 0, w, h);
+  for (let row = -1; row * rowStep < h + r; row++) {
+    for (let col = -1; col * across < w + across; col++) {
+      const x = col * across + (row & 1 ? across / 2 : 0) + (random() - 0.5) * 0.7, y = row * rowStep + (random() - 0.5) * 0.7;
+      const kind = cellAt(y / h, x / w, random()), look = cellLook[kind], inner = r * 0.8;
+      hexPath(c, x, y, r + 0.3); c.fillStyle = look.wall; c.fill();
+      hexPath(b, x, y, r + 0.3); b.fillStyle = grey(1); b.fill();
+      hexPath(c, x, y, inner);
+      if (kind === 'capHoney' || kind === 'capped') {
+        // A wax capping: flat and pale over honey; domed, porous and tan over a pupa.
+        const dome = c.createRadialGradient(x - 1.5, y - 1.5, 0.5, x, y, inner);
+        if (kind === 'capHoney') { dome.addColorStop(0, '#f8eecb'); dome.addColorStop(1, '#e4d29a'); }
+        else { dome.addColorStop(0, '#d2a462'); dome.addColorStop(0.7, '#b8884a'); dome.addColorStop(1, '#8e6430'); }
+        c.fillStyle = dome; c.fill();
+        if (kind === 'capped') { c.fillStyle = 'rgba(70,44,16,0.7)'; c.beginPath(); c.arc(x + (random() - 0.5) * 1.5, y + (random() - 0.5) * 1.5, 0.9, 0, TAU); c.fill(); }
+        const bump = b.createRadialGradient(x, y, 0, x, y, inner); bump.addColorStop(0, grey(look.height + 0.08)); bump.addColorStop(1, grey(look.height - 0.08));
+        hexPath(b, x, y, inner); b.fillStyle = bump; b.fill();
+        continue;
       }
-      else fill = noise < 0.6 ? '#7a5a22' : '#a8802c';                       // empty cells
-      c.fillStyle = fill; c.strokeStyle = rim; c.lineWidth = 2.5;
-      c.beginPath();
-      for (let k = 0; k < 6; k++) { const a = k * TAU / 6 + TAU / 12, px = x + Math.cos(a) * cell * 0.98, py = y + Math.sin(a) * cell * 0.98; if (k) c.lineTo(px, py); else c.moveTo(px, py); }
-      c.closePath(); c.fill(); c.stroke();
-      if (v > 0.07 && v < 0.36 && noise >= 0.58) { c.fillStyle = 'rgba(255,240,170,0.55)'; c.beginPath(); c.arc(x - 4, y - 4, 5, 0, TAU); c.fill(); }
-      if (kind === 'capped') {
-        // A porous, slightly domed brown cap with a small pore in the middle.
-        c.fillStyle = 'rgba(120,84,40,0.55)'; c.beginPath(); c.arc(x, y, cell * 0.62, 0, TAU); c.fill();
-        c.fillStyle = 'rgba(55,36,14,0.8)'; c.beginPath(); c.arc(x + (random() - 0.5) * 2, y + (random() - 0.5) * 2, 1.8, 0, TAU); c.fill();
+      // An open cell: a tube going down into the comb, darker towards its upper wall (the cells tilt upwards a little and the light comes from the opening).
+      const fill = kind === 'pollen' ? pollenColours[Math.floor(random() * pollenColours.length)] : look.inside;
+      const deep = c.createLinearGradient(x, y - inner, x, y + inner);
+      deep.addColorStop(0, `rgba(30,18,6,0.55)`); deep.addColorStop(0.45, fill); deep.addColorStop(1, fill);
+      c.fillStyle = fill; c.fill(); c.fillStyle = deep; c.fill();
+      hexPath(b, x, y, inner); b.fillStyle = grey(look.height); b.fill();
+      if (kind === 'openHoney') {
+        // Nectar ripening into honey: a glossy meniscus with a bright glint.
+        c.fillStyle = 'rgba(255,214,110,0.55)'; c.beginPath(); c.ellipse(x, y + 1, inner * 0.7, inner * 0.55, 0, 0, TAU); c.fill();
+        c.fillStyle = 'rgba(255,250,220,0.85)'; c.beginPath(); c.arc(x - 1.6, y - 1.2, 1.3, 0, TAU); c.fill();
+      } else if (kind === 'pollen') {
+        for (let k = 0; k < 3; k++) { c.fillStyle = `rgba(${random() < 0.5 ? '255,230,150' : '90,50,10'},0.35)`; c.fillRect(x + (random() - 0.5) * inner, y + (random() - 0.5) * inner, 1.2, 1.2); }
       } else if (kind === 'larva') {
-        // A fat white grub curled into a C at the bottom of the open cell, lying in a pale pool of royal-jelly-like food.
-        c.fillStyle = 'rgba(70,48,18,0.55)'; c.beginPath(); c.arc(x, y, cell * 0.68, 0, TAU); c.fill();
-        c.strokeStyle = '#f6f1e2'; c.lineWidth = 6.5; c.lineCap = 'round'; c.beginPath(); c.arc(x, y, cell * 0.34, 0.5 + random() * 3, 0.5 + random() * 3 + 4.4); c.stroke();
-        c.strokeStyle = 'rgba(190,175,130,0.6)'; c.lineWidth = 1; c.beginPath(); c.arc(x, y, cell * 0.34, 0.9, 4.6); c.stroke();
+        // A fat, pearly larva curled into a C in a little milky food.
+        const start = random() * TAU, curl = 0.35 + random() * 0.5;
+        c.fillStyle = 'rgba(230,222,190,0.5)'; c.beginPath(); c.arc(x, y, inner * 0.62, 0, TAU); c.fill();
+        c.strokeStyle = '#f8f4e6'; c.lineWidth = inner * 0.42 * curl + 1.2; c.lineCap = 'round'; c.beginPath(); c.arc(x, y, inner * 0.36, start, start + 3.6 + curl * 1.4); c.stroke();
+        b.strokeStyle = grey(0.42); b.lineWidth = c.lineWidth; b.lineCap = 'round'; b.beginPath(); b.arc(x, y, inner * 0.36, start, start + 3.6 + curl * 1.4); b.stroke();
       } else if (kind === 'egg') {
-        c.fillStyle = 'rgba(70,48,18,0.5)'; c.beginPath(); c.arc(x, y, cell * 0.62, 0, TAU); c.fill();
-        c.strokeStyle = '#f8f4e8'; c.lineWidth = 2.4; c.lineCap = 'round'; const a = random() * TAU; c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * cell * 0.42, y + Math.sin(a) * cell * 0.42); c.stroke();
+        // A tiny white egg standing on the bottom of the cell, seen almost end-on.
+        c.fillStyle = '#fbf8ee'; c.beginPath(); c.ellipse(x, y, 0.9, 2, random() * TAU, 0, TAU); c.fill();
       }
     }
   }
-  // A few larger, peanut-shaped queen cells hanging off the bottom edge of the brood patch.
-  for (let k = 0; k < 2; k++) {
-    const x = 220 + random() * 330, y = 840 + k * 40; c.fillStyle = '#b08848'; c.strokeStyle = 'rgba(80,52,16,0.8)'; c.lineWidth = 3;
-    c.beginPath(); c.ellipse(x, y, 17, 32, 0, 0, TAU); c.fill(); c.stroke(); c.fillStyle = 'rgba(70,48,18,0.5)'; for (let j = 0; j < 5; j++) { c.beginPath(); c.arc(x + (random() - 0.5) * 12, y + (random() - 0.5) * 40, 2, 0, TAU); c.fill(); }
+  // The age of the wax over everything, darker in the brood nest (cocoons), lightest in the new honey arc.
+  c.globalCompositeOperation = 'multiply';
+  const tan = (ctx: CanvasRenderingContext2D) => { const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#ffffff'); g.addColorStop(0.4, `rgb(255,${Math.round(250 - age * 60)},${Math.round(240 - age * 120)})`); g.addColorStop(1, `rgb(${Math.round(255 - age * 140)},${Math.round(235 - age * 170)},${Math.round(210 - age * 190)})`); return g; };
+  c.fillStyle = tan(c); c.fillRect(0, 0, w, h); c.globalCompositeOperation = 'source-over';
+
+  // The edge: x across the slab's thickness (0 and 64 are the two faces, 32 the midrib), y as on the face.
+  const e = edged.c, eb = edgeBumped.c;
+  e.fillStyle = '#ead89c'; e.fillRect(0, 0, 64, h); eb.fillStyle = grey(0.95); eb.fillRect(0, 0, 64, h);
+  for (const side of [-1, 1]) {
+    for (let row = side > 0 ? 0.5 : 0; row * rowStep < h + rowStep; row++) {
+      const y = row * rowStep, kind = cellAt(y / h, 0.97, random()), look = cellLook[kind], tilt = 2.2;
+      // One cell seen from the side: a tube from the midrib out to the face, tilted a little upwards, walls of wax above and below.
+      const x0 = 32 + side * 1.5, x1 = 32 + side * 31;
+      const poly = (ctx: CanvasRenderingContext2D, inset: number) => { ctx.beginPath(); ctx.moveTo(x0, y + inset); ctx.lineTo(x1, y + inset - tilt); ctx.lineTo(x1, y + rowStep - inset - tilt); ctx.lineTo(x0, y + rowStep - inset); ctx.closePath(); };
+      poly(e, 1.4);
+      const deep = e.createLinearGradient(x0, 0, x1, 0);
+      const fill = kind === 'pollen' ? pollenColours[Math.floor(random() * pollenColours.length)] : kind === 'capHoney' || kind === 'openHoney' ? '#d9921e' : kind === 'roof' ? '#e0c27a' : '#8a6230';
+      deep.addColorStop(0, '#7a5426'); deep.addColorStop(0.5, fill); deep.addColorStop(1, fill);
+      e.fillStyle = deep; e.fill();
+      poly(eb, 0.9); eb.fillStyle = grey(0.3); eb.fill();
+      const mid = y + rowStep / 2 - tilt / 2;
+      if (kind === 'openHoney' || kind === 'capHoney') { e.fillStyle = 'rgba(255,220,120,0.5)'; e.fillRect(Math.min(x0, x1) + 4, mid - 1.5, 22, 1.2); }
+      if (kind === 'larva') { e.fillStyle = 'rgba(244,238,220,0.75)'; e.beginPath(); e.ellipse(x0 + side * 5, mid, 3, rowStep * 0.25, 0, 0, TAU); e.fill(); }
+      if (kind === 'capped') { e.fillStyle = 'rgba(214,196,160,0.45)'; e.beginPath(); e.ellipse(32 + side * 16, mid, 9, rowStep * 0.2, 0, 0, TAU); e.fill(); }
+      if (kind === 'capHoney' || kind === 'capped') { e.fillStyle = kind === 'capped' ? '#b08048' : '#f2e6b8'; e.fillRect(side > 0 ? 60 : 0, y + 0.9 - tilt, 4, rowStep - 1.8); eb.fillStyle = grey(0.9); eb.fillRect(side > 0 ? 60 : 0, y + 0.9 - tilt, 4, rowStep - 1.8); }
+    }
   }
-  const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 8;
-  return texture;
+  e.fillStyle = '#d8bc78'; e.fillRect(31, 0, 2, h); eb.fillStyle = grey(1); eb.fillRect(31, 0, 2, h);   // the midrib
+  e.globalCompositeOperation = 'multiply'; e.fillStyle = tan(e); e.fillRect(0, 0, 64, h); e.globalCompositeOperation = 'source-over';
+
+  const texture = (canvas: HTMLCanvasElement, colour: boolean) => { const t = new THREE.CanvasTexture(canvas); if (colour) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+  return { face: texture(made.canvas, true), faceBump: texture(bumped.canvas, false), edge: texture(edged.canvas, true), edgeBump: texture(edgeBumped.canvas, false) };
 }
 
 // --- The combs: thick wax slabs hanging side by side from the roof of the cavity, bees walking on both faces and round the lower edges ---
@@ -124,19 +199,34 @@ export function combLayout(): Slab[] {
       const z = o * slabNormal.z + s * slabDir.z;
       if (z <= cavity.front && top(s) - bottom(s) > 0.25) { sMin = Math.min(sMin, s); sMax = Math.max(sMax, s); }
     }
-    if (sMax > sMin + 0.3) slabs.push({ o, sMin, sMax, top, bottom, seed: 5 + i * 4 });
+    if (sMax <= sMin + 0.3) continue;
+    // Bees build a comb's free edge as a rounded tongue, not a square corner: the lower front corner curves up into the front edge.
+    const reach = Math.min(0.26, 0.32 * (sMax - sMin)), front = sMax, rise = 0.38 * (top(front) - bottom(front));
+    const rounded = (s: number) => { const f = (s - (front - reach)) / reach; return f <= 0 ? bottom(s) : bottom(s) + rise * (1 - Math.sqrt(Math.max(0, 1 - Math.min(1, f) ** 2))); };
+    slabs.push({ o, sMin, sMax, top, bottom: rounded, seed: 5 + i * 4 });
   }
   return slabs;
 }
+/** The lowest and highest points of a slab. */
+export function slabHeights(slab: Slab): { minY: number; maxY: number } {
+  let minY = Infinity, maxY = -Infinity;
+  for (let k = 0; k <= 60; k++) { const s = slab.sMin + (slab.sMax - slab.sMin) * k / 60; minY = Math.min(minY, slab.bottom(s)); maxY = Math.max(maxY, slab.top(s)); }
+  return { minY, maxY };
+}
+/** A slab of wax with softly rounded edges; the faces are mapped onto the comb texture, the rim round them onto the end-on view of the cells. */
 function slabGeometry(slab: Slab): THREE.BufferGeometry {
-  const steps = 28, shape = new THREE.Shape(), upper: [number, number][] = [], lower: [number, number][] = [];
+  const steps = 48, shape = new THREE.Shape(), upper: [number, number][] = [], lower: [number, number][] = [];
   for (let k = 0; k <= steps; k++) { const s = slab.sMin + (slab.sMax - slab.sMin) * k / steps; upper.push([s, slab.top(s)]); lower.push([s, slab.bottom(s)]); }
   shape.moveTo(upper[0][0], upper[0][1]); for (const [x, y] of upper) shape.lineTo(x, y); for (const [x, y] of lower.reverse()) shape.lineTo(x, y); shape.closePath();
-  const g = new THREE.ExtrudeGeometry(shape, { depth: slabThickness, bevelEnabled: false, steps: 1 });
-  g.translate(0, 0, -slabThickness / 2);
-  const position = g.getAttribute('position'), uv = g.getAttribute('uv'); let minY = Infinity, maxY = -Infinity;
-  for (let k = 0; k < position.count; k++) { minY = Math.min(minY, position.getY(k)); maxY = Math.max(maxY, position.getY(k)); }
-  for (let k = 0; k < position.count; k++) uv.setXY(k, (position.getX(k) - slab.sMin) / (slab.sMax - slab.sMin), (position.getY(k) - minY) / (maxY - minY));
+  const round = 0.014, core = slabThickness - 2 * round;
+  const g = new THREE.ExtrudeGeometry(shape, { depth: core, bevelEnabled: true, bevelThickness: round, bevelSize: round, bevelOffset: -round, bevelSegments: 2, steps: 1, curveSegments: 4 });
+  g.translate(0, 0, -core / 2);
+  const position = g.getAttribute('position'), uv = g.getAttribute('uv'), { minY, maxY } = slabHeights(slab);
+  const faces = g.groups.find(group => group.materialIndex === 0);
+  for (let k = 0; k < position.count; k++) {
+    const v = (position.getY(k) - minY) / (maxY - minY), onFace = !!faces && k >= faces.start && k < faces.start + faces.count;
+    uv.setXY(k, onFace ? (position.getX(k) - slab.sMin) / (slab.sMax - slab.sMin) : (position.getZ(k) + slabThickness / 2) / slabThickness, v);
+  }
   g.applyMatrix4(new THREE.Matrix4().makeBasis(slabDir, new THREE.Vector3(0, 1, 0), slabNormal).setPosition(slabNormal.x * slab.o, 0, slabNormal.z * slab.o));
   return g;
 }
@@ -181,6 +271,26 @@ export function buildBeeBody(): THREE.BufferGeometry {
     }
     parts.push(blob(side * 0.22, 0.06, 0.0, 0.055, 0.075, 0.08, '#e88a14', 3));   // pollen basket on the hind leg
     const antenna = new THREE.CylinderGeometry(0.008, 0.008, 0.3, 4); antenna.rotateX(1.2); antenna.rotateZ(side * 0.3); antenna.translate(side * 0.06, 0.32, 0.64);
+    parts.push(tag(antenna, '#1a120c'));
+  }
+  const merged = mergeGeometries(parts, false)!; parts.forEach(part => part.dispose());
+  return merged;
+}
+/** The queen at worker scale, head toward +z: a long, tapering abdomen that reaches well past her folded wings, glossy orange-brown and only faintly banded, a broader, balder thorax, longer legs, no pollen baskets. */
+export function buildQueenBody(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  parts.push(blob(0, 0.2, 0.44, 0.17, 0.16, 0.14, '#2a1c12'));
+  parts.push(blob(-0.1, 0.22, 0.51, 0.065, 0.085, 0.075, '#3a2618'), blob(0.1, 0.22, 0.51, 0.065, 0.085, 0.075, '#3a2618'));
+  parts.push(blob(0, 0.22, 0.15, 0.24, 0.22, 0.26, '#8a5826'));
+  parts.push(blob(0, 0.24, 0.17, 0.2, 0.16, 0.2, '#a06a30'));
+  const bands = ['#c0722a', '#5a3216', '#c0722a', '#56301a', '#b0682a', '#4e2c14', '#a05c22', '#3a2210'];
+  bands.forEach((color, i) => { const taper = 1 - 0.62 * Math.pow(i / (bands.length - 1), 1.5); parts.push(blob(0, 0.2 - i * 0.014, -0.15 - i * 0.098, 0.2 * taper, 0.18 * taper, 0.082, color)); });
+  for (const side of [-1, 1]) {
+    for (const [z, reach] of [[0.24, 0.2], [0.12, 0.28], [0.0, 0.36]] as const) {
+      const leg = new THREE.CylinderGeometry(0.015, 0.01, 0.38, 4); leg.rotateZ(side * 0.95); leg.translate(side * 0.22, 0.04, z - reach * 0.12);
+      parts.push(tag(leg, '#3a2414'));
+    }
+    const antenna = new THREE.CylinderGeometry(0.008, 0.008, 0.3, 4); antenna.rotateX(1.2); antenna.rotateZ(side * 0.3); antenna.translate(side * 0.06, 0.32, 0.66);
     parts.push(tag(antenna, '#1a120c'));
   }
   const merged = mergeGeometries(parts, false)!; parts.forEach(part => part.dispose());
@@ -445,11 +555,11 @@ function buildTree(site: BeeSite, ground: (x: number, z: number) => number, rand
   const back = new THREE.Mesh(new THREE.CircleGeometry(1, 24), innerMaterial.clone()); (back.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide; back.scale.set(sx * 0.88 * 0.97, sy * 0.88 * 0.97, 1); back.position.z = -0.02; if (!crownParts) hollow.add(back);
   // Combs: thick slabs of wax hanging side by side from the roof, with gaps between them for the bees to walk in.
   const slabs = combLayout();
-  const waxCache = new Map<number, THREE.CanvasTexture | null>();
   for (const slab of slabs) {
-    const texture = waxCache.get(slab.seed) ?? (waxCache.set(slab.seed, combTexture(slab.seed)), waxCache.get(slab.seed)!);
-    const face = new THREE.MeshStandardMaterial({ map: texture ?? undefined, color: '#ffffff', roughness: 0.55, emissive: '#4a2c08', emissiveIntensity: 0.55 });
-    const edge = new THREE.MeshStandardMaterial({ color: '#c9a24a', roughness: 0.6, emissive: '#4a2c08', emissiveIntensity: 0.5 });
+    const { minY, maxY } = slabHeights(slab), textures = combTextures(slab.seed, slab.sMax - slab.sMin, maxY - minY);
+    // The glow lights the wax from within a little (emissive from the colour map itself), so the cells read even in the shade of the hollow.
+    const face = new THREE.MeshStandardMaterial({ map: textures?.face, bumpMap: textures?.faceBump, bumpScale: 1.4, color: textures ? '#ffffff' : '#c9a24a', roughness: 0.5, emissive: '#ffffff', emissiveMap: textures?.face, emissiveIntensity: textures ? 0.16 : 0 });
+    const edge = new THREE.MeshStandardMaterial({ map: textures?.edge, bumpMap: textures?.edgeBump, bumpScale: 1.4, color: textures ? '#ffffff' : '#c9a24a', roughness: 0.55, emissive: '#ffffff', emissiveMap: textures?.edge, emissiveIntensity: textures ? 0.14 : 0 });
     hollow.add(new THREE.Mesh(slabGeometry(slab), [face, edge]));
   }
   // No landing board: bees land on the bare, propolis-stained bark of the rim.
@@ -471,9 +581,14 @@ interface Bee {
   position: THREE.Vector3; heading: number; seed: number; pollen: number; side: number; u: number; v: number; dir: number;
   /** Place on the rim of the opening (radians round the ellipse), the way it is walking (-1, 0, 1) and the seconds left of the current spell. */
   ang: number; walk: number; pause: number; index: number;
-  /** Which slab the bee walks on (`side` is its face, +1 or -1; `u` along the slab, `v` its height). */
+  /** Which slab the bee walks on (`side` is its face, +1 or -1, or 0 on its front edge, where `u` runs across the thickness; else `u` along the slab, `v` its height). */
   comb: number;
+  /** The patch of comb the bee keeps to, if any (slab coordinates). */
+  box?: CombBox;
 }
+interface CombBox { u0: number; u1: number; v0: number; v1: number }
+/** A spot on a comb face that the watcher on the lookout can see through the opening; `x`, `y` are its place in the hollow (the opening's middle is 0, 0). */
+interface CombSpot { comb: number; side: number; u: number; v: number; x: number; y: number }
 
 export class BeeTree {
   readonly group = new THREE.Group();
@@ -490,6 +605,10 @@ export class BeeTree {
   private readonly hollow: THREE.Group;
   private readonly slabs: Slab[];
   private hero = 0;
+  /** The comb in view from the lookout, and where on it the queen keeps. */
+  private readonly inView: CombSpot[];
+  private readonly queenHome: CombSpot | null;
+  private readonly queenBody: THREE.InstancedMesh;
   private readonly rim: { rx: number; ry: number; z: number };
   /** The queen, drones and fixed spots in the hollow the walker can aim at and have named. */
   readonly labelSpots: { spot: LabelSpot; moving: boolean }[] = [];
@@ -512,6 +631,14 @@ export class BeeTree {
     this.wings = new THREE.InstancedMesh(wingGeometry, beeMaterial(this.clock, true), total);
     for (const mesh of [this.body, this.wings]) { mesh.frustumCulled = false; mesh.count = 0; this.group.add(mesh); }
     this.wings.renderOrder = 2;
+    // The queen has a body of her own (long abdomen); she shares the workers' material and wings.
+    const queenGeometry = buildQueenBody();
+    queenGeometry.setAttribute('aPhase', new THREE.InstancedBufferAttribute(new Float32Array(1), 1)); queenGeometry.setAttribute('aBee', new THREE.InstancedBufferAttribute(new Float32Array(2), 2));
+    this.queenBody = new THREE.InstancedMesh(queenGeometry, this.body.material, 1); this.queenBody.frustumCulled = false; this.queenBody.count = 0; this.group.add(this.queenBody);
+    this.hollow.updateMatrixWorld(true);
+    this.inView = this.visibleSpots(site.view);
+    this.queenHome = this.pickQueenHome();
+    if (this.queenHome) this.hero = this.queenHome.comb;
     scene.add(this.group);
     const origin = this.entrance;
     for (let i = 0; i < total; i++) {
@@ -520,15 +647,7 @@ export class BeeTree {
       const bee: Bee = { phase: kind, timer: random() * 16, from: new THREE.Vector3(), to: new THREE.Vector3(), mid: new THREE.Vector3(), t: 0, duration: 1, position: origin.clone(), heading: random() * TAU, seed: random() * 100, pollen: 0, side: random() < 0.5 ? -1 : 1, u: (random() - 0.5) * 0.4, v: (random() - 0.5) * 0.5, dir: random() * TAU, ang: 0, walk: 0, pause: random() * 4, index: i, comb: 0 };
       // Rim bees start somewhere on the ridge round the opening: fanners low down on it, guards anywhere.
       if (kind === 'fan') bee.ang = Math.PI * (1.18 + random() * 0.64); else if (kind === 'guard') bee.ang = random() * TAU;
-      if (kind === 'crawl' || kind === 'queen' || kind === 'court' || kind === 'drone') {
-        const slab = (c: number) => this.slabs[c];
-        bee.comb = kind === 'crawl' ? Math.floor(random() * this.slabs.length) : kind === 'drone' ? THREE.MathUtils.clamp(this.hero + Math.floor(random() * 3) - 1, 0, this.slabs.length - 1) : this.hero;
-        bee.side = kind === 'crawl' ? (random() < 0.6 ? 1 : -1) : 1;
-        const sl = slab(bee.comb); bee.u = kind === 'crawl' ? sl.sMin + random() * (sl.sMax - sl.sMin) : sl.sMax - 0.3 + (random() - 0.5) * 0.3;
-        bee.v = sl.bottom(bee.u) + random() * Math.max(0.05, sl.top(bee.u) - sl.bottom(bee.u));
-        if (kind === 'queen') { bee.v = sl.bottom(bee.u) + 0.15; this.queenIndex = i; }
-        if (kind === 'drone') bee.v = sl.bottom(bee.u) + 0.1 + random() * 0.3;
-      }
+      if (kind === 'crawl' || kind === 'queen' || kind === 'drone') this.place(bee, kind);
       if (i >= crawlEnd + queens + courtiers + drones) bee.timer = Infinity;   // a reserve: waits inside the dark until the nest needs her
       this.bees.push(bee);
       this.phaseAttr.setX(i, random());
@@ -536,6 +655,81 @@ export class BeeTree {
       if (kind === 'inside' && random() < 0.55) { this.startOut(bee); bee.t = random(); }
     }
     this.makeLabels();
+  }
+  /**
+   * Spots on the comb faces that can be seen from `eye` (world space; straight out of the opening if not given): in front of the face, through the
+   * opening, and not behind another slab. The workers crowd mostly onto these, and the queen keeps to the clearest patch of brood among them.
+   */
+  private visibleSpots(eye?: THREE.Vector3): CombSpot[] {
+    const local = eye ? this.hollow.worldToLocal(eye.clone()) : new THREE.Vector3(0, 0, 12), spots: CombSpot[] = [], step = 0.025, lift = slabThickness / 2 + 0.004;
+    const point = new THREE.Vector3(), ray = new THREE.Vector3(), at = new THREE.Vector3();
+    this.slabs.forEach((slab, comb) => {
+      for (const side of [-1, 1]) {
+        for (let u = slab.sMin + 0.03; u <= slab.sMax - 0.03; u += step) {
+          for (let v = slab.bottom(u) + 0.03; v <= slab.top(u) - 0.03; v += step) {
+            point.set(slabNormal.x * (slab.o + side * lift) + slabDir.x * u, v, slabNormal.z * (slab.o + side * lift) + slabDir.z * u);
+            ray.subVectors(local, point);
+            if (ray.dot(slabNormal) * side <= 0 || ray.z <= 0) continue;
+            const t = (this.rim.z - point.z) / ray.z;
+            if (t < 0 || t > 1) continue;
+            at.copy(point).addScaledVector(ray, t);
+            if ((at.x / (this.rim.rx * 0.9)) ** 2 + (at.y / (this.rim.ry * 0.9)) ** 2 > 1) continue;
+            const hidden = this.slabs.some((other, k) => k !== comb && [-1, 1].some(face => {
+              const denominator = ray.dot(slabNormal); if (Math.abs(denominator) < 1e-6) return false;
+              const tt = (other.o + face * slabThickness / 2 - point.dot(slabNormal)) / denominator; if (tt <= 0.001 || tt >= 1) return false;
+              at.copy(point).addScaledVector(ray, tt); const s = at.dot(slabDir);
+              return s >= other.sMin && s <= other.sMax && at.y >= other.bottom(s) && at.y <= other.top(s);
+            }));
+            if (!hidden) spots.push({ comb, side, u, v, x: point.x, y: point.y });
+          }
+        }
+      }
+    });
+    return spots;
+  }
+  /** The middle of the brood nest in plain view: brood height, a whole clear patch round it, as near the middle of the opening as can be. */
+  private pickQueenHome(): CombSpot | null {
+    let best: CombSpot | null = null, bestScore = -Infinity;
+    for (const p of this.inView) {
+      const slab = this.slabs[p.comb], depth = (slab.top(p.u) - p.v) / (slab.top(p.u) - slab.bottom(p.u));
+      if (depth < 0.38 || depth > 0.8) continue;
+      let around = 0;
+      for (const q of this.inView) if (q.comb === p.comb && q.side === p.side && (q.u - p.u) ** 2 + (q.v - p.v) ** 2 < 0.08 ** 2) around++;
+      const score = around - 30 * Math.hypot(p.x, p.y + 0.05);
+      if (score > bestScore) { bestScore = score; best = p; }
+    }
+    return best;
+  }
+  /** Sets a comb bee down: the queen on her patch, drones about the brood, workers mostly over the comb in view, some on the front edges, a few out of sight. */
+  private place(bee: Bee, kind: 'crawl' | 'queen' | 'drone'): void {
+    const random = this.random, spots = this.inView, box = (p: { u: number; v: number }, half: number): CombBox => ({ u0: p.u - half, u1: p.u + half, v0: p.v - half, v1: p.v + half });
+    const anywhere = () => { bee.comb = Math.floor(random() * this.slabs.length); bee.side = random() < 0.6 ? 1 : -1; const sl = this.slabs[bee.comb]; bee.u = sl.sMin + random() * (sl.sMax - sl.sMin); bee.v = sl.bottom(bee.u) + random() * Math.max(0.05, sl.top(bee.u) - sl.bottom(bee.u)); };
+    const take = (p: CombSpot) => { bee.comb = p.comb; bee.side = p.side; bee.u = p.u; bee.v = p.v; };
+    if (kind === 'queen') {
+      this.queenIndex = bee.index;
+      if (this.queenHome) { take(this.queenHome); bee.box = { u0: bee.u - 0.05, u1: bee.u + 0.05, v0: bee.v - 0.035, v1: bee.v + 0.035 }; return; }
+      const sl = this.slabs[this.hero]; bee.comb = this.hero; bee.side = 1; bee.u = sl.sMax - 0.3; bee.v = sl.bottom(bee.u) + 0.15;
+      bee.box = { u0: bee.u - 0.2, u1: bee.u + 0.2, v0: -Infinity, v1: sl.bottom(bee.u) + 0.35 }; return;
+    }
+    const home = this.queenHome, crowding = (p: CombSpot, reach: number) => !!home && p.comb === home.comb && p.side === home.side && (p.u - home.u) ** 2 + (p.v - home.v) ** 2 < reach ** 2;
+    if (kind === 'drone') {
+      const brood = spots.filter(p => { const sl = this.slabs[p.comb], depth = (sl.top(p.u) - p.v) / (sl.top(p.u) - sl.bottom(p.u)); return depth > 0.3 && depth < 0.92 && !crowding(p, 0.3); });
+      if (brood.length) { take(brood[Math.floor(random() * brood.length)]); bee.box = box(bee, 0.1); } else anywhere();
+      return;
+    }
+    const roll = random();
+    if (roll < 0.13) {
+      // On the comb's front edge, over the ends of the cells.
+      bee.comb = Math.floor(random() * this.slabs.length); bee.side = 0;
+      const sl = this.slabs[bee.comb], low = sl.bottom(sl.sMax) + 0.02, high = sl.top(sl.sMax) - 0.03;
+      bee.v = low + random() * Math.max(0, high - low); bee.u = (random() - 0.5) * (slabThickness - 0.024);
+    } else if (roll < 0.9 && spots.length) {
+      // Not on the queen's own patch: her retinue keeps a clear ring round her.
+      let pick = spots[Math.floor(random() * spots.length)];
+      for (let tries = 0; tries < 12 && crowding(pick, 0.17); tries++) pick = spots[Math.floor(random() * spots.length)];
+      take(pick); bee.box = box(bee, 0.09);
+    }
+    else anywhere();
   }
   /** Where the hornets meet the bees (world space). */
   lipWorld(into: THREE.Vector3): THREE.Vector3 { return into.copy(this.lip); }
@@ -619,15 +813,29 @@ export class BeeTree {
     const lift = slabThickness / 2 + 0.004;
     return into.set(slabNormal.x * (slab.o + side * lift) + slabDir.x * s, y, slabNormal.z * (slab.o + side * lift) + slabDir.z * s).applyMatrix4(this.hollow.matrixWorld);
   }
-  /** One step of a bee over a slab: walks on, turns back at the edges, may go round the lower edge onto the other face. */
-  private walkComb(bee: Bee, delta: number, speed: number, limits?: { above: number; centre: number; half: number; flip?: boolean }): void {
+  /** One step of a bee over a slab: walks on, turns back at the edges of the slab or of its patch (`box`); without a patch it may go round the lower edge onto the other face. */
+  private walkComb(bee: Bee, delta: number, speed: number, box?: CombBox): void {
     const slab = this.slabs[bee.comb], margin = 0.04;
     bee.u += Math.cos(bee.dir) * speed * delta; bee.v += Math.sin(bee.dir) * speed * delta;
-    const lo = limits ? Math.max(slab.sMin + margin, limits.centre - limits.half) : slab.sMin + margin, hi = limits ? Math.min(slab.sMax - margin, limits.centre + limits.half) : slab.sMax - margin;
+    const lo = Math.max(slab.sMin + margin, box ? box.u0 : -Infinity), hi = Math.max(lo, Math.min(slab.sMax - margin, box ? box.u1 : Infinity));
     if (bee.u < lo || bee.u > hi) { bee.u = THREE.MathUtils.clamp(bee.u, lo, hi); bee.dir = Math.PI - bee.dir; }
-    const top = slab.top(bee.u) - margin * 0.5, bottom = slab.bottom(bee.u), ceiling = limits ? Math.min(top, bottom + limits.above) : top;
+    const top = slab.top(bee.u) - margin * 0.5, bottom = slab.bottom(bee.u), ceiling = box ? Math.min(top, box.v1) : top, floor = box ? Math.max(bottom, box.v0) : bottom;
+    if (floor > ceiling) { bee.v = THREE.MathUtils.clamp(bee.v, bottom, top); return; }
     if (bee.v > ceiling) { bee.v = ceiling; bee.dir = -bee.dir; }
-    else if (bee.v < bottom) { bee.v = bottom; bee.dir = -bee.dir; if (!limits && this.random() < 0.5) bee.side = -bee.side; }
+    else if (bee.v < floor) { bee.v = floor; bee.dir = -bee.dir; if (!box && this.random() < 0.5) bee.side = -bee.side; }
+  }
+  /** One step of a bee on a slab's front edge: mostly up and down it, a little across, between the rounded lower corner and the roof. */
+  private walkEdge(bee: Bee, delta: number, speed: number): void {
+    const slab = this.slabs[bee.comb], half = slabThickness / 2 - 0.012;
+    bee.u += Math.cos(bee.dir) * speed * 0.3 * delta; bee.v += Math.sin(bee.dir) * speed * delta;
+    if (Math.abs(bee.u) > half) { bee.u = THREE.MathUtils.clamp(bee.u, -half, half); bee.dir = Math.PI - bee.dir; }
+    const low = slab.bottom(slab.sMax) + 0.02, high = Math.max(low, slab.top(slab.sMax) - 0.03);
+    if (bee.v > high) { bee.v = high; bee.dir = -bee.dir; } else if (bee.v < low) { bee.v = low; bee.dir = -bee.dir; }
+  }
+  /** Spot on a slab's front edge (`across` its thickness, `y` up), in world space. */
+  private onEdge(slab: Slab, across: number, y: number, into: THREE.Vector3): THREE.Vector3 {
+    const s = slab.sMax + 0.006;
+    return into.set(slabNormal.x * (slab.o + across) + slabDir.x * s, y, slabNormal.z * (slab.o + across) + slabDir.z * s).applyMatrix4(this.hollow.matrixWorld);
   }
   private spot(text: LabelText, x: number, y: number, z: number, radius: number, moving: boolean, half = 0.12): LabelSpot {
     const spot: LabelSpot = { x, y, z, kind: 'plant', reach: 60, text, bias: 4, parts: [{ y0: -half, y1: half, r: radius }] };
@@ -646,7 +854,14 @@ export class BeeTree {
     this.queenSpot = this.spot(text('Queen honey bee (Apis mellifera)', 'Матка медоносной пчелы (Apis mellifera)', 'The only egg-laying female of the colony, longer and slimmer than her workers, with a long abdomen and a ring of attendants who feed and groom her; she lays up to 1,500 eggs a day', 'Единственная откладывающая яйца самка семьи: крупнее и стройнее рабочих, с длинным брюшком; её окружает свита, которая кормит и вылизывает её; за день она откладывает до 1500 яиц'), 0, 0, 0, 0.1, true, 0.1);
     for (let n = 0; n < drones; n++) this.droneSpots.push(this.spot(text('Drone (male honey bee)', 'Трутень (самец медоносной пчелы)', 'Stout, broad-bodied, with huge eyes meeting on top of the head and no sting; he does no work in the hive and only lives to mate with a young queen in flight, then dies', 'Коренастый, широкий, с огромными глазами, сходящимися на макушке, без жала; в улье не работает, живёт ради спаривания с молодой маткой в полёте, после чего погибает'), 0, 0, 0, 0.09, true, 0.1));
     this.hollow.updateMatrixWorld(true);
-    const hero = this.slabs[this.hero], u = hero.sMax - 0.3, at = (f: number) => this.onComb(hero, 1, u, hero.top(u) - (hero.top(u) - hero.bottom(u)) * f, world);
+    // Each name sits on the part of the queen's comb in view at that depth below the roof (honey high up, bee bread, brood), near her.
+    const hero = this.slabs[this.hero], home = this.queenHome, depthOf = (p: CombSpot) => (hero.top(p.u) - p.v) / (hero.top(p.u) - hero.bottom(p.u));
+    const mine = home ? this.inView.filter(p => p.comb === home.comb && p.side === home.side) : [];
+    const at = (f: number) => {
+      if (!home || !mine.length) { const u = hero.sMax - 0.3; return this.onComb(hero, 1, u, hero.top(u) - (hero.top(u) - hero.bottom(u)) * f, world); }
+      const best = mine.reduce((a, b) => Math.abs(depthOf(b) - f) + 0.3 * Math.abs(b.u - home.u) < Math.abs(depthOf(a) - f) + 0.3 * Math.abs(a.u - home.u) ? b : a);
+      return this.onComb(hero, home.side, best.u, best.v, world);
+    };
     at(0.18); this.spot(text('Honey and capped honeycombs', 'Мёд и запечатанные соты', 'Pale wax cappings seal the ripe honey; amber open cells beside them are still being ripened by fanning workers', 'Светлые восковые крышечки запечатывают зрелый мёд; янтарные открытые ячейки рядом ещё дозревают — рабочие обмахивают их крыльями'), world.x, world.y, world.z, 0.13, false, 0.12);
     at(0.41); this.spot(text('Pollen stores (bee bread)', 'Запасы пыльцы (перга)', 'Cells packed with pollen of different flowers, each colour from a different plant, the protein food of the larvae', 'Ячейки, набитые пыльцой разных цветов — каждый оттенок от своего растения; белковая пища личинок'), world.x, world.y, world.z, 0.12, false, 0.05);
     at(0.65); this.spot(text('Brood: eggs, larvae and capped pupae', 'Расплод: яйца, личинки и запечатанные куколки', 'In the middle of the comb: tiny eggs standing in the cells, fat white larvae curled in their food, and brown wax-capped cells where they turn into bees; a worker takes 21 days to emerge', 'В середине сота: крошечные яйца в ячейках, толстые белые личинки, свёрнутые в корме, и коричневые запечатанные ячейки, где они превращаются в пчёл; рабочая пчела выходит на 21-й день'), world.x, world.y, world.z, 0.15, false, 0.14);
@@ -681,14 +896,15 @@ export class BeeTree {
   update(delta: number, viewer: THREE.Vector3): void {
     const range = Math.hypot(viewer.x - this.site.x, viewer.z - this.site.z);
     this.group.visible = range < 180;
-    if (range > beeRange) { this.active = false; this.body.count = 0; this.wings.count = 0; return; }
+    if (range > beeRange) { this.active = false; this.body.count = 0; this.wings.count = 0; this.queenBody.count = 0; return; }
     this.active = true;
     delta = Math.min(delta, 0.05); this.elapsed += delta; this.clock.value = this.elapsed;
     const matrix = new THREE.Matrix4(), quaternion = new THREE.Quaternion(), scale = new THREE.Vector3(), position = new THREE.Vector3(), previous = new THREE.Vector3();
     const up = new THREE.Vector3(0, 1, 0), forward = new THREE.Vector3(), right = new THREE.Vector3(), normal = new THREE.Vector3(), lateral = new THREE.Vector3(), ahead = new THREE.Vector3(), face = new THREE.Vector3();
     const size = 0.04;
     let slot = 0;
-    const tint = new THREE.Color();
+    const tint = new THREE.Color(), hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+    let queenShown = false;
     const emit = (bee: Bee, fast: boolean, scaleFactor = 1, stretch = 1, girth = 1, shade?: THREE.ColorRepresentation) => {
       if (slot >= this.body.instanceMatrix.count) return;
       matrix.compose(bee.position, quaternion, scale.set(size * scaleFactor * girth, size * scaleFactor * girth, size * scaleFactor * stretch));
@@ -796,33 +1012,54 @@ export class BeeTree {
         aim(bee.position.x - previous.x, bee.position.y - previous.y, bee.position.z - previous.z, 0.8);
         emit(bee, true);
       } else if (bee.phase === 'crawl' || bee.phase === 'queen' || bee.phase === 'drone') {
-        // Crawlers wander over both faces of the slabs and round their lower edges. The queen paces slowly across the brood, laying; a drone ambles about and rests, bulky and dark with big eyes.
+        // Workers crowd the comb in view: each keeps to her own patch, now walking, now standing head-down in a cell, always fidgeting; some work the front edges.
+        // The queen paces slowly over her patch of brood, laying, her retinue round her; a drone ambles about and rests, bulky and dark with big eyes.
         const slab = this.slabs[bee.comb], queen = bee.phase === 'queen', drone = bee.phase === 'drone', crawl = bee.phase === 'crawl';
-        if (crawl) {
-          bee.dir += Math.sin(this.elapsed * 0.8 + bee.seed) * 1.4 * delta;
-          this.walkComb(bee, delta, 0.045);
-        } else {
-          bee.pause -= delta;
-          if (bee.pause <= 0) { bee.walk = this.random() < (queen ? 0.55 : 0.4) ? 1 : 0; bee.pause = bee.walk ? 3 + this.random() * 5 : 4 + this.random() * 9; bee.dir += (this.random() - 0.5) * 2.2; }
-          if (bee.walk) this.walkComb(bee, delta, queen ? 0.011 : 0.007, { above: queen ? 0.35 : 0.5, centre: slab.sMax - 0.3, half: queen ? 0.2 : 0.3 });
+        bee.pause -= delta;
+        if (bee.pause <= 0) {
+          bee.walk = this.random() < (queen ? 0.55 : crawl ? 0.5 : 0.4) ? 1 : 0;
+          bee.pause = crawl ? (bee.walk ? 1 + this.random() * 4 : 1.5 + this.random() * 6) : bee.walk ? 3 + this.random() * 5 : 4 + this.random() * 9;
+          bee.dir += (this.random() - 0.5) * 2.2;
         }
-        this.onComb(slab, bee.side, bee.u, bee.v, position);
+        if (crawl && bee.side !== 0) {
+          // Make way for the queen.
+          const q = this.bees[this.queenIndex];
+          if (bee.comb === q.comb && bee.side === q.side) { const du = bee.u - q.u, dv = bee.v - q.v; if (du * du + dv * dv < 0.12 * 0.12) { bee.dir = Math.atan2(dv, du); bee.walk = 1; } }
+        }
+        if (bee.walk) {
+          if (crawl) bee.dir += Math.sin(this.elapsed * 0.8 + bee.seed) * 1.4 * delta;
+          if (bee.side === 0) this.walkEdge(bee, delta, 0.03); else this.walkComb(bee, delta, queen ? 0.011 : drone ? 0.007 : 0.04, bee.box);
+        }
+        const fidget = crawl && !bee.walk ? 0.35 * Math.sin(this.elapsed * 2.7 + bee.seed * 3) : 0, heading = bee.dir + fidget;
+        if (bee.side === 0) {
+          this.onEdge(slab, bee.u, bee.v, position);
+          ahead.set(slabNormal.x * Math.cos(heading) * 0.3, Math.sin(heading), slabNormal.z * Math.cos(heading) * 0.3).transformDirection(world);
+          face.copy(slabDir).transformDirection(world);
+        } else {
+          this.onComb(slab, bee.side, bee.u, bee.v, position);
+          ahead.set(slabDir.x * Math.cos(heading), Math.sin(heading), slabDir.z * Math.cos(heading)).transformDirection(world);
+          face.set(slabNormal.x * bee.side, 0, slabNormal.z * bee.side).transformDirection(world);
+        }
         if (bee.position.distanceToSquared(position) > 0.02) bee.position.copy(position); else bee.position.lerp(position, Math.min(1, delta * 12));
-        ahead.set(slabDir.x * Math.cos(bee.dir), Math.sin(bee.dir), slabDir.z * Math.cos(bee.dir)).transformDirection(world);
-        face.set(slabNormal.x * bee.side, 0, slabNormal.z * bee.side).transformDirection(world);
         aim(ahead.x, ahead.y, ahead.z, 1, face);
-        if (queen) emit(bee, false, 2.3, 1.55, 1.05, '#ffcf6a'); else if (drone) emit(bee, false, 1.8, 1.1, 1.4, '#5a4636'); else emit(bee, false, 0.9);
+        if (queen) {
+          // Her own long body in place of a worker's; the worker mesh keeps only her wings.
+          emit(bee, false, 1.3);
+          this.queenBody.setMatrixAt(0, matrix); this.body.setMatrixAt(slot - 1, hidden); queenShown = true;
+        } else if (drone) emit(bee, false, 1.3, 1.15, 1.3, '#5a4636'); else emit(bee, false, 0.9);
         if (!crawl) {
           const spot = queen ? this.queenSpot : this.droneSpots[bee.index - (flyers + fanners + guards + crawlers + queens + courtiers)];
           if (spot) { spot.x = bee.position.x; spot.y = bee.position.y; spot.z = bee.position.z; }
         }
       } else if (bee.phase === 'court') {
-        // The queen's retinue: a ring of workers facing her, antennae to her, shuffling round.
+        // The queen's retinue: a ring of workers round her long body, facing her, antennae to her, shuffling round.
         const queen = this.bees[this.queenIndex], k = bee.index - (flyers + fanners + guards + crawlers + queens);
-        const a = k * TAU / courtiers + this.elapsed * 0.04 + Math.sin(this.elapsed * 0.7 + bee.seed) * 0.15, r = 0.052 + Math.sin(this.elapsed * 1.3 + bee.seed) * 0.006;
+        const a = k * TAU / courtiers + this.elapsed * 0.04 + Math.sin(this.elapsed * 0.7 + bee.seed) * 0.15, wobble = 1 + Math.sin(this.elapsed * 1.3 + bee.seed) * 0.1;
+        const along = Math.cos(a) * 0.085 * wobble, across = Math.sin(a) * 0.06 * wobble, cd = Math.cos(queen.dir), sd = Math.sin(queen.dir);
+        const du = along * cd - across * sd, dv = along * sd + across * cd;
         const slab = this.slabs[queen.comb];
-        this.onComb(slab, queen.side, queen.u + Math.cos(a) * r, queen.v + Math.sin(a) * r, position); bee.position.copy(position);
-        ahead.set(-slabDir.x * Math.cos(a), -Math.sin(a), -slabDir.z * Math.cos(a)).transformDirection(world);
+        this.onComb(slab, queen.side, queen.u + du, queen.v + dv, position); bee.position.copy(position);
+        ahead.set(-slabDir.x * du, -dv, -slabDir.z * du).transformDirection(world);
         face.set(slabNormal.x * queen.side, 0, slabNormal.z * queen.side).transformDirection(world);
         aim(ahead.x, ahead.y, ahead.z, 1, face);
         emit(bee, false, 0.95);
@@ -871,7 +1108,7 @@ export class BeeTree {
         emit(bee, !pushing || k % 2 === 0, 0.95);
       }
     }
-    this.body.count = slot; this.wings.count = slot;
+    this.body.count = slot; this.wings.count = slot; this.queenBody.count = queenShown ? 1 : 0; this.queenBody.instanceMatrix.needsUpdate = true;
     this.body.instanceMatrix.needsUpdate = true; this.wings.instanceMatrix.needsUpdate = true; this.beeAttr.needsUpdate = true; this.phaseAttr.needsUpdate = true;
     for (const mesh of [this.body, this.wings]) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }

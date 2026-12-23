@@ -8,6 +8,8 @@ export default defineConfig({
   reporter: 'list',
   use: {
     baseURL: 'http://localhost:5173',
+    // The game starts in Russian; the specs check the English text.
+    storageState: { cookies: [], origins: [{ origin: 'http://localhost:5173', localStorage: [{ name: 'understory-language', value: 'en' }] }] },
     browserName: 'chromium',
     channel: 'chromium',
     screenshot: 'only-on-failure',

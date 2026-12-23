@@ -2,8 +2,9 @@ export type Language = 'en' | 'ru';
 
 const STORAGE_KEY = 'understory-language';
 
+/** Russian unless English was chosen on the start screen. */
 function storedLanguage(): Language {
-  try { return localStorage.getItem(STORAGE_KEY) === 'ru' ? 'ru' : 'en'; } catch { return 'en'; }
+  try { return localStorage.getItem(STORAGE_KEY) === 'en' ? 'en' : 'ru'; } catch { return 'ru'; }
 }
 
 /** The language chosen on the start screen. Fixed for the life of the page: changing it reloads. */
@@ -176,7 +177,7 @@ export function unit(text: 'g' | 'kg' | 'm' | 'cm'): string {
 
 /** Translates the text and accessible labels already in the page. Applied once after the interface is built. */
 export function translateDom(root: ParentNode = document.body): void {
-  if (language === 'en') return;
+  if (language === 'en') { document.documentElement.lang = 'en'; return; }
   const walker = document.createTreeWalker(root as Node, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node as Text);

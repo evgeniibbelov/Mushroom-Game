@@ -1,0 +1,45 @@
+<!DOCTYPE html><html><body style="margin:0;background:#9ab"><script type="module">
+// Dev preview: the first-person hand gripping one mushroom, posed from Playwright (window.show(kind, yaw, pitch)) to check the fingers and thumb.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { HandRig } from '/src/hand.ts';
+import { createMushroom } from '/src/models.ts';
+import { species } from '/src/mushrooms.ts';
+import { createCollider, planGrip, tightenCluster } from '/src/stem.ts';
+const W = 700, H = 700;
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H); document.body.appendChild(r.domElement);
+const s = new THREE.Scene(); s.background = new THREE.Color('#5d6a4a');
+s.add(new THREE.HemisphereLight('#fff8e9', '#69734a', 2.5)); const d = new THREE.DirectionalLight('#fff2d6', 3.2); d.position.set(-2, 4, 3); s.add(d);
+const gltf = await new GLTFLoader().loadAsync('/assets/hand/hand.glb');
+const cam = new THREE.PerspectiveCamera(40, W / H, 0.01, 5);
+let rig, holder;
+window.kinds = Object.keys(species);
+/** Grips one mushroom as the inspection view does, then renders it from yaw/pitch (radians) around the grip. */
+window.show = (kind = 'porcini', yaw = 0, pitch = 0, dist = 0.42, grip = 0.97) => {
+  if (holder) s.remove(holder);
+  holder = new THREE.Group(); s.add(holder);
+  rig = new HandRig(); rig.useModel(gltf.scene);
+  rig.group.rotation.set(0.25, 1.15, -0.3);
+  holder.add(rig.group);
+  const held = createMushroom(kind);
+  if (species[kind].shape === 'honey') tightenCluster(held);
+  const scale = 0.55, size = rig.handSize;
+  const plan = planGrip(held, rig.fingerOffsets, scale, 0.02);
+  held.scale.setScalar(scale / size);
+  const display = new THREE.Group(); display.add(held);
+  rig.mount(display, new THREE.Vector3(0, rig.gripCenter - plan.grip * scale / size, 0));
+  rig.group.updateMatrixWorld(true);
+  rig.setCollider(createCollider(held, rig.group));
+  rig.setStem(plan.radii, plan.thumbRadius);
+  rig.setGrip(grip);
+  holder.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(held), at = box.getCenter(new THREE.Vector3());
+  at.y = box.min.y + (box.max.y - box.min.y) * 0.35;
+  cam.position.set(at.x + Math.sin(yaw) * Math.cos(pitch) * dist, at.y + Math.sin(pitch) * dist, at.z + Math.cos(yaw) * Math.cos(pitch) * dist);
+  cam.lookAt(at);
+  r.render(s, cam);
+};
+window.rerender = () => r.render(s, cam);
+window.THREE = THREE; window.getRig = () => rig;
+window.done = true;
+</script></body></html>

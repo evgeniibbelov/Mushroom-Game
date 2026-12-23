@@ -549,6 +549,12 @@ export class HandRig {
     const xs = model.fingers.map(finger => finger.spec.x);
     const body = everyThird(model.groups.thumb), pad = everyThird(model.groups.thumbTip);
     const rotation = (x: number, y: number, z: number) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z));
+    // Joint limits from a real thumb, as rotations from the model's rest pose (radians). The two outer joints only
+    // hinge about their local x axis, where +x flexes towards the palm and -x bends the phalanx backwards: a thumb's
+    // MCP joint flexes up to ~50° and its IP joint up to ~75°, and neither bends back more than a few degrees.
+    // The base (CMC) joint swings both ways but barely twists about the thumb's own axis (y).
+    const low = [-0.7, -0.35, -0.8, -0.05, -0.05], high = [1.1, 0.35, 0.9, 0.75, 1.3];
+    const limit = (values: number[]) => values.map((value, index) => clamp(value, low[index], high[index]));
     // Base roll/swing/twist, then the two bending joints.
     const apply = (values: number[]) => {
       const [a, b, c, d, e] = values;
@@ -566,10 +572,14 @@ export class HandRig {
       const behind = Math.max(0, position.z - this.axisZ);
       // A natural grip lays the thumb across the stem, towards the fingertips, not along it like a second finger.
       const along = this.thumbAlong(model, 2) ** 2 + 0.6 * this.thumbAlong(model, 1) ** 2;
-      return along * 1.2e-2 + reach * reach * 12 + sink * sink * 300 + (position.x - (xs[0] + xs[1]) / 2) ** 2 * 0.6 + behind * behind * 2 + values.reduce((sum, value) => sum + value * value, 0) * 2e-5;
+      // A gripping thumb curls gently and evenly: both outer joints a little flexed, the tip joint a bit more, and
+      // the base barely twisted. This keeps the solver off poses that touch the stem but look broken.
+      const [, twist, , mcp, ip] = values;
+      const natural = (mcp - 0.35) ** 2 + (ip - 0.45) ** 2 + 0.6 * (ip - mcp * 1.2) ** 2 + 2 * twist * twist;
+      return along * 1.2e-2 + reach * reach * 12 + sink * sink * 300 + (position.x - (xs[0] + xs[1]) / 2) ** 2 * 0.6 + behind * behind * 2 + values.reduce((sum, value) => sum + value * value, 0) * 2e-5 + natural * 6e-4;
     };
     let winner = [0, 0, 0, 0, 0], winnerCost = Infinity;
-    const seeds = [[0, 0, 0, 0, 0], [0.6, 0, -0.5, 0.5, 0.4], [0.9, 0.3, -0.3, 0.8, 0.6], [0.3, -0.3, -0.8, 0.4, 0.2], [1.1, 0, 0, 0.3, 0.9], [0.5, 0.6, -0.9, 0.9, 0.5], [1.3, -0.4, -0.6, 0.6, 0.3], [-0.4, 0.2, -0.4, 0.7, 0.7], [0.8, 0.5, 0.3, 0.2, 0.2]];
+    const seeds = [[0, 0, 0, 0.35, 0.45], [0.6, 0, -0.5, 0.5, 0.4], [0.9, 0.3, -0.3, 0.8, 0.6], [0.3, -0.3, -0.8, 0.4, 0.2], [1.1, 0, 0, 0.3, 0.9], [0.5, 0.3, -0.7, 0.7, 0.5], [1.0, -0.3, -0.6, 0.6, 0.3], [-0.4, 0.2, -0.4, 0.7, 0.7], [0.8, 0.3, 0.3, 0.2, 0.2]].map(limit);
     for (const seed of seeds) {
       const angles = [...seed];
       let step = 0.35, best = cost(angles);
@@ -577,7 +587,7 @@ export class HandRig {
         for (let index = 0; index < angles.length; index++) {
           for (const sign of [1, -1]) {
             const trial = [...angles];
-            trial[index] = clamp(trial[index] + sign * step, -1.7, 1.7);
+            trial[index] = clamp(trial[index] + sign * step, low[index], high[index]);
             const value = cost(trial);
             if (value < best) { best = value; angles.splice(0, angles.length, ...trial); }
           }

@@ -3045,14 +3045,28 @@ export class ForestWorld {
     const state = animal.squirrel ??= { state: 'ground', trunk: new THREE.Vector3(), perch: new THREE.Vector3(), calls: 0, nextCallAt: 0 };
     let moving = false;
     const distance = Math.hypot(position.x - camera.x, position.z - camera.z);
-    if (delta > 0 && state.state === 'ground' && distance < animalRules.squirrel.flee) {
+    if (delta > 0 && state.state === 'ground') {
+      // Like every other animal: a squirrel that has noticed the walker stops and sits up facing them; close up it scolds three times
+      // and only then dashes for a tree.
+      const alreadyWarning = !!animal.warning;
+      if (advanceAnimalWarning(animal, distance, delta)) {
+        if (!alreadyWarning) { this.disturbances++; this.discoveries.discover(animal); }
+        this.cry(animal, distance); animal.mesh.userData.callIndex = (animal.warning?.calls ?? 1) - 1;
+      }
+      if (animal.warning || animal.mood === 'alert') {
+        const wanted = Math.atan2(camera.x - position.x, camera.z - position.z), yaw = animal.mesh.rotation.y;
+        animal.mesh.rotation.y = yaw + Math.atan2(Math.sin(wanted - yaw), Math.cos(wanted - yaw)) * Math.min(1, delta * 4);
+      }
+    }
+    if (delta > 0 && state.state === 'ground' && animal.mood === 'fleeing' && !animal.warning) {
       const target = this.perches.filter(perch => perch.climb && Math.hypot(perch.trunk.x - camera.x, perch.trunk.z - camera.z) > distance + 3).sort((first, second) => first.trunk.distanceToSquared(position) - second.trunk.distanceToSquared(position))[0];
       if (target) {
         abandonForage(animal, { field: this.acorns, elapsed: this.elapsed, random: this.idleRandom });
         state.climb = { ...target.climb!, segment: 0, progress: 0 }; state.descending = false;
         const first = target.climb!.route.points[0], normal = first.normal.clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(target.climb!.matrix)).setY(0).normalize();
         state.trunk.copy(first.position).applyMatrix4(target.climb!.matrix).addScaledVector(normal, this.squirrelBarkGap());
-        state.perch.copy(target.position); state.state = 'running'; animal.mood = 'fleeing'; this.disturbances++; this.discoveries.discover(animal);
+        // Its three calls were given on the ground, so it does not scold again from the perch.
+        state.perch.copy(target.position); state.state = 'running'; animal.mood = 'fleeing'; state.calls = animalWarningCalls;
       }
     }
     const travel = (target: THREE.Vector3, speed: number) => {
@@ -3144,7 +3158,9 @@ export class ForestWorld {
           || this.treePositions.some(tree => Math.hypot(point.x - tree.x, point.z - tree.z) < 0.85) || this.bushes.some(bush => Math.hypot(point.x - bush.x, point.z - bush.z) < bush.radius * 0.5),
       };
       const foraging = delta > 0 && this.acorns ? advanceForage(animal, forageContext) : undefined;
-      moving = foraging ?? advanceIdleWander(animal, this.elapsed, delta, this.idleRandom, point => point.distanceTo(animal.home) > 6 || this.blocksWander(point));
+      // Watching or scolding the walker, it holds still.
+      if (animal.warning || animal.mood === 'alert') { animal.wander = undefined; moving = false; }
+      else moving = foraging ?? advanceIdleWander(animal, this.elapsed, delta, this.idleRandom, point => point.distanceTo(animal.home) > 6 || this.blocksWander(point));
       position.y = groundHeight(position.x, position.z);
     }
     if (delta > 0 && state.state === 'perched' && state.calls === 0) {

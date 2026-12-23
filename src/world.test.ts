@@ -68,7 +68,7 @@ describe('expanded woodland', () => {
           expect(squirrel.mesh.position.distanceTo(bark)).toBeLessThan(0.24);
         }
       }
-      expect(climbed).toBe(true); expect(squirrel.squirrel?.state).toBe('perched'); expect(calls).toEqual([3]); world.physics.free();
+      expect(climbed).toBe(true); expect(squirrel.squirrel?.state).toBe('perched'); expect(calls).toEqual([1, 1, 1]); world.physics.free();
     }
   }, 30000);
   it('grows wild fruit in the desert, the savanna and the steppe, each kind in its own zone', () => {
@@ -173,7 +173,10 @@ describe('expanded woodland', () => {
       events.push(squirrel.squirrel?.state ?? 'ground');
       for (let call = 0; call < repeats; call++) calls.push(kind);
     };
-    world.update(0.1, camera); expect(squirrel.squirrel?.state).toBe('running'); expect(world.discoveries.score).toBe(5);
+    // It first sits facing the walker and scolds three times, and only then runs.
+    world.update(0.1, camera); expect(squirrel.squirrel?.state).toBe('ground'); expect(squirrel.warning).toBeDefined(); expect(world.discoveries.score).toBe(5);
+    for (let frame = 0; frame < 60 * 5; frame++) world.update(1 / 60, camera);
+    expect(squirrel.squirrel?.state).toBe('ground'); expect(Math.abs(Math.atan2(Math.sin(squirrel.mesh.rotation.y - Math.atan2(camera.x - squirrel.mesh.position.x, camera.z - squirrel.mesh.position.z)), 1))).toBeLessThan(0.05);
     let climbed = false;
     for (let frame = 0; frame < 900; frame++) {
       world.update(1 / 60, camera);
@@ -188,7 +191,7 @@ describe('expanded woodland', () => {
     }
     expect(climbed).toBe(true); expect(squirrel.squirrel?.state).toBe('perched');
     expect(squirrel.mesh.position.distanceTo(perch)).toBeLessThan(0.02);
-    expect(calls).toEqual(['squirrel', 'squirrel', 'squirrel']); expect(events).toEqual(['perched']); expect(world.disturbances).toBe(1);
+    expect(calls).toEqual(['squirrel', 'squirrel', 'squirrel']); expect(events).toEqual(['ground', 'ground', 'ground']); expect(world.disturbances).toBe(1);
     expect(squirrel.mesh.rotation.y).toBeCloseTo(Math.atan2(camera.x - perch.x, camera.z - perch.z));
     world.resetWildlife(); expect(squirrel.squirrel).toBeUndefined(); world.physics.free();
   });

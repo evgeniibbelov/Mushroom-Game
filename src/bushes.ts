@@ -24,7 +24,6 @@ export const bushSpecies: Record<BushKind, BushSpecies> = {
   willow: { asset: 'shrub_02', german: 'Salweide', english: 'Goat willow', russian: 'Ива козья', latin: 'Salix caprea', count: 26, radius: [1.5, 2.3], sprigs: [14, 20], scale: [0.95, 1.45], lean: [0, 0.3], tint: '#cdeeb0', minHideRadius: 1.4 },
 };
 /** Leaf green of each species as seen from afar. */
-const farGreen: Record<BushKind, string> = { hazel: '#4f6e2c', blackthorn: '#475f31', willow: '#62803c' };
 export const bushKinds = Object.keys(bushSpecies) as BushKind[];
 
 export interface Sprig {
@@ -101,8 +100,37 @@ export function planBushes(random: () => number, heights: VariantHeights, plan: 
 
 export interface BushModel {
   geometries: THREE.BufferGeometry[];
+  /** A light copy of each sprig for far bushes: a fifth of its leaf clusters, each grown about its own middle to cover the gaps. */
+  far?: THREE.BufferGeometry[];
   heights: number[];
   material: THREE.Material;
+}
+
+/** Keeps one leaf cluster (a piece of the mesh joined by shared corners) in `every`, each grown by `grow` about its own middle, so a far sprig covers the same ground with a fraction of the triangles. */
+export function farSprig(geometry: THREE.BufferGeometry, every = 5, grow = 1.7): THREE.BufferGeometry {
+  const source = geometry.index ? geometry : geometry.clone(), position = source.getAttribute('position');
+  const index = source.index ? Array.from(source.index.array) : Array.from({ length: position.count }, (_, corner) => corner);
+  const root = Int32Array.from({ length: position.count }, (_, corner) => corner);
+  const find = (corner: number) => { while (root[corner] !== corner) corner = root[corner] = root[root[corner]]; return corner; };
+  for (let at = 0; at < index.length; at += 3) { const a = find(index[at]); root[find(index[at + 1])] = a; root[find(index[at + 2])] = a; }
+  const order = new Map<number, number>();
+  for (const corner of index) { const piece = find(corner); if (!order.has(piece)) order.set(piece, order.size); }
+  const keep = (corner: number) => order.get(find(corner))! % every === 0;
+  const result = source.clone(), moved = result.getAttribute('position') as THREE.BufferAttribute, middles = new Map<number, THREE.Vector3 & { count?: number }>();
+  for (let corner = 0; corner < position.count; corner++) {
+    if (!order.has(find(corner)) || !keep(corner)) continue;
+    const middle = middles.get(find(corner)) ?? Object.assign(new THREE.Vector3(), { count: 0 });
+    middle.x += position.getX(corner); middle.y += position.getY(corner); middle.z += position.getZ(corner); middle.count!++; middles.set(find(corner), middle);
+  }
+  for (const middle of middles.values()) middle.divideScalar(middle.count!);
+  for (let corner = 0; corner < position.count; corner++) {
+    const middle = middles.get(find(corner)); if (!middle) continue;
+    moved.setXYZ(corner, middle.x + (position.getX(corner) - middle.x) * grow, middle.y + (position.getY(corner) - middle.y) * grow, middle.z + (position.getZ(corner) - middle.z) * grow);
+  }
+  const kept: number[] = [];
+  for (let at = 0; at < index.length; at += 3) if (keep(index[at])) kept.push(index[at], index[at + 1], index[at + 2]);
+  result.setIndex(kept); result.computeBoundingBox(); result.computeBoundingSphere();
+  return result;
 }
 
 export function bushModel(source: THREE.Group): BushModel {
@@ -114,7 +142,7 @@ export function bushModel(source: THREE.Group): BushModel {
   const material = meshes[0].material as THREE.MeshStandardMaterial;
   material.side = THREE.DoubleSide;
   material.roughness = Math.max(material.roughness, 0.85);
-  return { geometries, heights: geometries.map(geometry => geometry.boundingBox!.max.y), material };
+  return { geometries, far: geometries.map(geometry => farSprig(geometry)), heights: geometries.map(geometry => geometry.boundingBox!.max.y), material };
 }
 
 export class BushLayer {
@@ -123,11 +151,6 @@ export class BushLayer {
   private readonly scale = new THREE.Vector3();
   private readonly scene: THREE.Scene;
   private readonly bushes: Bush[];
-  private readonly far: THREE.InstancedMesh;
-  private readonly farTint = new THREE.Color();
-  private readonly turn = new THREE.Quaternion();
-  private readonly place = new THREE.Vector3();
-  private readonly up = new THREE.Vector3(0, 1, 0);
   private readonly ground: (x: number, z: number) => number;
 
   constructor(scene: THREE.Scene, bushes: Bush[], models: Record<BushKind, BushModel>, ground: (x: number, z: number) => number) {
@@ -135,56 +158,44 @@ export class BushLayer {
     for (const kind of bushKinds) {
       models[kind].geometries.forEach((geometry, variant) => {
         const capacity = bushes.reduce((sum, bush) => sum + (bush.kind === kind ? bush.sprigs.filter(sprig => sprig.variant === variant).length : 0), 0);
-        const mesh = new THREE.InstancedMesh(geometry, models[kind].material, Math.max(1, capacity));
-        mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.count = 0;
-        mesh.name = `${bushSpecies[kind].english} ${variant + 1}`;
-        mesh.setColorAt(0, new THREE.Color('#ffffff'));
-        this.meshes.set(`${kind}:${variant}`, mesh);
-        scene.add(mesh);
+        // Far sprigs cast no shadow: from that far off their shadows are lost in the ground's, and they would double the cost.
+        for (const far of [false, true]) {
+          const mesh = new THREE.InstancedMesh(far ? models[kind].far?.[variant] ?? geometry : geometry, models[kind].material, Math.max(1, far ? Math.ceil(capacity * 0.3) + 8 : capacity));
+          mesh.castShadow = !far; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.count = 0;
+          mesh.name = `${bushSpecies[kind].english} ${variant + 1}${far ? ' far' : ''}`;
+          mesh.setColorAt(0, new THREE.Color('#ffffff'));
+          this.meshes.set(`${far ? 'far:' : ''}${kind}:${variant}`, mesh);
+          scene.add(mesh);
+        }
       });
     }
-    // Bushes beyond the detailed range are drawn as soft blobs in their own colour, so the scrub never pops in or out with distance.
-    this.far = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ roughness: 1 }), Math.max(1, bushes.length * 2));
-    this.far.frustumCulled = false; this.far.count = 0; this.far.setColorAt(0, new THREE.Color('#ffffff')); scene.add(this.far);
     this.cull(new THREE.Vector3(0, 0, 26), false);
   }
 
   // Distant bushes keep a thinned subset of their sprigs, so the whole forest edge stays visible without paying for every leaf.
+  // Beyond the detailed range a bush keeps a tenth of its sprigs in their light far copy, grown a little to fill the gaps, so it keeps its own leafy outline:
+  // seen from the watchtower, the smooth ball that used to stand in for it read as a strange green blob. Past `reach` the haze has swallowed all but a hundredth of a bush,
+  // wherever the eye is: the haze thins with height, so from the summit the scrub of the whole valley stays drawn.
   cull(position: THREE.Vector3, low: boolean): void {
-    const range = low ? 36 : 60, full = low ? 11 : 16, medium = low ? 20 : 34;
+    const fog = this.scene.fog, haze = fog instanceof THREE.FogExp2 ? fog.density : 0.009;
+    const range = low ? 36 : 60, full = low ? 11 : 16, medium = low ? 20 : 34, reach = Math.sqrt(Math.log(100)) / Math.max(haze, 1e-4) * (low ? 0.75 : 1);
     const counts = new Map<string, number>();
     for (const mesh of this.meshes.values()) mesh.count = 0;
-    let farCount = 0;
     for (const bush of this.bushes) {
       const distance = Math.hypot(bush.x - position.x, bush.z - position.z) - bush.radius;
-      if (distance > range) {
-        // Each bush is two lumpy lobes in its species' own leaf green, never the pale tint the detailed model borrows from its leaf texture.
-        const h = Math.abs(Math.sin(bush.x * 12.9898 + bush.z * 78.233) * 43758.5453) % 1, h2 = Math.abs(Math.sin(bush.x * 3.7 - bush.z * 9.1) * 9631.7) % 1;
-        this.farTint.set(farGreen[bush.kind]).offsetHSL((h - 0.5) * 0.05, (h2 - 0.5) * 0.12, (h2 - 0.5) * 0.1);
-        this.turn.setFromAxisAngle(this.up, h * Math.PI);
-        const ground = this.ground(bush.x, bush.z), spread = bush.radius * (0.8 + 0.25 * h2);
-        this.scale.set(spread, Math.max(0.2, bush.height * (0.42 + 0.14 * h)), spread * (0.8 + 0.3 * h));
-        this.matrix.compose(this.place.set(bush.x, ground + bush.height * 0.38, bush.z), this.turn, this.scale);
-        this.far.setMatrixAt(farCount, this.matrix); this.far.setColorAt(farCount, this.farTint); farCount++;
-        const side = h * Math.PI * 2 + 2;
-        this.scale.set(spread * 0.6, Math.max(0.15, bush.height * 0.34), spread * 0.55);
-        this.matrix.compose(this.place.set(bush.x + Math.cos(side) * spread * 0.45, ground + bush.height * 0.28, bush.z + Math.sin(side) * spread * 0.45), this.turn, this.scale);
-        this.far.setMatrixAt(farCount, this.matrix); this.far.setColorAt(farCount, this.farTint.multiplyScalar(0.92)); farCount++;
-        continue;
-      }
-      const share = distance < full ? 1 : distance < medium ? 0.5 : 0.22;
-      const visible = Math.ceil(bush.sprigs.length * share);
+      if (distance > reach) continue;
+      const far = distance > range, share = distance < full ? 1 : distance < medium ? 0.5 : far ? 0.1 : 0.22;
+      const visible = far ? Math.max(Math.min(bush.sprigs.length, 2), Math.ceil(bush.sprigs.length * share)) : Math.ceil(bush.sprigs.length * share), grow = far ? 1.15 : 1;
       for (let index = 0; index < visible; index++) {
-        const sprig = bush.sprigs[index], key = `${bush.kind}:${sprig.variant}`, mesh = this.meshes.get(key)!;
+        const sprig = bush.sprigs[index], key = `${far ? 'far:' : ''}${bush.kind}:${sprig.variant}`, mesh = this.meshes.get(key)!;
         const slot = counts.get(key) ?? 0;
         if (slot >= mesh.instanceMatrix.count) continue;
-        this.scale.setScalar(sprig.scale);
+        this.scale.setScalar(sprig.scale * grow);
         this.matrix.compose(new THREE.Vector3(sprig.base.x, this.ground(sprig.base.x, sprig.base.z) - 0.04, sprig.base.z), sprig.quaternion, this.scale);
         mesh.setMatrixAt(slot, this.matrix); mesh.setColorAt(slot, sprig.color);
         counts.set(key, slot + 1);
       }
     }
-    this.far.count = farCount; this.far.instanceMatrix.needsUpdate = true; if (this.far.instanceColor) this.far.instanceColor.needsUpdate = true;
     for (const [key, mesh] of this.meshes) {
       mesh.count = counts.get(key) ?? 0;
       mesh.instanceMatrix.needsUpdate = true;

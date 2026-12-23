@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { BushLayer, bushAt, bushKinds, bushSpecies, planBush, planBushes } from './bushes';
+import { BushLayer, bushAt, bushKinds, bushSpecies, farSprig, planBush, planBushes } from './bushes';
 import type { Bush, BushModel } from './bushes';
 import { ForestWorld, groundHeight } from './world';
 import type { AnimalInstance } from './wildlife';
@@ -52,7 +52,7 @@ describe('German bushes', () => {
     }
   });
 
-  it('thins the sprigs of distant bushes and hides bushes beyond the draw range', () => {
+  it('thins the sprigs of distant bushes and keeps only a sparse handful beyond the detailed range', () => {
     const bush = planBush('hazel', 0, 60, random(), heights.hazel);
     const geometry = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
     const model: BushModel = { geometries: heights.hazel.map(() => geometry), heights: heights.hazel, material: new THREE.MeshBasicMaterial() };
@@ -63,8 +63,29 @@ describe('German bushes', () => {
     layer.cull(new THREE.Vector3(0, 0, 0), false);
     expect(layer.instanceCount).toBeGreaterThan(0);
     expect(layer.instanceCount).toBeLessThan(bush.sprigs.length * 0.5);
+    const near = layer.instanceCount;
     layer.cull(new THREE.Vector3(0, 0, -40), false);
+    expect(layer.instanceCount).toBeGreaterThan(0);
+    expect(layer.instanceCount).toBeLessThan(near);
+    const scene = layer['scene'] as THREE.Scene;
+    scene.fog = new THREE.FogExp2('#ffffff', 0.009);
+    layer.cull(new THREE.Vector3(0, 0, -400), false);
     expect(layer.instanceCount).toBe(0);
+    scene.fog.density = 0.0014;
+    layer.cull(new THREE.Vector3(0, 0, -400), false);
+    expect(layer.instanceCount).toBeGreaterThan(0);
+  });
+
+  it('makes a light far sprig from a fifth of the leaf clusters, grown about their own middles', () => {
+    const clusters = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(index => new THREE.PlaneGeometry(1, 1).translate(index * 3, 0, 0));
+    const merged = new THREE.BufferGeometry(), positions: number[] = [], indices: number[] = [];
+    for (const cluster of clusters) { const offset = positions.length / 3; positions.push(...cluster.getAttribute('position').array); indices.push(...Array.from(cluster.index!.array, corner => corner + offset)); }
+    merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); merged.setIndex(indices);
+    const far = farSprig(merged, 5, 2);
+    expect(far.index!.count).toBe(indices.length / 5);
+    far.computeBoundingBox(); merged.computeBoundingBox();
+    expect(far.boundingBox!.max.y).toBeCloseTo(1);
+    expect(merged.index!.count).toBe(indices.length);
   });
 
   it('finds the bush that covers a point', () => {

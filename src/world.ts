@@ -60,7 +60,7 @@ import { AcornField } from './acorns';
 import { abandonForage, advanceForage } from './squirrel-forage';
 import { abandonBrowse, advanceBrowse } from './browsing';
 import type { MushroomHost } from './browsing';
-import { abandonRooting, advanceRooting, digPose } from './rooting';
+import { abandonRooting, advanceRooting, digPose, isBoar } from './rooting';
 import { DigDebris } from './dig-debris';
 import type { BarkRoute } from './tree-climbing';
 import { BushLayer, bushAt, bushKinds, bushModel, bushSpecies, planBush, planBushes, shrinkBush } from './bushes';
@@ -885,8 +885,18 @@ const remoteChargeRelease = 18, remoteChargeLimit = 5, remoteLeapRange = 3.2, re
 
 /** Rise over one metre at a point (the larger of the east-west and north-south slopes). Woodland animals keep to ground below `steepLimit`, about 35 degrees. */
 const steepLimit = 0.7;
+/**
+ * Boars keep to nearly level ground, about 11 degrees: their long, low body stands level, so on a steeper bank the downhill legs sink into it,
+ * and their rooting needs the snout to meet the soil (see `snoutOnGround`), or no turned earth is left behind.
+ */
+const boarSteepLimit = 0.2, boarFootprint = 0.8;
+const steepLimitFor = (kind?: AnimalKind): number => kind && isBoar(kind) ? boarSteepLimit : steepLimit;
 function groundSteepness(x: number, z: number): number {
   return Math.max(Math.abs(groundHeight(x + 0.5, z) - groundHeight(x - 0.5, z)), Math.abs(groundHeight(x, z + 0.5) - groundHeight(x, z - 0.5)));
+}
+/** Steepest ground under a body about `radius` metres across: its centre and four points round it. */
+function footprintSteepness(x: number, z: number, radius: number): number {
+  return Math.max(groundSteepness(x, z), groundSteepness(x + radius, z), groundSteepness(x - radius, z), groundSteepness(x, z + radius), groundSteepness(x, z - radius));
 }
 
 /** Everything a lazily built biome put into the world: what to take out again when it is released. */
@@ -2738,7 +2748,7 @@ export class ForestWorld {
     // Existing forest animals that also live here.
     const spawn: AnimalKind[] = ['hare', 'hare', 'roe-deer', 'roe-deer', 'elk', 'wild-boar', 'red-fox'];
     spawn.forEach((kind, index) => {
-      const spot = kind === 'elk' || kind === 'wild-boar' || kind === 'red-fox' ? around((x, z, shore) => shore > 16 && shore < 60 && clear(x, z), south)(random) : meadowSpot(random);
+      const spot = kind === 'elk' || kind === 'wild-boar' || kind === 'red-fox' ? around((x, z, shore) => shore > 16 && shore < 60 && clear(x, z) && (kind !== 'wild-boar' || footprintSteepness(x, z, boarFootprint) <= boarSteepLimit), south)(random) : meadowSpot(random);
       const mesh = createAnimal(kind as Exclude<AnimalKind, 'rodent'>);
       mesh.position.set(spot.x, groundHeight(spot.x, spot.z), spot.z); mesh.rotation.y = index * 1.9; mesh.userData.animalKind = kind;
       this.scene.add(mesh); this.animals.push(mesh);
@@ -2856,9 +2866,11 @@ export class ForestWorld {
     return true;
   }
 
-  private blocksWander(point: THREE.Vector3, from?: THREE.Vector3): boolean {
+  private blocksWander(point: THREE.Vector3, from?: THREE.Vector3, kind?: AnimalKind): boolean {
+    const limit = steepLimitFor(kind), steep = groundSteepness(point.x, point.z);
     return !inWorld(point.x, point.z, 3)
-      || (groundSteepness(point.x, point.z) > steepLimit && (!from || groundSteepness(from.x, from.z) <= steepLimit))
+      // An animal standing on ground too steep for it may step off it, but a boar only onto gentler ground, never further up the bank.
+      || (steep > limit && (!from || groundSteepness(from.x, from.z) <= limit || (limit !== steepLimit && steep >= groundSteepness(from.x, from.z))))
       || streamDistance(point.x, point.z) < 1.5
       || (remoteDens.some(den => Math.hypot(point.x - den.x, point.z - den.z) < 40) && !inMountainArea(point.x, point.z))
       || this.treePositions.some(tree => Math.hypot(point.x - tree.x, point.z - tree.z) < 1.1)
@@ -2871,8 +2883,14 @@ export class ForestWorld {
 
   /** A boar can only root where its snout meets the ground: not on a steep slope, where the snout would hang in the air or the soil would fly off the edge. */
   private snoutOnGround(animal: AnimalInstance): boolean {
-    const { x, z } = animal.mesh.position, yaw = animal.mesh.rotation.y, reach = animal.mesh.userData.photo ? 0.56 : 1.2, here = groundHeight(x, z);
-    return Math.abs(groundHeight(x + Math.sin(yaw) * reach, z + Math.cos(yaw) * reach) - here) < 0.14;
+    const { x, z } = animal.mesh.position, yaw = animal.mesh.rotation.y, reach = this.snoutReach(animal), here = groundHeight(x, z);
+    // A rise of a quarter of the reach (0.14 m for the scanned boar): the ground boars keep to (`boarSteepLimit`) always passes.
+    return Math.abs(groundHeight(x + Math.sin(yaw) * reach, z + Math.cos(yaw) * reach) - here) < 0.25 * reach;
+  }
+
+  /** How far ahead of its origin a boar's snout touches the ground at the bottom of a stroke; a piglet's is short. */
+  private snoutReach(animal: AnimalInstance): number {
+    return animal.kind === 'wild-boar' ? (animal.mesh.userData.photo ? 0.56 : 1.2) : 0.55;
   }
 
   /** Fires one spray of soil and leaves at the snout each time a boar's tusks strike the ground. The scanned boar's snout reaches 0.56 m ahead of its origin at the bottom of a stroke (measured on the skinned mesh); the older built boar's reaches 1.2 m. */
@@ -2882,7 +2900,7 @@ export class ForestWorld {
     if (pose.stroke < 0.9 || data.digKey === pose.key) return;
     data.digKey = pose.key;
     if (!this.snoutOnGround(animal)) return;
-    const yaw = animal.mesh.rotation.y, reach = animal.kind === 'wild-boar' ? (data.photo ? 0.56 : 1.2) : 0.55, point = new THREE.Vector3(animal.mesh.position.x + Math.sin(yaw) * reach, 0, animal.mesh.position.z + Math.cos(yaw) * reach);
+    const yaw = animal.mesh.rotation.y, reach = this.snoutReach(animal), point = new THREE.Vector3(animal.mesh.position.x + Math.sin(yaw) * reach, 0, animal.mesh.position.z + Math.cos(yaw) * reach);
     this.digDebris.burst(point, yaw, this.idleRandom, animal.kind === 'wild-boar' ? 1 : 0.5);
   }
 
@@ -3352,7 +3370,7 @@ export class ForestWorld {
           const habitat = habitatAt(candidate.x, candidate.z);
           const cover = animal.kind !== 'red-deer' && !isElk(animal.kind) && bushAt(this.bushes, candidate.x, candidate.z, 0.7) ? 0.8 : 0;
           // No animal runs off a ledge or into a wall: ground that is steeper than it can walk counts heavily against a direction.
-          const wall = [1, 2.2].some(reach => groundSteepness(position.x + direction.x * reach, position.z + direction.z * reach) > steepLimit) ? 9 : 0;
+          const wall = [1, 2.2].some(reach => groundSteepness(position.x + direction.x * reach, position.z + direction.z * reach) > steepLimitFor(animal.kind)) ? 9 : 0;
           const score = direction.dot(preferred.direction) * 4 + direction.dot(away) + (habitat === 'dense' ? 0.3 : 0) + cover - wall;
           if (score > bestScore) { bestScore = score; best = direction; }
         }
@@ -3380,12 +3398,12 @@ export class ForestWorld {
           const from = position.clone();
           const digging = !!animal.rooting && animal.rooting.task !== 'idle';
           const browsing = delta > 0 && !digging && this.mushroomHost && isBrowser(animal.kind)
-            ? advanceBrowse(animal, { host: this.mushroomHost, claims: this.mushroomClaims, elapsed: this.elapsed, delta, random: this.idleRandom, calm: distance > animalRules[animal.kind].alert + 4 && animal.mood === 'idle', blocked: point => this.blocksWander(point, from) })
+            ? advanceBrowse(animal, { host: this.mushroomHost, claims: this.mushroomClaims, elapsed: this.elapsed, delta, random: this.idleRandom, calm: distance > animalRules[animal.kind].alert + 4 && animal.mood === 'idle', blocked: point => this.blocksWander(point, from, animal.kind) })
             : undefined;
           const rooting = delta > 0 && browsing === undefined && animal.kind === 'wild-boar'
-            ? advanceRooting(animal, { field: this.acorns, elapsed: this.elapsed, delta, random: this.idleRandom, calm: distance > animalRules[animal.kind].alert + 4 && animal.mood === 'idle' && this.snoutOnGround(animal), blocked: point => this.blocksWander(point, from) })
+            ? advanceRooting(animal, { field: this.acorns, elapsed: this.elapsed, delta, random: this.idleRandom, calm: distance > animalRules[animal.kind].alert + 4 && animal.mood === 'idle' && this.snoutOnGround(animal), blocked: point => this.blocksWander(point, from, animal.kind) })
             : undefined;
-          walking = browsing ?? rooting ?? advanceIdleWander(animal, this.elapsed, delta, this.idleRandom, point => this.blocksWander(point, from));
+          walking = browsing ?? rooting ?? advanceIdleWander(animal, this.elapsed, delta, this.idleRandom, point => this.blocksWander(point, from, animal.kind));
           // A standing fox keeps its mood idle but still turns its head and body toward a nearby walker, rather than standing side-on to them.
           if (isFox(animal.kind) && !walking && animal.wander && distance < 14) { animal.wander.facing = Math.atan2(-away.x, -away.z); animal.wander.turnAt = this.elapsed + 1; }
           // A hare never swivels on the spot like a statue: a turn of any size is made with little hops.
@@ -3394,13 +3412,13 @@ export class ForestWorld {
       }
       { const inside = clampToWorld(position.x, position.z, 1); position.x = inside.x; position.z = inside.z; }
       // Woodland animals cannot climb a cliff: if a step would put one on a wall, it stays where the ground was last gentle.
-      { const data = animal.mesh.userData, last = data.lastGentle as { x: number; z: number } | undefined;
-        if (groundSteepness(position.x, position.z) > steepLimit) {
+      { const data = animal.mesh.userData, last = data.lastGentle as { x: number; z: number } | undefined, limit = steepLimitFor(animal.kind);
+        if (groundSteepness(position.x, position.z) > limit) {
           // On a wall with nowhere gentle remembered, it goes back to its home ground, and never stays hanging in the rock.
-          const back = last ?? (groundSteepness(animal.home.x, animal.home.z) <= steepLimit ? { x: animal.home.x, z: animal.home.z } : undefined);
+          const back = last ?? (groundSteepness(animal.home.x, animal.home.z) <= limit ? { x: animal.home.x, z: animal.home.z } : undefined);
           if (back) { position.x = back.x; position.z = back.z; }
         }
-        else if (groundSteepness(position.x, position.z) <= steepLimit) data.lastGentle = { x: position.x, z: position.z }; }
+        else data.lastGentle = { x: position.x, z: position.z }; }
       // The rigged hare's clips lift its body themselves; only the older scan is raised through its bound here.
       position.y = groundHeight(position.x, position.z) + (animal.kind === 'hare' ? (!animal.mesh.userData.hareMixer && (moving || walking) ? hareBound(hareTime(animal.mesh.userData, this.elapsed, true), walking && !moving ? 0.4 : 1).lift : 0)
         : moving ? (isFox(animal.kind) ? Math.max(0, Math.sin(this.elapsed * foxBoundRate + 0.9)) * 0.24 : Math.abs(Math.sin(this.elapsed * 13 + animal.phase)) * 0.035) : 0);
@@ -3516,7 +3534,9 @@ export class ForestWorld {
     if (!chance || random() >= chance) return null;
     const minimum = kind === 'wild-boar' ? 1.5 : kind === 'roe-deer' ? 1.3 : kind === 'hare' ? 1 : 0.8;
     const candidates = this.bushes.filter(bush => !this.occupiedBushes.has(bush) && bush.radius >= minimum && bush.radius >= bushSpecies[bush.kind].minHideRadius * 0.9
-      && !remoteDens.some(den => Math.hypot(bush.x - den.x, bush.z - den.z) < 48));
+      && !remoteDens.some(den => Math.hypot(bush.x - den.x, bush.z - den.z) < 48)
+      // A sow and her piglets lie up only in a bush on level ground (the piglets lie round her within a metre and a half).
+      && (!isBoar(kind) || footprintSteepness(bush.x, bush.z, boarFootprint + 1.1) <= boarSteepLimit));
     if (!candidates.length) return null;
     const bush = candidates[Math.floor(random() * candidates.length)];
     this.occupiedBushes.add(bush);
@@ -3538,6 +3558,8 @@ export class ForestWorld {
       // Tortoises live on dry ground, well away from the river and the pond.
       if (kind === 'tortoise' && (streamDistance(x, z) < 8 || habitatAt(x, z) === 'meadow')) continue;
       if (isHedgehog(kind) && this.blocksHedgehog(new THREE.Vector3(x, 0, z))) continue;
+      // Boars start on level ground, with room round the sow for her piglets.
+      if (isBoar(kind) && footprintSteepness(x, z, boarFootprint + 1.1) > boarSteepLimit) continue;
       return { x, z };
     }
     return { x: 10 + random() * 8, z: 8 + random() * 8 };

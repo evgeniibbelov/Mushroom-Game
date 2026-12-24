@@ -5,6 +5,7 @@ interface Scar { mesh: THREE.Mesh; mounds: THREE.Mesh[]; age: number }
 
 /** Rooted ground stays torn for a long time (boar rooting is a lasting scar), and many strokes overlap into a ploughed-looking patch. */
 const scarLife = 200, heapCount = 6;
+const up = new THREE.Vector3(0, 1, 0);
 
 /** Soil clods and leaves thrown up when a boar digs, and the dark scrapes it leaves on the ground. */
 export class DigDebris {
@@ -53,7 +54,10 @@ export class DigDebris {
     const scar = this.scars[this.nextScar++ % this.scars.length], angle = yaw + (random() - 0.5) * 0.9, shift = (random() - 0.5) * 0.5;
     // Each stroke lands a little to one side of the last, so strokes overlap into a wide churned patch.
     point = point.clone().add(new THREE.Vector3(Math.cos(yaw) * shift, 0, -Math.sin(yaw) * shift));
-    scar.mesh.position.set(point.x, this.ground(point.x, point.z) + 0.02, point.z); scar.mesh.rotation.y = angle;
+    scar.mesh.position.set(point.x, this.ground(point.x, point.z) + 0.02, point.z);
+    // Laid along the ground's slope, not level, so its downhill edge does not hang in the air nor its uphill edge sink into the soil.
+    const step = 0.4, normal = new THREE.Vector3(this.ground(point.x - step, point.z) - this.ground(point.x + step, point.z), 2 * step, this.ground(point.x, point.z - step) - this.ground(point.x, point.z + step)).normalize();
+    scar.mesh.quaternion.setFromUnitVectors(up, normal).multiply(new THREE.Quaternion().setFromAxisAngle(up, angle));
     // Longer across the heading than along it: the tusks sweep side to side.
     scar.mesh.scale.set(0.9 + random() * 0.7, 1, 0.55 + random() * 0.45);
     scar.age = 0; scar.mesh.visible = true;
@@ -121,6 +125,9 @@ function scarGeometry(seed: number): THREE.BufferGeometry {
       indices.push(a, c, b, b, c, d);
     }
   }
+  // The shades above are picked as sRGB, like the soil material's hex colours; vertex colours are read as linear, so convert them, or the patch shows pale tan instead of dark earth.
+  const shade = new THREE.Color();
+  for (let index = 0; index < colors.length; index += 4) { shade.setRGB(colors[index], colors[index + 1], colors[index + 2], THREE.SRGBColorSpace); colors[index] = shade.r; colors[index + 1] = shade.g; colors[index + 2] = shade.b; }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));

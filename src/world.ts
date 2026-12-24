@@ -1447,9 +1447,13 @@ export class ForestWorld {
         across.forEach((side, lane) => {
           const { x, z } = verge[lane];
           // On a steep face the verge of the ribbon would climb or drop the wall beside the ledge: it stays within a hand of the ledge's own height.
-          positions.push(x, Math.min(centre + 0.25, Math.max(centre - 0.25, groundHeight(x, z))) + 0.09, z);
+          const ground = groundHeight(x, z);
+          positions.push(x, Math.min(centre + 0.25, Math.max(centre - 0.25, ground)) + 0.09, z);
           uv.push((side / 1.22 + 1) / 2, travelled / mainLength);
-          colors.push(1, 1, 1, Math.abs(side) > 1.2 ? 0 : Math.abs(side) > 0.9 ? 0.55 : 1);
+          // Where the ledge is narrower than the ribbon, the verge is off the ground: sunk in the wall above, it would cut a sawtooth line into
+          // the rock, and over the drop below it would hang in the air, its dark underside showing. There the ribbon fades out instead.
+          const onGround = 1 - THREE.MathUtils.smoothstep(Math.abs(ground - centre), 0.15, 0.45);
+          colors.push(1, 1, 1, (Math.abs(side) > 1.2 ? 0 : Math.abs(side) > 0.9 ? 0.55 : 1) * onGround);
         });
         if (index < last) {
           // Where a brook crosses, the bridge stands in for the trail.

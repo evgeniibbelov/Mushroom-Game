@@ -315,41 +315,74 @@ export function createMountain(natural: Natural, riverCentre: (z: number) => num
   const ringPoints = Array.from({ length: ringAngles }, (_, index) => polar(index / ringAngles * Math.PI * 2, ringRadius));
   const ring = curveSamples(ringPoints, true, 1);
   const jitter = (n: number) => { const v = Math.sin(n * 127.1 + 31.7) * 43758.5453; return v - Math.floor(v); };
+  /** Height of the slope's clean shape at this angle and contour radius: the profile with the terraces' faces, shelves and cliffs. */
+  const slopeHeight = (angle: number, contour: number) => terraced(profile(contour), angle);
+  /** The contour radius at which the slope at this angle reaches `level`, terraces included (the terraced height still falls steadily outward). */
+  const contourAt = (angle: number, level: number) => {
+    let low = 0, high = mountain.radius;
+    for (let step = 0; step < 40; step++) { const mid = (low + high) / 2; if (slopeHeight(angle, mid) > level) low = mid; else high = mid; }
+    return (low + high) / 2;
+  };
   /**
    * Waypoints of a serpentine climbing from `from` to `to` metres of height inside a band of angles round `centre`. Each leg runs across the
    * slope at `grade` (rise over run) to an edge of the band, which is jittered per leg so no two legs are the same length; there it turns in
    * a hairpin about 4.5 m across and climbs back the other way. `legLength` caps a leg in metres, so legs stay short near the summit.
+   * The legs keep to the terraced slope's own contours, so a leg never runs into a terrace's face or cliff, and each hairpin is put where
+   * the slope one hairpin's width above rises least (on a shelf, not against a cliff), so the trail turns on gentle ground instead of
+   * vanishing into a deep cutting.
    */
   const serpentine = (centre: number, halfWidth: number, from: number, to: number, grade: number, direction: number, seed: number, legLength = 90): THREE.Vector3[] => {
-    const points: THREE.Vector3[] = [], step = deg(1), hairpin = 4.5;
-    let angle = centre - direction * halfWidth * 0.8, contour = radiusAt(from), level = from, leg = 0;
+    const points: THREE.Vector3[] = [], step = deg(1), hairpin = 4.5, spacing = 4, turnLength = 9, gentleRise = 6;
+    /** The terraced slope's height at a ground point, and which way is straight up it (the steepest way, square to the contours). */
+    const heightAt = (x: number, z: number) => slopeHeight(Math.atan2(z - mountain.z, x - mountain.x), effectiveRadius(x, z));
+    const uphill = (x: number, z: number) => new THREE.Vector3(heightAt(x + 0.2, z) - heightAt(x - 0.2, z), 0, heightAt(x, z + 0.2) - heightAt(x, z - 0.2)).normalize();
+    /**
+     * The hairpin a leg heading this way would turn in here. The next leg starts `spacing` metres straight up the slope (following the
+     * steepest way, which is always square to the contours), so it runs beside this one and parallel to it however the spur and the folds
+     * skew the contours; the loop swings out beyond the leg's end and back to it. `rise` is how far the turn must climb.
+     */
+    const turn = (at: number, contour: number, heading: number) => {
+      const here = polar(at, contour), next = here.clone();
+      for (let walked = 0; walked < spacing; walked += 0.5) next.addScaledVector(uphill(next.x, next.z), 0.5);
+      const ahead = polar(at + heading * step * 0.5, contour).sub(here).setY(0).normalize();
+      return { here, ahead, next, rise: heightAt(next.x, next.z) - heightAt(here.x, here.z) };
+    };
+    // A leg must be long enough that leg and hairpin together still average no more than a walkable 0.5 (the walker's limit is 0.55).
+    const legNeeded = (rise: number) => Math.max(0, (rise - 0.5 * turnLength) / (0.5 - grade));
+    let angle = centre - direction * halfWidth * 0.8, level = from, contour = contourAt(angle, level), leg = 0;
     let previous = polar(angle, contour); points.push(previous);
+    let run = 0, sinceLast = 0;
+    const advance = () => {
+      angle += direction * step;
+      const distance = polar(angle, contour).distanceTo(previous);
+      run += distance; sinceLast += distance;
+      level = Math.min(to, level + grade * distance); contour = contourAt(angle, level);
+      previous = polar(angle, contour);
+      if (sinceLast >= 4 || level >= to) { points.push(previous); sinceLast = 0; }
+    };
     while (level < to - 0.5 && leg < 60) {
       const edge = centre + direction * halfWidth * (0.55 + 0.45 * jitter(seed + leg));
-      // Each hairpin lifts the trail by the height of one hairpin's width of slope at once, so a leg must be long enough that leg and hairpin
-      // together still average no more than a walkable 0.5; where the band is too narrow for that (near the summit) the leg runs on past its edge.
-      const start = polar(angle, contour);
-      let probe = contour; while (probe > 0.5 && polar(angle, probe).distanceTo(start) < hairpin) probe -= 0.1;
-      const minRun = Math.max(0, (profile(probe) - profile(contour) - 0.5 * hairpin) / (0.5 - grade));
-      const cap = Math.max(minRun, legLength * (0.6 + 0.4 * jitter(seed * 3 + leg)));
-      let run = 0, sinceLast = 0;
-      while (level < to && run < cap && ((direction > 0 ? angle < edge : angle > edge) || run < minRun)) {
-        angle += direction * step;
-        const probe = polar(angle, contour), distance = probe.distanceTo(previous);
-        run += distance; sinceLast += distance;
-        level = Math.min(to, level + grade * distance); contour = radiusAt(level);
-        previous = polar(angle, contour);
-        if (sinceLast >= 4 || level >= to) { points.push(previous); sinceLast = 0; }
-      }
+      // The leg runs to the band's edge; where the band is too narrow for the hairpin's climb (near the summit) it runs on past it.
+      const cap = legLength * (0.6 + 0.4 * jitter(seed * 3 + leg));
+      run = 0; sinceLast = 0;
+      const state = () => { const { rise } = turn(angle, contour, direction); return { angle, level, contour, previous, count: points.length, sinceLast, run, rise, gentle: rise <= gentleRise && run >= legNeeded(rise) }; };
+      const states = [state()];
+      while (level < to && ((run < cap && (direction > 0 ? angle < edge : angle > edge)) || run < legNeeded(states[states.length - 1].rise))) { advance(); states.push(state()); }
       if (level >= to) break;
-      // Hairpin: swing round a point half a hairpin up the slope and start the next leg one hairpin higher, back the other way.
-      // The folds squeeze contours together in places, so the next leg's contour is found by measuring the real distance on the ground.
-      const here = polar(angle, contour);
-      let nextContour = contour;
-      while (nextContour > 0.5 && polar(angle, nextContour).distanceTo(here) < hairpin) nextContour -= 0.1;
-      const across = hairpin / Math.max(1, contour * wobble(angle)), turnContour = (contour + nextContour) / 2;
-      points.push(polar(angle + direction * across * 0.9, turnContour));
-      contour = nextContour; level = Math.min(to, profile(contour)); direction = -direction; leg++;
+      // Where a terrace's face or cliff stands above, the hairpin would have to climb it at once. So the hairpin goes to the nearest gentle
+      // ground (a shelf for choice) between halfway along the leg and 60 m past its end; failing that, to where its climb is least.
+      const planned = run;
+      if (!states[states.length - 1].gentle) while (run < planned + 60 && level < to - 2) { advance(); states.push(state()); if (states[states.length - 1].gentle) break; }
+      const usable = states.filter(item => item.run >= planned * 0.5 && item.run >= legNeeded(item.rise) * 0.8);
+      const gentle = usable.filter(item => item.gentle);
+      const best = gentle.length ? gentle.reduce((near, item) => Math.abs(item.run - planned) < Math.abs(near.run - planned) ? item : near) : (usable.length ? usable : states).reduce((low, item) => item.rise < low.rise - 0.5 ? item : low);
+      ({ angle, level, contour, previous } = best); points.length = best.count;
+      if (best.sinceLast > 0.5) points.push(previous);
+      // The loop: on past the leg's end, then a half circle as wide as the gap between the legs, back to the start of the next leg.
+      const { here, ahead, next } = turn(angle, contour, direction), up = next.clone().sub(here), reach = hairpin * 0.45;
+      for (let index = 0; index <= 6; index++) { const sweep = index / 6 * Math.PI; points.push(here.clone().addScaledVector(ahead, reach + Math.sin(sweep) * spacing / 2).addScaledVector(up, (1 - Math.cos(sweep)) / 2)); }
+      angle = Math.atan2(next.z - mountain.z, next.x - mountain.x); level = Math.min(to, heightAt(next.x, next.z)); contour = contourAt(angle, level);
+      direction = -direction; leg++;
       previous = polar(angle, contour); points.push(previous);
     }
     return points;
@@ -605,13 +638,9 @@ export function createMountain(natural: Natural, riverCentre: (z: number) => num
       if (distance < cutDistance[index]) cutDistance[index] = distance;
       if (distance < half + fadeOut && distance < (pieceDistance.get(index) ?? Infinity)) { pieceDistance.set(index, distance); pieceHeight.set(index, a.height + (b.height - a.height) * t); pieceHalf.set(index, half); }
     });
-    // Each bench's share falls off with the inverse fourth power of the distance, so on its own centre line a bench keeps its own height
-    // whatever lies beside it, while halfway between two benches they share the ground evenly.
-    for (const [index, distance] of pieceDistance) {
-      const half = pieceHalf.get(index)!, weight = 1 - smooth(distance, half, half + fadeOut), share = weight / (distance * distance + 0.04) ** 2;
-      blendSum[index] += share; blendHeight[index] += share * pieceHeight.get(index)!; cutWeight[index] = Math.max(cutWeight[index], weight);
-    }
+    pieces.push({ distance: pieceDistance, height: pieceHeight, half: pieceHalf });
   };
+  const pieces: { distance: Map<number, number>; height: Map<number, number>; half: Map<number, number> }[] = [];
   const pieceLength = 14;
   for (const trail of trails) {
     const { samples } = trail, count = samples.length, last = trail.closed ? count : count - 1;
@@ -622,6 +651,22 @@ export function createMountain(natural: Natural, riverCentre: (z: number) => num
     }
   }
   for (const pad of pads) { const spot = { x: pad.x, z: pad.z, height: pad.height }; cutPiece([{ a: spot, b: spot, half: pad.half }]); }
+  // Where the legs of a serpentine lie one above the other on a steep flank, each bench's cut or fill fades out by halfway to the next bench
+  // of another height, so the slope between them keeps its own lie instead of being squeezed into one step where the nearer bench changes.
+  const benchDistance = new Float32Array(columns * rows).fill(99), benchHeight = new Float32Array(columns * rows), otherDistance = new Float32Array(columns * rows).fill(99);
+  for (const piece of pieces) for (const [index, distance] of piece.distance) if (distance < benchDistance[index]) { benchDistance[index] = distance; benchHeight[index] = piece.height.get(index)!; }
+  for (const piece of pieces) for (const [index, distance] of piece.distance) if (Math.abs(piece.height.get(index)! - benchHeight[index]) > 1.5) otherDistance[index] = Math.min(otherDistance[index], distance);
+  // Each bench's share falls off with the inverse fourth power of the distance, so on its own centre line a bench keeps its own height
+  // whatever lies beside it, while halfway between two benches they share the ground evenly.
+  for (const piece of pieces) for (const [index, distance] of piece.distance) {
+    const half = piece.half.get(index)!, height = piece.height.get(index)!;
+    // The bench beside this one at another height: the nearest bench, or the nearest one of another height than the nearest.
+    const beside = Math.abs(height - benchHeight[index]) > 1.5 ? benchDistance[index] : otherDistance[index];
+    const reach = Math.min(half + fadeOut, Math.max(half + 0.3, (distance + beside) / 2));
+    // Squeezed between two benches the fade runs straight, so its steepest pitch is no more than the average one.
+    const weight = reach < half + fadeOut ? 1 - clamp01((distance - half) / (reach - half)) : 1 - smooth(distance, half, reach), share = weight / (distance * distance + 0.04) ** 2;
+    blendSum[index] += share; blendHeight[index] += share * height; cutWeight[index] = Math.max(cutWeight[index], weight);
+  }
   for (let index = 0; index < blendSum.length; index++) if (blendSum[index] > 0) cutHeight[index] = blendHeight[index] / blendSum[index];
   const bilinear = (field: Float32Array, x: number, z: number): number => {
     const fx = (x - x0) / cell, fz = (z - z0) / cell, column = Math.floor(fx), row = Math.floor(fz);

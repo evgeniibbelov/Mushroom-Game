@@ -817,7 +817,10 @@ export function createTerrainGeometry(): THREE.BufferGeometry {
       const onMountainSide = corners.every(vertex => spurDistance(terrainPositions[vertex * 3], terrainPositions[vertex * 3 + 2]) < highlandReach + 18) && corners.some(vertex => Math.abs(terrainPositions[vertex * 3]) > 100 || Math.abs(terrainPositions[vertex * 3 + 2]) > 100 || mountainBlend(terrainPositions[vertex * 3], terrainPositions[vertex * 3 + 2]) > 0.5);
       const lakeCore = corners.every(vertex => shoreDistance(terrainPositions[vertex * 3], terrainPositions[vertex * 3 + 2]) < -6);
       const inBasinWater = nearWater && corners.every(vertex => terrainPositions[vertex * 3 + 2] < -112 && terrainPositions[vertex * 3] < 50);
-      const depth = lakeCore ? 0 : inBasinWater ? 1 : nearWater ? (onMountainSide ? 2 : deepWater ? 2 : 3) : 0;
+      // Along the mountain trails the cells are halved too: on the steep flanks a whole-metre cell would cut the edge of a trail's bench
+      // in a sawtooth and hide the trail under its corners.
+      const nearMountainTrail = corners.some(vertex => mountainTerrain.trailDistance(terrainPositions[vertex * 3], terrainPositions[vertex * 3 + 2]) < 4.5);
+      const depth = Math.max(lakeCore ? 0 : inBasinWater ? 1 : nearWater ? (onMountainSide ? 2 : deepWater ? 2 : 3) : 0, nearMountainTrail ? 1 : 0);
       triangleDepth.push(depth);
       for (let corner = 0; corner < 3; corner++) {
         const key = edgeKey(corners[corner], corners[(corner + 1) % 3]);

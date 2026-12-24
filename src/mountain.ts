@@ -412,7 +412,11 @@ export function createMountain(natural: Natural, riverCentre: (z: number) => num
   const footRadius = radiusAt(0.5) + 3;
   const footPath = (from: number, to: number): THREE.Vector3[] => { const steps = Math.ceil(Math.abs(to - from) / deg(8)); return Array.from({ length: steps + 1 }, (_, index) => polar(from + (to - from) * index / steps, footRadius)); };
   // A climbs the south-west face in a serpentine. B follows the foot round the south to the east spur, whose long gentle back takes it up.
-  const trailA = curveSamples([...link(150), ...serpentine(deg(150), deg(32), 0.5, ringLevel, 0.3, 1, 11)], false, 1);
+  // Between 112 and 152 degrees the ring runs on the brink of a sheer wall 12-22 m high, and a serpentine reaching the ring there runs its last
+  // leg along the foot of that wall, under the ring. So from `westBreak` metres up A climbs on in a short serpentine of its own round
+  // 160 degrees, where the slope below the ring is open, and meets the ring there.
+  const westBreak = 189;
+  const trailA = curveSamples([...link(150), ...serpentine(deg(150), deg(32), 0.5, westBreak, 0.3, 1, 11), ...serpentine(deg(160), deg(10), westBreak, ringLevel, 0.3, 1, 5, 45)], false, 1);
   const trailB = curveSamples([...link(150), ...footPath(deg(150), deg(28)), ...serpentine(deg(28), deg(20), 0.5, ringLevel, 0.3, -1, 37)], false, 1);
   const nearestHeight = (samples: TrailSample[], x: number, z: number) => {
     let best = samples[0], distance = Infinity;
@@ -425,21 +429,10 @@ export function createMountain(natural: Natural, riverCentre: (z: number) => num
     const end = trail[trail.length - 1];
     smoothHeights(trail, false, 3); end.height = nearestHeight(ring, end.x, end.z); limitGrade(trail, false, 0.55); smoothHeights(trail, false, 2);
   }
-  // Lookouts sit on short spurs off the ring, at the two ring angles with the most room: no other trail passes close by on a lower level.
+  // Lookouts sit on short spurs off the ring, at two ring angles with plenty of room: no other trail passes close by on a lower level. They
+  // were found by measuring that room round the whole ring; they are fixed here so that re-laying a trail does not move them.
   const lookoutRadius = ringRadius + 3.4;
-  const gapOf = (a: number, b: number) => { let gap = (a - b) % (Math.PI * 2); if (gap > Math.PI) gap -= Math.PI * 2; if (gap < -Math.PI) gap += Math.PI * 2; return gap; };
-  const roomAt = (angle: number) => {
-    const spot = polar(angle, lookoutRadius), level = nearestHeight(ring, spot.x, spot.z);
-    let room = Infinity;
-    for (const other of [trailA, trailB]) {
-      for (const sample of other) if (Math.abs(sample.height - level) > 2.5) room = Math.min(room, Math.hypot(sample.x - spot.x, sample.z - spot.z));
-      const end = other[other.length - 1]; room = Math.min(room, Math.hypot(end.x - spot.x, end.z - spot.z));
-    }
-    return room;
-  };
-  const candidates = Array.from({ length: 72 }, (_, index) => ({ angle: deg(index * 5), room: roomAt(deg(index * 5)) }));
-  const pick = (list: typeof candidates) => list.reduce((best, item) => item.room > best.room ? item : best);
-  const first = pick(candidates), second = pick(candidates.filter(item => Math.abs(gapOf(item.angle, first.angle)) > deg(110)));
+  const first = { angle: deg(270) }, second = { angle: deg(85) };
   // The summit trail leaves the ring a little way from the first lookout (so it never brushes the lookout's rails) and zigzags up through the snow.
   const summitStart = first.angle - deg(40);
   const summitLegs = serpentine(summitStart + deg(18), deg(26), ringLevel, mountain.height - 14, 0.3, -1, 71, 45), lastLeg = summitLegs[summitLegs.length - 1];

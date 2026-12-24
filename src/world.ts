@@ -3520,8 +3520,10 @@ export class ForestWorld {
       this.bushLayer?.cull(cameraPosition, this.lowQuality);
       this.farWoods?.cull(cameraPosition, range, this.lowQuality ? 240 : 480, index => this.replacedTrees.has(index));
     }
-    this.sun.target.position.set(cameraPosition.x, 0, cameraPosition.z);
-    this.sun.position.set(cameraPosition.x - 18, 32, cameraPosition.z + 16);
+    // The shadow box rides on the ground under the walker, so on the mountain's flanks too the shadows fall round them, not 30 m below them.
+    const sunGround = groundHeight(cameraPosition.x, cameraPosition.z);
+    this.sun.target.position.set(cameraPosition.x, sunGround, cameraPosition.z);
+    this.sun.position.set(cameraPosition.x - 18, sunGround + 32, cameraPosition.z + 16);
     this.sun.target.updateMatrixWorld();
   }
 

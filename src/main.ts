@@ -637,7 +637,8 @@ async function boot(): Promise<void> {
 		renderer.toneMapping = THREE.ACESFilmicToneMapping;
 		renderer.toneMappingExposure = 1.05;
 		renderer.shadowMap.enabled = true;
-		renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+		// PCFShadowMap, not PCFSoftShadowMap: three r182 has dropped the soft type, and asking for it leaves every shadow hard and blocky (one texel, unfiltered).
+		renderer.shadowMap.type = THREE.PCFShadowMap;
 		renderer.autoClear = false;
 		resize();
 		await RAPIER.init();

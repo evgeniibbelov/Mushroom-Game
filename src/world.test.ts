@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { ForestWorld, mountainTerrain, groundHeight, habitatAt, meadows, worldLimit, streamCenter, streamHalfWidth, streamDistance, pathHalfWidth, streamRocks, streamFlow, streamExtent, pondField, waterDepth, waterSurface, pond, thickenTreeBase, createTerrainGeometry, inWorld } from './world';
-import { mountain, mountainScale, zoneLimits } from './mountain';
+import { inMountainArea, mountain, mountainScale, zoneLimits } from './mountain';
 import type { AnimalKind, AnimalInstance } from './wildlife';
 import { TreeClimbSurface } from './tree-climbing';
 
@@ -421,6 +421,16 @@ describe('expanded woodland', () => {
   it('has a 216-metre-wide playable area', () => {
     expect(worldLimit * 2).toBe(216);
   });
+  it('grows mushrooms on the mountain only beside its trails, never on the steep flank', () => {
+    const slope = (x: number, z: number) => Math.hypot(groundHeight(x + 0.3, z) - groundHeight(x - 0.3, z), groundHeight(x, z + 0.3) - groundHeight(x, z - 0.3)) / 0.6;
+    const onMountain = new ForestWorld().spawns().filter(spawn => !spawn.normal && inMountainArea(spawn.position.x, spawn.position.z));
+    expect(onMountain.length).toBeGreaterThan(150);
+    for (const spawn of onMountain) {
+      expect(mountainTerrain.trailDistance(spawn.position.x, spawn.position.z)).toBeLessThan(4);
+      expect(slope(spawn.position.x, spawn.position.z)).toBeLessThan(0.6);
+    }
+  });
+
   it('raises a 300-metre mountain whose trails and summit lie inside the playable world', () => {
     expect(mountain.height).toBe(300);
     expect(mountain.radius).toBe(130);

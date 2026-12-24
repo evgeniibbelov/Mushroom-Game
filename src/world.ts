@@ -482,6 +482,12 @@ function pathDistance(x: number, z: number): number {
   return Math.min(Math.sqrt(nearest), mountainTerrain.trailDistance(x, z), lakePathDistance(x, z));
 }
 
+/** Ground slope (rise over run) measured across 0.6 m. */
+function groundSlope(x: number, z: number): number {
+  const step = 0.3, dx = groundHeight(x + step, z) - groundHeight(x - step, z), dz = groundHeight(x, z + step) - groundHeight(x, z - step);
+  return Math.hypot(dx, dz) / (2 * step);
+}
+
 export interface ForestAssets {
   glove: THREE.Group;
   hand?: THREE.Group;
@@ -3814,7 +3820,8 @@ export class ForestWorld {
       const angle = youngRandom() * Math.PI * 2, distance = 0.22 + youngRandom() * 0.18;
       const x = parent.position.x + Math.cos(angle) * distance, z = parent.position.z + Math.sin(angle) * distance;
       return { kind: parent.kind, position: { x, y: groundHeight(x, z), z }, scale: (parent.scale ?? 1) * (0.42 + youngRandom() * 0.16), yaw: youngRandom() * Math.PI * 2, young: true };
-    });
+    // A sibling that would land on a steep bank (beside a mountain trail) is left out: it would sink half into the slope.
+    }).filter(spawn => groundSlope(spawn.position.x, spawn.position.z) < 0.6);
     const all = [...adults, ...young, ...this.henSpawns(), ...this.woodSpawns()];
     this.clearGrassAround(all);
     return all;
@@ -3907,20 +3914,27 @@ export class ForestWorld {
     };
   }
 
-  /** Mushrooms of the mountain's forest band: under the trees and along the trails that climb through them. */
+  /** Mushrooms of the mountain's forest band: only beside the trails that climb through it, on ground gentle enough to stand on. Off the trails the
+   * flank is too steep: a mushroom there would half sink into the slope, and nobody could reach it to pick it. */
   private mountainSpawns(): { kind: MushroomKind; position: Position; scale: number; yaw: number }[] {
     const random = randomGenerator(this.runSeed + 5309), result: { kind: MushroomKind; position: Position; scale: number; yaw: number }[] = [];
     const kinds: MushroomKind[] = ['porcini', 'porcini', 'bay-bolete', 'chanterelle', 'chanterelle', 'fly-agaric', 'fly-agaric', 'slippery-jack', 'saffron-milkcap', 'green-russula', 'hedgehog', 'aspen-bolete', 'birch-bolete', 'sickener', 'panther-cap', 'milk-mushroom', 'deadly-webcap', 'death-cap', 'destroying-angel'];
-    const free = (x: number, z: number) => zoneAt(x, z) === 'forest' && inWorld(x, z, 4) && streamDistance(x, z) > 1.4 && pathDistance(x, z) > 0.9 && waterSurface(x, z) === undefined
-      && !this.treePositions.some(tree => Math.hypot(tree.x - x, tree.z - z) < 0.8) && !this.bushes.some(bush => Math.hypot(bush.x - x, bush.z - z) < bush.radius + 0.4);
+    // The trail's cut banks and the open flank both fail this.
+    const gentle = (x: number, z: number) => groundSlope(x, z) < 0.45;
+    const free = (x: number, z: number) => { const gap = mountainTerrain.trailDistance(x, z); return gap > 1.1 && gap < 3.6 && zoneAt(x, z) === 'forest' && inWorld(x, z, 4) && streamDistance(x, z) > 1.4 && pathDistance(x, z) > 0.9 && waterSurface(x, z) === undefined && gentle(x, z)
+      && !this.treePositions.some(tree => Math.hypot(tree.x - x, tree.z - z) < 0.8) && !this.bushes.some(bush => Math.hypot(bush.x - x, bush.z - z) < bush.radius + 0.4); };
     const add = (kind: MushroomKind, x: number, z: number, scale = 0.8 + random() * 0.45) => result.push({ kind, position: { x, y: groundHeight(x, z), z }, scale, yaw: random() * Math.PI * 2 });
-    for (let attempt = 0; attempt < 24000 && result.length < 280; attempt++) {
-      const angle = random() * Math.PI * 2, reach = (19 + random() * 15) * mountainScale * spurStretch(angle), x = mountain.x + Math.cos(angle) * reach, z = mountain.z + Math.sin(angle) * reach;
+    // Points beside the trails' forest stretches: a sample on a trail, then a step off to one side.
+    const beside = mountainTerrain.trails.flatMap(route => route.samples).filter(sample => zoneAt(sample.x, sample.z) === 'forest');
+    const nearTrail = () => { const sample = beside[Math.floor(random() * beside.length)], angle = random() * Math.PI * 2, distance = 1.2 + random() * 2.4; return { x: sample.x + Math.cos(angle) * distance, z: sample.z + Math.sin(angle) * distance }; };
+    if (!beside.length) return result;
+    for (let attempt = 0; attempt < 12000 && result.length < 200; attempt++) {
+      const { x, z } = nearTrail();
       if (free(x, z)) add(kinds[Math.floor(random() * kinds.length)], x, z);
     }
     // Chanterelles fruit in small groups.
-    for (let group = 0, attempt = 0; group < 24 && attempt < 5000; attempt++) {
-      const angle = random() * Math.PI * 2, reach = (19 + random() * 14) * mountainScale * spurStretch(angle), cx = mountain.x + Math.cos(angle) * reach, cz = mountain.z + Math.sin(angle) * reach;
+    for (let group = 0, attempt = 0; group < 20 && attempt < 4000; attempt++) {
+      const { x: cx, z: cz } = nearTrail();
       if (!free(cx, cz)) continue;
       group++;
       for (let member = 0, count = 3 + Math.floor(random() * 5); member < count; member++) {

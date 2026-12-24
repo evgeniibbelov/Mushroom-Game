@@ -1464,7 +1464,7 @@ export class ForestWorld {
     // Lookouts.
     for (const spot of mountainTerrain.lookouts) {
       const deckTop = spot.height + 0.12;
-      const lookout = createLookout({ x: spot.x, z: spot.z, yaw: spot.yaw, deckTop, ground: groundHeight, summit: spot.summit, sign: spot.summit ? [t('Summit'), t('Top of the mountain')] : [t('Lookout'), t('Rest and look around')] });
+      const lookout = createLookout({ x: spot.x, z: spot.z, yaw: spot.yaw, deckTop, ground: groundHeight, summit: spot.summit, sign: spot.summit ? [t('Top of the mountain')] : [t('Lookout'), t('Rest and look around')] });
       this.scene.add(lookout.group);
       for (const box of lookout.colliders) this.physics.createCollider(RAPIER.ColliderDesc.cuboid(box.half.x, box.half.y, box.half.z).setTranslation(box.position.x, box.position.y, box.position.z).setRotation({ x: box.quaternion.x, y: box.quaternion.y, z: box.quaternion.z, w: box.quaternion.w }));
       this.lookouts.push({ name: spot.name, x: spot.x, z: spot.z, summit: spot.summit });

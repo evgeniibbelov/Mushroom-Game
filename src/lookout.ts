@@ -42,8 +42,46 @@ class Boxes {
 
 const wood = ['#8d7655', '#7d6849', '#98835f', '#6f5b3f'];
 const planks = ['#a58f6b', '#9b8662', '#b09a75', '#94805d'];
-const stone = ['#8b8a84', '#7c7b76', '#9a988f', '#706f6a'];
 const woodMaterial = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+
+/**
+ * A cloth flag hoisted at `hoist` (its top corner at the pole), flying towards local +x. Waves run from the pole to the fly end, the
+ * fly end swings widest, and the wind rises and slackens in gusts, so the cloth droops a little in the lulls.
+ */
+export function windFlag(hoist: THREE.Vector3, width = 1.0, height = 0.6): THREE.Mesh {
+  const geometry = new THREE.PlaneGeometry(width, height, 20, 10);
+  geometry.translate(width / 2, -height / 2, 0);
+  const position = geometry.getAttribute('position') as THREE.BufferAttribute, rest = Float32Array.from(position.array as Float32Array);
+  geometry.computeBoundingSphere(); geometry.boundingSphere!.radius += 0.4;
+  const material = new THREE.MeshStandardMaterial({ color: '#b03c2c', roughness: 0.85, side: THREE.DoubleSide });
+  const flag = new THREE.Mesh(geometry, material);
+  flag.name = 'Flag'; flag.position.copy(hoist); flag.castShadow = true;
+  let last = -1;
+  const shape = (time: number) => {
+    const gust = 0.72 + 0.2 * Math.sin(time * 0.37) + 0.1 * Math.sin(time * 1.13 + 0.8);
+    for (let index = 0; index < position.count; index++) {
+      const rx = rest[index * 3], ry = rest[index * 3 + 1], u = rx / width, v = -ry / height;
+      const phase = 7.2 * u - 6.4 * time + 1.4 * v;
+      // The main travelling wave, a quicker ripple on top, and a few creases the cloth keeps.
+      const wave = Math.sin(phase), ripple = Math.sin(15 * u - 10.5 * time + 4.2 * v);
+      const z = Math.pow(u, 0.9) * (0.24 * gust * wave + 0.065 * ripple) + 0.03 * u * Math.sin(23 * u + 9 * v) + 0.02 * Math.sin(3.5 * u + 0.7) * (v - 0.5);
+      // Billowing pulls the fly end in towards the pole; in a lull the cloth sags at the fly end.
+      const x = rx * (1 - 0.05 * (1 - wave * 0.5)) - 0.03 * u * (1 - gust);
+      // The fly end flutters up and down, the free corners more than the middle, so the edges never stay straight.
+      const corner = Math.abs(v - 0.5) * 2;
+      const y = ry - 0.16 * u * u * (1 - gust) + u * (0.03 + 0.03 * corner) * Math.sin(phase * 0.8 + 1.1) + 0.02 * u * corner * ripple;
+      position.setXYZ(index, x, y, z);
+    }
+    position.needsUpdate = true; geometry.computeVertexNormals();
+  };
+  shape(0);
+  flag.onBeforeRender = () => {
+    const now = performance.now() / 1000;
+    if (now - last < 0.012) return;
+    last = now; shape(now);
+  };
+  return flag;
+}
 
 export function signTexture(lines: string[]): THREE.CanvasTexture | undefined {
   if (typeof document === 'undefined') return undefined;
@@ -60,7 +98,8 @@ export function signTexture(lines: string[]): THREE.CanvasTexture | undefined {
     const weight = index === 0 ? 'bold ' : '';
     let size = index === 0 ? 27 : 22;
     for (; size > 12; size--) { context.font = `${weight}${size}px sans-serif`; if (context.measureText(line).width <= room) break; }
-    context.fillText(line, 128, 36 + index * 38);
+    // A single line sits in the middle of the board.
+    context.fillText(line, 128, lines.length === 1 ? 64 : 36 + index * 38);
   });
   const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 4;
   return texture;
@@ -126,16 +165,15 @@ export function createLookout(options: LookoutOptions): LookoutBuilt {
   rail(V(edge, 0, -edge), V(edge, 0, -edge * 0.2));
   for (const [px, pz] of [[-edge, edge], [edge, edge], [-edge, -edge * 0.2], [edge, -edge * 0.2], [-edge, -edge], [edge, -edge]]) boxes.beam(V(px, 0, pz), V(px, 1.05, pz), 0.1, wood);
 
-  // A bench along the back rail for the walker to rest at; the summit gets a cairn and a flagpole instead.
+  // A bench along the back rail for the walker to rest at; the summit gets a flagpole instead.
   if (!summit) {
     boxes.box(V(0, 0.45, edge - 0.45), V(1.4, 0.07, 0.38), planks);
     for (const side of [-0.55, 0.55]) boxes.box(V(side, 0.22, edge - 0.45), V(0.08, 0.44, 0.34), wood);
     collide(V(0, 0.25, edge - 0.45), V(1.4, 0.5, 0.4));
   } else {
-    for (let layer = 0; layer < 5; layer++) boxes.box(V(0.55 + layer * 0.02, 0.1 + layer * 0.2, -0.2), V(0.85 - layer * 0.14, 0.2, 0.75 - layer * 0.12), stone, layer * 0.5);
     boxes.beam(V(-0.6, 0, 0.3), V(-0.6, 3.4, 0.3), 0.08, wood);
-    collide(V(0.55, 0.45, -0.2), V(0.8, 0.9, 0.7));
-    boxes.box(V(-0.12, 3.05, 0.3), V(1.0, 0.55, 0.02), ['#c9402f']);
+    collide(V(-0.6, 1.7, 0.3), V(0.1, 3.4, 0.1));
+    group.add(windFlag(V(-0.56, 3.33, 0.3)));
   }
   group.add(boxes.build(woodMaterial()));
 

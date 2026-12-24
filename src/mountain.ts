@@ -439,12 +439,13 @@ export function createMountain(natural: Natural, riverCentre: (z: number) => num
   // The summit trail leaves the ring a little way from the first lookout (so it never brushes the lookout's rails) and zigzags up through the snow.
   const summitStart = first.angle - deg(40);
   const summitLegs = serpentine(summitStart + deg(18), deg(26), ringLevel, mountain.height - 14, 0.3, -1, 71, 45), lastLeg = summitLegs[summitLegs.length - 1];
-  // Above the last hairpin the slope rounds over into the summit dome, so the trail walks straight up to the top.
-  const finalAngle = Math.atan2(lastLeg.z - mountain.z, lastLeg.x - mountain.x);
-  const summitPoints = [...summitLegs, polar(finalAngle, radiusAt(mountain.height - 6)), new THREE.Vector3(mountain.x, 0, mountain.z)];
+  // Above the last hairpin the slope rounds over into the summit dome, so the trail walks straight up to the top. It stops at the open
+  // side of the summit lookout, which is turned to face it (see lookoutAt), so it never runs under the deck or through a stilt.
+  const finalAngle = Math.atan2(lastLeg.z - mountain.z, lastLeg.x - mountain.x), summitEntrance = 2.0;
+  const summitPoints = [...summitLegs, polar(finalAngle, radiusAt(mountain.height - 6)), new THREE.Vector3(mountain.x + Math.cos(finalAngle) * summitEntrance, 0, mountain.z + Math.sin(finalAngle) * summitEntrance)];
   const summit = curveSamples(summitPoints, false, 1);
   smoothHeights(summit, false, 3);
-  // The summit trail begins on the ring and ends on the peak: pin its ends to the ground there.
+  // The summit trail begins on the ring and ends at the lookout on the peak: pin its ends to the ground there.
   summit[summit.length - 1].height = raw(summit[summit.length - 1].x, summit[summit.length - 1].z);
   summit[0].height = nearestHeight(ring, summit[0].x, summit[0].z);
   limitGrade(summit, false, 0.55);
@@ -462,7 +463,8 @@ export function createMountain(natural: Natural, riverCentre: (z: number) => num
   const lookoutAt = (name: string, angle: number, summitSpot = false): Lookout => {
     if (summitSpot) {
       const top = { x: mountain.x, z: mountain.z };
-      return { name, x: top.x, z: top.z, yaw: deg(200), height: raw(top.x, top.z), summit: true };
+      // The open (entrance, local -z) side faces the arriving summit trail; local +z points away from it.
+      return { name, x: top.x, z: top.z, yaw: Math.atan2(-Math.cos(finalAngle), -Math.sin(finalAngle)), height: raw(top.x, top.z), summit: true };
     }
     const spot = polar(angle, lookoutRadius), onRing = polar(angle, ringRadius);
     return { name, x: spot.x, z: spot.z, yaw: Math.atan2(spot.x - onRing.x, spot.z - onRing.z), height: nearestHeight(ring, onRing.x, onRing.z), summit: false };

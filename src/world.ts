@@ -74,7 +74,7 @@ import { BogFlora, bogGroundTexture, bogWaterGeometry, inBogWater } from './bog-
 import type { BerryPlant } from './berries';
 import { regionsAt } from './ambience';
 import type { Regions } from './ambience';
-import { altitude, ringRadius, brookHalfWidth, createMountain, iceAt, inMountainArea, mountain, mountainBlend, mountainScale, noise, snowLine, spurDistance, spurStretch, zoneAt, zoneLevel, zoneLimits } from './mountain';
+import { altitude, ringRadius, brookHalfWidth, brookWetMargin, createMountain, iceAt, inMountainArea, mountain, mountainBlend, mountainScale, noise, snowLine, spurDistance, spurStretch, zoneAt, zoneLevel, zoneLimits } from './mountain';
 import type { MountainZone } from './mountain';
 import { createBridge, createLookout, signBoard } from './lookout';
 import { t } from './i18n';
@@ -431,7 +431,9 @@ export function groundHeight(x: number, z: number): number {
     // Low basin ground beside the river's last stretch lies under the lake's level: raise low banks so the water never floats above dry land.
     const dx = x - streamCenter(z), width = streamHalfWidth(z, Math.sign(dx) || 1), across = Math.abs(dx);
     const reach = width * 1.4 + 1.2, level = riverSurface(z);
-    const weight = (1 - THREE.MathUtils.smoothstep(across, reach + 4, reach + 12)) * THREE.MathUtils.smoothstep(-z, 60, 80) * THREE.MathUtils.smoothstep(shoreDistance(x, z), 0, 8) * THREE.MathUtils.smoothstep(streamExtent + 14 + z, 0, 14);
+    // A mountain brook's channel is left as it is where the brook joins the river, so its mouth stays open water.
+    const brookWet = brookHalfWidth + brookWetMargin, brookClear = THREE.MathUtils.smoothstep(mountainTerrain.streamDistance(x, z), brookWet, brookWet + 1.5);
+    const weight = (1 - THREE.MathUtils.smoothstep(across, reach + 4, reach + 12)) * THREE.MathUtils.smoothstep(-z, 60, 80) * THREE.MathUtils.smoothstep(shoreDistance(x, z), 0, 8) * THREE.MathUtils.smoothstep(streamExtent + 14 + z, 0, 14) * brookClear;
     // A shallow channel that climbs to a bank just above the water, so the surface always has ground to meet.
     const target = level - 0.6 + 0.8 * THREE.MathUtils.smoothstep(across, 0, reach);
     if (result < target) result += (target - result) * weight;
@@ -534,6 +536,22 @@ function pathDistance(x: number, z: number): number {
 function groundSlope(x: number, z: number): number {
   const step = 0.3, dx = groundHeight(x + step, z) - groundHeight(x - step, z), dz = groundHeight(x, z + step) - groundHeight(x, z - step);
   return Math.hypot(dx, dz) / (2 * step);
+}
+
+/** How far a grass tuft reaches from its root at scale 1 (m): the blade bases spread up to 0.07 m and the tips lean a further 0.1 m. */
+const grassReach = 0.17;
+/** Banks steeper than this (rise over run, about 50 degrees) are left bare: a tuft there would hang off the slope. */
+const grassSteepLimit = 1.2;
+/** Clear of the mountain brooks by the tuft's own reach beyond the wet strip of the bank, so no blade hangs over the water, and never rooted under water. */
+function clearOfWater(x: number, z: number, reach: number): boolean {
+  if (mountainTerrain.streamDistance(x, z) < brookHalfWidth + brookWetMargin + reach) return false;
+  const surface = waterSurface(x, z);
+  return surface === undefined || surface < groundHeight(x, z) - 0.02;
+}
+/** The ground's upward normal at a point. */
+function groundNormal(x: number, z: number, target: THREE.Vector3): THREE.Vector3 {
+  const step = 0.15;
+  return target.set(groundHeight(x - step, z) - groundHeight(x + step, z), 2 * step, groundHeight(x, z - step) - groundHeight(x, z + step)).normalize();
 }
 
 export interface ForestAssets {
@@ -1715,9 +1733,12 @@ export class ForestWorld {
     for (let attempt = 0; attempt < 90000 && grassCount < 75000; attempt++) {
       const x = (random() - 0.5) * 225, z = (random() - 0.5) * 225;
       if (streamDistance(x, z) < 0.85 || pathDistance(x, z) < 1.10 || Math.hypot(x, z - 23.4) < 0.6 || onAlpine(x, z) || !forestAllowed(x, z, 2.8) || inBogWater(x, z)) continue;
-      transform.position.set(x, groundHeight(x, z), z);
-      transform.rotation.set(0, random() * Math.PI * 2, 0);
-      transform.scale.setScalar((0.45 + random() * 0.85) * (habitatAt(x, z) === 'meadow' ? 1.8 : 1));
+      const yaw = random() * Math.PI * 2, scale = (0.45 + random() * 0.85) * (habitatAt(x, z) === 'meadow' ? 1.8 : 1), slope = groundSlope(x, z);
+      if (slope > grassSteepLimit || !clearOfWater(x, z, grassReach * scale)) continue;
+      // The blades stand upright, so on a slope the tuft is set into the bank until its downhill blades meet the ground instead of floating above it.
+      transform.position.set(x, groundHeight(x, z) - slope * 0.07 * scale, z);
+      transform.rotation.set(0, yaw, 0);
+      transform.scale.setScalar(scale);
       transform.updateMatrix();
       this.grass.setMatrixAt(grassCount, transform.matrix);
       this.grass.setColorAt(grassCount, new THREE.Color().setHSL(0.19 + random() * 0.045, 0.30 + random() * 0.2, 0.22 + random() * 0.12));
@@ -1748,9 +1769,11 @@ export class ForestWorld {
     const leaves = new THREE.InstancedMesh(createLeafGeometry(), new THREE.MeshStandardMaterial({ color: '#a1a478', roughness: 1, side: THREE.DoubleSide }), 9000);
     for (let index = 0; index < leaves.count; index++) {
       const x = (random() - 0.5) * 215, z = (random() - 0.5) * 215;
-      if (streamDistance(x, z) < 0.85 || habitatAt(x, z) === 'meadow' || !forestAllowed(x, z)) { leaves.setMatrixAt(index, new THREE.Matrix4().makeScale(0, 0, 0)); continue; }
+      if (streamDistance(x, z) < 0.85 || habitatAt(x, z) === 'meadow' || !forestAllowed(x, z) || !clearOfWater(x, z, 0.4)) { leaves.setMatrixAt(index, new THREE.Matrix4().makeScale(0, 0, 0)); continue; }
+      // A fallen leaf lies along the ground, on a bank as on the flat, never sticking out of the slope.
+      const normal = groundNormal(x, z, new THREE.Vector3());
       transform.position.set(x, groundHeight(x, z) + 0.028, z);
-      transform.rotation.set((random() - 0.5) * 0.2, random() * Math.PI * 2, (random() - 0.5) * 0.18);
+      transform.quaternion.setFromUnitVectors(THREE.Object3D.DEFAULT_UP, normal).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler((random() - 0.5) * 0.2, random() * Math.PI * 2, (random() - 0.5) * 0.18)));
       transform.scale.setScalar(0.55 + random());
       transform.updateMatrix();
       leaves.setMatrixAt(index, transform.matrix);
@@ -4501,12 +4524,17 @@ export class ForestWorld {
     material.onBeforeCompile = shader => {
       shader.uniforms.uFlowTime = this.waterTime;
       shader.uniforms.uRipples = this.brookRipple; shader.uniforms.uDrift = { value: 0.1 };
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aBrook;\nvarying vec3 vBrook;\nvarying vec3 vWaterWorld;')
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aBrook;\nvarying vec4 vBrook;\nvarying vec3 vWaterWorld;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvBrook = aBrook;\nvWaterWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vBrook;\nvarying vec3 vWaterWorld;\nuniform float uFlowTime;\n' + rippleGlsl.declarations);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vBrook;\nvarying vec3 vWaterWorld;\nuniform float uFlowTime;\n' + rippleGlsl.declarations + `
+        float brookHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float brookNoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(brookHash(i), brookHash(i + vec2(1.0, 0.0)), u.x), mix(brookHash(i + vec2(0.0, 1.0)), brookHash(i + vec2(1.0, 1.0)), u.x), u.y);
+        }`);
       shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
         vec2 waterPoint = vWaterWorld.xz;
-        float run = vBrook.x, steep = vBrook.y, edgeFade = vBrook.z;
+        float run = vBrook.x, steep = vBrook.y, edgeFade = vBrook.z, fall = vBrook.w;
         float across = vMapUv.x;
         float speed = 1.0 + steep * 2.2;
         float ripple = sin(run * 22.0 - uFlowTime * 6.0 * speed + sin(across * 18.0 + uFlowTime * 0.8) * 0.9);
@@ -4516,7 +4544,13 @@ export class ForestWorld {
         vec4 sampledWater = texture2D(map, flowUv);
         diffuseColor *= vec4(sampledWater.rgb * (0.82 + ripple * 0.18), sampledWater.a);
         diffuseColor.a *= smoothstep(0.0, 0.045, across) * (1.0 - smoothstep(0.955, 1.0, across)) * edgeFade;
-        float foam = steep * (0.55 + 0.45 * sin(run * 31.0 - uFlowTime * 15.0 + across * 9.0 + sin(run * 7.0) * 2.0));
+        // White water comes in broken patches drifting downstream (where the current breaks over a stone), never in bands across the stream:
+        // on a riffle the water stays as clear as on a calm stretch, the bed showing through, with only a few flecks; the cascade itself froths.
+        vec2 foamPoint = vec2(across * 5.0, run * 1.3 - uFlowTime * 1.1 * speed);
+        float patches = brookNoise(foamPoint) * 0.65 + brookNoise(foamPoint * 2.7 + 3.1) * 0.35;
+        float flecks = smoothstep(0.6, 0.85, patches) * steep * (1.0 - fall) * 0.45;
+        float froth = fall * steep * (0.12 + 0.55 * smoothstep(0.45, 0.8, patches));
+        float foam = max(flecks, froth);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.87, 0.95, 0.92), clamp(foam * 0.8 + brightCrests * 0.38, 0.0, 0.88));
         diffuseColor.a = clamp(diffuseColor.a + foam * 0.45 * edgeFade, 0.0, 0.9);
         ${rippleGlsl.compute}
@@ -4524,24 +4558,57 @@ export class ForestWorld {
       `);
       shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + rippleGlsl.normal);
     };
+    // The water is a mesh laid over the channel, not a flat strip: several points across (closer together toward the banks, where the water
+    // meets the ground) and two rows to every sample along. Each point keeps to the water's level, except where the ground beneath falls away
+    // (the downhill bank of a channel cut across a slope, a hollow): there it sinks onto the ground, so the water's edge lies on the earth
+    // and never hangs in the air. Where the ground rises above the level the point is simply buried, and the shoreline is where they meet.
+    const acrossSteps = [-1, -0.88, -0.72, -0.5, -0.25, 0, 0.25, 0.5, 0.72, 0.88, 1], columns = acrossSteps.length, rowsPerSample = 2;
     for (const brook of mountainTerrain.streams) {
       const positions: number[] = [], uv: number[] = [], extra: number[] = [], indices: number[] = [], samples = brook.samples, count = samples.length;
-      samples.forEach((point, index) => {
+      const rows = samples.map((point, index) => {
         const before = samples[Math.max(0, index - 1)], after = samples[Math.min(count - 1, index + 1)];
         const tangent = new THREE.Vector2(after.x - before.x, after.z - before.z).normalize();
         // The water spreads a little where it nears the river so the two surfaces overlap and read as one.
         const inFall = brook.fall && index >= brook.fall.from - 1 && index <= brook.fall.to + 1 ? brook.fall.power * 0.22 : 0;
         const reach = point.half + 0.1 + THREE.MathUtils.smoothstep(index, count - 9, count - 1) * 0.3 + inFall;
         const fade = Math.min(1, index / 4) * (1 - THREE.MathUtils.smoothstep(index, count - 4, count - 1) * 0.9);
-        for (const side of [-1, 1]) {
-          positions.push(point.x - tangent.y * side * reach, point.surface, point.z + tangent.x * side * reach);
-          uv.push((side + 1) / 2, point.run / (streamExtent * 2)); extra.push(point.run, point.steep, fade);
-        }
-        if (index < count - 1) { const base = index * 2; indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2); }
+        // 1 over the cascade (and a sample either side), where the water froths; 0 elsewhere.
+        const cascade = brook.fall && index >= brook.fall.from - 1 && index <= brook.fall.to + 1 ? 1 : 0;
+        // Near and in the river the brook's water must stay level to merge with the river's surface, so it is not laid on the river bed.
+        const fromRiver = Math.abs(point.x - streamCenter(point.z)) - riverHalfWidth(point.z, Math.sign(point.x - streamCenter(point.z)) || 1);
+        const drape = THREE.MathUtils.smoothstep(fromRiver, 1, 4);
+        return { x: point.x, z: point.z, nx: -tangent.y, nz: tangent.x, surface: point.surface, half: point.half, depth: point.depth, reach, run: point.run, steep: point.steep, fade, cascade, drape };
       });
+      const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+      for (let index = 0; index < count; index++) for (let part = 0; part < (index < count - 1 ? rowsPerSample : 1); part++) {
+        const a = rows[index], b = rows[Math.min(count - 1, index + 1)], t = part / rowsPerSample;
+        const x = mix(a.x, b.x, t), z = mix(a.z, b.z, t), surface = mix(a.surface, b.surface, t), half = mix(a.half, b.half, t), depth = mix(a.depth, b.depth, t);
+        const run = mix(a.run, b.run, t), steep = mix(a.steep, b.steep, t), fadeAlong = mix(a.fade, b.fade, t), drape = mix(a.drape, b.drape, t);
+        const cascade = t < 0.5 ? a.cascade : b.cascade, normalLength = Math.hypot(mix(a.nx, b.nx, t), mix(a.nz, b.nz, t)) || 1;
+        const nx = mix(a.nx, b.nx, t) / normalLength, nz = mix(a.nz, b.nz, t) / normalLength;
+        for (const step of acrossSteps) {
+          // Beyond the channel the water may lap a little way up or down each bank; how far wanders along the brook, so the edge is never a ruled line.
+          const side = Math.sign(step) || 1, wander = Math.sin(run * 1.1 + side * 1.7) * Math.cos(run * 0.43 + side * 0.9) * 0.6 + Math.sin(run * 3.7 + side * 4.1) * 0.4;
+          const lap = (0.1 + half * 0.6) * (0.6 + 0.4 * wander);
+          const outer = mix(a.reach, b.reach, t) + lap, offset = step * outer, distance = Math.abs(offset);
+          const px = x + nx * offset, pz = z + nz * offset, ground = groundHeight(px, pz);
+          // How far above the ground the water may stand here: its full depth (and a little more, for a pool) on the centre line, a film at the edge.
+          const standing = mix(depth + 0.25, 0.03, THREE.MathUtils.smoothstep(distance, half * 0.5, outer));
+          positions.push(px, surface + (Math.min(surface, ground + standing) - surface) * drape, pz);
+          // Shallow water over the banks is all but clear, and the band past the channel is only a wet film where the water laps the bank, so
+          // the water fades from well inside the channel to nothing at its edge, more or less early along the brook: no ruled shoreline.
+          const fade = fadeAlong * (1 - THREE.MathUtils.smoothstep(distance, half * (0.5 + 0.25 * wander), outer));
+          uv.push((step + 1) / 2, run / (streamExtent * 2)); extra.push(run, steep, fade, cascade);
+        }
+      }
+      const rowCount = positions.length / 3 / columns;
+      for (let row = 0; row < rowCount - 1; row++) for (let column = 0; column < columns - 1; column++) {
+        const base = row * columns + column;
+        indices.push(base, base + 1, base + columns, base + 1, base + columns + 1, base + columns);
+      }
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-      geometry.setAttribute('aBrook', new THREE.Float32BufferAttribute(extra, 3));
+      geometry.setAttribute('aBrook', new THREE.Float32BufferAttribute(extra, 4));
       geometry.setIndex(indices); geometry.computeVertexNormals();
       const water = new THREE.Mesh(geometry, material);
       water.name = 'Mountain brook'; water.renderOrder = 1; this.scene.add(water);

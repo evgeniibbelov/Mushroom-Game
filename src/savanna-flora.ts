@@ -133,13 +133,13 @@ export interface SavannaFlora { group: THREE.Group; colliders: { x: number; z: n
 export function buildSavannaFlora(scene: THREE.Scene, sites: SavannaSite[], seed = 17): SavannaFlora {
   const group = new THREE.Group(); group.name = 'savanna-flora'; scene.add(group);
   const random = generator(seed), colliders: SavannaFlora['colliders'] = [];
-  const grassMaterial = new THREE.MeshStandardMaterial({ color: '#d4c277', roughness: 0.95, side: THREE.DoubleSide });
+  const grassMaterial = new THREE.MeshStandardMaterial({ color: '#c4c271', roughness: 0.95, side: THREE.DoubleSide });
   const kinds: Record<SavannaKind, { geometry: THREE.BufferGeometry; material: THREE.Material; lift: number; shadow: boolean } | undefined> = {
     acacia: sources.acacia && { ...sources.acacia, lift: treeSpecs.acacia.base / treeSpecs.acacia.height, shadow: true },
     baobab: sources.baobab && { ...sources.baobab, lift: treeSpecs.baobab.base / treeSpecs.baobab.height, shadow: true },
     scrub: { geometry: createScrubGeometry(), material: treeMaterial(), lift: 0, shadow: false },
     grass: { geometry: createGrassGeometry(), material: grassMaterial, lift: 0, shadow: false },
-    grassLow: { geometry: createGrassGeometry(), material: new THREE.MeshStandardMaterial({ color: '#c3b96a', roughness: 0.95, side: THREE.DoubleSide }), lift: 0, shadow: false },
+    grassLow: { geometry: createGrassGeometry(), material: new THREE.MeshStandardMaterial({ color: '#aab563', roughness: 0.95, side: THREE.DoubleSide }), lift: 0, shadow: false },
     rock: { geometry: rockGeometry(random), material: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }), lift: 0, shadow: true },
   };
   const chunks = new Map<string, SavannaSite[]>();

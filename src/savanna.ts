@@ -77,7 +77,8 @@ export function shoreMetres(x: number, z: number): number {
 /** 0..1: the clay of the lake banks and beds: 1 in the water and out to about 5 m from it, fading out by about 20 m. */
 export function savannaClay(x: number, z: number): number { return 1 - smooth(shoreMetres(x, z), 5, 20); }
 /** `clay` is the reddish-brown clay of the banks, `greyClay` the grey-brown clay in patches, `crackedClay` the pale dried and cracked mud, `wetClay` the dark wet mud at the waterline and on the bed. */
-export const savannaColors = { grass: '#cdb866', dry: '#b9a458', soil: '#b9794d', bare: '#c79c6a', clay: '#b27c56', greyClay: '#9a8672', crackedClay: '#c7ab86', wetClay: '#6b4f3e' };
+// The grass is green-gold, as a savanna is for most of the year; the dry patches keep the straw colour.
+export const savannaColors = { grass: '#aab15c', dry: '#c0ad60', soil: '#b9794d', bare: '#c79c6a', clay: '#b27c56', greyClay: '#9a8672', crackedClay: '#c7ab86', wetClay: '#6b4f3e' };
 
 /** A cheap deterministic 0..1 hash of a point. */
 export function savannaHash(x: number, z: number): number {

@@ -731,6 +731,7 @@ async function boot(): Promise<void> {
 			}
 			updateUI();
 			renderer.clear();
+			world.backdrop.render(renderer, player.camera);
 			renderer.render(world.scene, player.camera);
 			renderer.clearDepth();
 			renderer.render(inspection.foreground, inspection.viewCamera);

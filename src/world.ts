@@ -125,6 +125,7 @@ import { loadCarcassModel } from './fish-carcass';
 import { lakeFish } from './fishing';
 import type { HighlandSound } from './highland';
 import { createRimGeometry, FarWoods, type RimContext } from './world-rim';
+import { WorldBackdrop } from './world-backdrop';
 
 /** Half-size of the original forest square. The playable world is that square plus a disc round the mountain. */
 export const worldLimit = 108;
@@ -768,7 +769,7 @@ export const rimContext: RimContext = {
     color.lerp(steppeTone, plain * (0.55 + noise(x * 0.05, z * 0.05) * 0.25));
     // The same sand test as the terrain's: the dunes, and the savanna across its winding west border.
     const savannaWarp = x + Math.sin(z * 0.027 + 0.7) * 11 + Math.sin(z * 0.09 + 2) * 5 + Math.sin(z * 0.23) * 2;
-    const veld = z >= savanna.z0 && z <= savanna.z1 ? THREE.MathUtils.smoothstep(savannaWarp, savanna.x0 - 14, savanna.x0 + 26) : 0;
+    const veld = z >= savanna.z0 - 20 && z <= savanna.z1 + 20 ? THREE.MathUtils.smoothstep(savannaWarp, savanna.x0 - 14, savanna.x0 + 26) : 0;
     const sandy = Math.max(THREE.MathUtils.smoothstep(desertAmount(x, z), 0.1, 0.6), veld);
     const kind = sandy > 0.5 ? 3 : meadow && !onAlpine(x, z) ? 1 : 0;
     // Woods go on past wooded edges only: none beyond the dunes, the savanna, the steppe or a bare hill crown.
@@ -886,7 +887,8 @@ export function createTerrainGeometry(): THREE.BufferGeometry {
       const nearLake = !(x > 64 || z > -90);
       // The desert and the savanna fade in over the forest floor the same way, along their winding borders, never along the grid.
       const savannaWarp = x + Math.sin(z * 0.027 + 0.7) * 11 + Math.sin(z * 0.09 + 2) * 5 + Math.sin(z * 0.23) * 2;
-      const veld = z >= savanna.z0 && z <= savanna.z1 ? THREE.MathUtils.smoothstep(savannaWarp, savanna.x0 - 14, savanna.x0 + 26) : 0;
+      // 20 m past the north and south walls too: the terrain runs on a little beyond them, and there it must stay savanna, not forest floor.
+      const veld = z >= savanna.z0 - 20 && z <= savanna.z1 + 20 ? THREE.MathUtils.smoothstep(savannaWarp, savanna.x0 - 14, savanna.x0 + 26) : 0;
       const dunes = THREE.MathUtils.smoothstep(desertAmount(x, z), 0.1, 0.6);
       groundSand.push(Math.max(dunes, veld)); sandMix.push(Math.max(beach, groundSand[groundSand.length - 1])); meadowMix.push(nearLake ? Math.max(beach, THREE.MathUtils.smoothstep(fringeAmount(x, z), 0.08, 0.6)) : 0);
       const alpine = onAlpine(x, z);
@@ -1048,6 +1050,8 @@ export class ForestWorld {
   private bushLayer: BushLayer | undefined;
   private readonly occupiedBushes = new Set<Bush>();
   private sun: THREE.DirectionalLight;
+  /** The sky and the land beyond the rim out to the horizon, drawn before the world (see world-backdrop.ts). */
+  readonly backdrop: WorldBackdrop;
   private elapsed = 0;
   private readonly idleRandom = randomGenerator(4099);
   /** Every tree, adults first then young ones: parallel arrays indexed by tree. */
@@ -1187,7 +1191,8 @@ export class ForestWorld {
   private readonly waterTime = { value: 0 };
 
   constructor() {
-    this.scene.background = new THREE.Color('#c7d9d6');
+    // No background: the backdrop's sky (world-backdrop.ts) is drawn first, and a background would clear it away.
+    this.scene.background = null;
     this.scene.add(this.digDebris.group);
     this.scene.fog = new THREE.FogExp2('#c7d9d6', 0.009);
     this.scene.add(new THREE.HemisphereLight('#e4f2fa', '#63744a', 2.4));
@@ -1200,6 +1205,7 @@ export class ForestWorld {
     this.sun.shadow.normalBias = 0.04;
     this.sun.shadow.radius = 2;
     this.scene.add(this.sun, this.sun.target);
+    this.backdrop = new WorldBackdrop({ sun: this.sun, fog: this.scene.fog as THREE.FogExp2 }, '#c7d9d6', '#a9c5d3');
     this.foresterMesh.visible = false;
     this.scene.add(this.foresterMesh);
   }
@@ -1279,6 +1285,7 @@ export class ForestWorld {
     // The land beyond the walls: the same grounds carried on into a low wooded ridge, so the world's edge never shows its cut-off side.
     const rim = new THREE.Mesh(createRimGeometry(rimContext), terrain.material);
     rim.receiveShadow = true; rim.name = 'Rim'; this.scene.add(rim);
+    this.backdrop.build(rimContext, terrain.material as THREE.MeshStandardMaterial[]);
     // Beach sand and the grassy fringe of the lake, laid over the forest floor with per-vertex opacity so their edges blend softly.
     const layers = geometry.userData.lakeLayers as Record<'sand' | 'meadow' | 'alpine', { indices: number[]; alpha: number[] }>;
     const baseColor = geometry.attributes.color;
@@ -3518,7 +3525,9 @@ export class ForestWorld {
         for (const mesh of group.meshes) { mesh.count = visible; mesh.instanceMatrix.needsUpdate = true; }
       }
       this.bushLayer?.cull(cameraPosition, this.lowQuality);
-      this.farWoods?.cull(cameraPosition, range, this.lowQuality ? 240 : 480, index => this.replacedTrees.has(index));
+      // The pictures reach farther from high up too: from the summit the woods beyond the world's edge are 500-900 m off, and without them the
+      // rim's bare floor would show there as a dark band round the forest.
+      this.farWoods?.cull(cameraPosition, range, (this.lowQuality ? 240 : 480) + reach * (this.lowQuality ? 200 : 420), index => this.replacedTrees.has(index));
     }
     // The shadow box rides on the ground under the walker, so on the mountain's flanks too the shadows fall round them, not 30 m below them.
     const sunGround = groundHeight(cameraPosition.x, cameraPosition.z);

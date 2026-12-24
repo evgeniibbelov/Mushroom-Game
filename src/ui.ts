@@ -332,7 +332,7 @@ export function updateForestMap(world: ForestWorld, player: { x: number; z: numb
   for (let row = 0; row < rows; row++) for (let column = 0; column < 150; column++) {
     const cx = mapView.x0 + (column + 0.5) / 150 * mapView.size, cz = mapView.z0 + (row + 0.5) / 150 * mapView.size, zone = zoneAt(cx, cz);
     const sand = desertAmount(cx, cz), veld = savannaAmount(cx, cz) * (inSavannaRect(cx, cz, -3) ? 1 : 0);
-    context.fillStyle = !inWorld(cx, cz, -3) ? '#2f4a3a' : beachAmount(cx, cz) > 0.5 ? '#dccf9f' : hillRock(cx, cz) > 0.5 ? '#9a968d' : veld > 0.55 ? (savannaBare(cx, cz) > 0.5 ? (savannaClay(cx, cz) > 0.5 ? '#b27c56' : '#c79c6a') : '#cdb866') : sand > 0.5 ? '#d9bf86' : sand > 0.15 ? '#bfb67c' : zone === 'snow' ? '#f1f5f8' : zone === 'rock' ? '#9a968d' : zone === 'meadow' ? '#a9bf74' : zone === 'shrub' ? '#7f9a5c' : zone === 'forest' ? '#456d50' : palette[habitatAt(cx, cz)]; context.fillRect(column * 4, row * 4, 4, 4);
+    context.fillStyle = !inWorld(cx, cz, -3) ? '#2f4a3a' : beachAmount(cx, cz) > 0.5 ? '#dccf9f' : hillRock(cx, cz) > 0.5 ? '#9a968d' : veld > 0.55 ? (savannaBare(cx, cz) > 0.5 ? (savannaClay(cx, cz) > 0.5 ? '#b27c56' : '#c79c6a') : '#aab15c') : sand > 0.5 ? '#d9bf86' : sand > 0.15 ? '#bfb67c' : zone === 'snow' ? '#f1f5f8' : zone === 'rock' ? '#9a968d' : zone === 'meadow' ? '#a9bf74' : zone === 'shrub' ? '#7f9a5c' : zone === 'forest' ? '#456d50' : palette[habitatAt(cx, cz)]; context.fillRect(column * 4, row * 4, 4, 4);
   }
   context.strokeStyle = '#e4dfb9'; context.lineWidth = 3; context.beginPath();
   trail.getPoints(600).forEach((point, index) => { if (!index) context.moveTo(projectX(point.x), projectZ(point.z)); else context.lineTo(projectX(point.x), projectZ(point.z)); }); context.stroke();

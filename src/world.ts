@@ -455,6 +455,54 @@ export const trail = new THREE.CatmullRomCurve3([
   new THREE.Vector3(35, 0, 52),
 ], true, 'catmullrom', 0.4);
 const pathSamples = trail.getPoints(600);
+
+/**
+ * The ground plan of a mountain trail's ribbon: centre points at half-metre steps, so the ribbon follows the terrain mesh closely and never
+ * dips beneath it, and for each one the points across it at `across` (multiples of the half-width). The ribbon is laid square to the trail's heading over a
+ * metre and a half either way, not to the next half-metre step, so a kink in the line does not twist it. On a bend tighter than the
+ * ribbon is wide the inner verge would swing back past where it lay a step before and fold the ribbon over itself (a folded triangle faces
+ * down and draws as a black sliver), so there that side narrows just enough to keep every triangle face up.
+ */
+export function trailRibbonRows(base: { x: number; z: number }[], closed: boolean, halfWidth: number, across: number[]): { centre: { x: number; z: number }; verge: { x: number; z: number }[] }[] {
+  type Point = { x: number; z: number };
+  const dense: Point[] = [], pairs = closed ? base.length : base.length - 1;
+  for (let index = 0; index < pairs; index++) { const a = base[index], b = base[(index + 1) % base.length], steps = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.z - a.z) / 0.5)); for (let step = 0; step < steps; step++) dense.push({ x: a.x + (b.x - a.x) * step / steps, z: a.z + (b.z - a.z) * step / steps }); }
+  if (!closed) dense.push({ x: base[base.length - 1].x, z: base[base.length - 1].z });
+  // Points bunched closer than 0.2 m (where the line nearly stalls) give no heading of their own: keep one of them.
+  const points: Point[] = [];
+  for (const point of dense) if (!points.length || Math.hypot(point.x - points[points.length - 1].x, point.z - points[points.length - 1].z) > 0.2) points.push(point);
+  if (!closed && points.length > 1) points[points.length - 1] = dense[dense.length - 1];
+  const count = points.length, last = closed ? count : count - 1, mid = across.findIndex(side => side > 0);
+  /** The point about 1.5 m along the line from `index` the way `direction` goes; an open trail stops at its ends instead of wrapping round. */
+  const reach = (index: number, direction: number) => {
+    let at = index, walked = 0;
+    while (walked < 1.5 && Math.abs(at - index) < count) {
+      const next = at + direction;
+      if (!closed && (next < 0 || next >= count)) break;
+      walked += Math.hypot(points[(next + count) % count].x - points[(at + count) % count].x, points[(next + count) % count].z - points[(at + count) % count].z); at = next;
+    }
+    return points[(at + count) % count];
+  };
+  const cross = (u: Point, v: Point, w: Point) => (v.x - u.x) * (w.z - u.z) - (v.z - u.z) * (w.x - u.x);
+  // The lanes of each side, with the middle lane (which spans the centre line) counted on both.
+  const sideLanes = [Array.from({ length: mid }, (_, lane) => lane), Array.from({ length: across.length - mid }, (_, lane) => mid - 1 + lane)];
+  const rows: { centre: Point; verge: Point[] }[] = [];
+  for (let index = 0; index <= last; index++) {
+    const centre = points[index % count], behind = reach(index % count, -1), ahead = reach(index % count, 1);
+    const length = Math.hypot(ahead.x - behind.x, ahead.z - behind.z) || 1, tx = (ahead.x - behind.x) / length, tz = (ahead.z - behind.z) / length;
+    const scale = [1, 1];
+    const lay = () => across.map((side, lane) => { const width = halfWidth * (1 + Math.sin(index * 0.7 + side * 3) * 0.07) * scale[lane < mid ? 0 : 1]; return { x: centre.x - tz * side * width, z: centre.z + tx * side * width }; });
+    let verge = lay();
+    const previous = rows[rows.length - 1]?.verge;
+    if (previous) {
+      // Each lane between this row and the last is drawn as two triangles; none of them may turn over.
+      const folds = (lanes: number[]) => lanes.some(lane => cross(previous[lane], verge[lane], previous[lane + 1]) < -1e-6 || cross(previous[lane + 1], verge[lane], verge[lane + 1]) < -1e-6);
+      for (const side of [0, 1]) for (const narrower of [0.8, 0.6, 0.4, 0.2, 0.1, 0]) { if (!folds(sideLanes[side])) break; scale[side] = narrower; verge = lay(); }
+    }
+    rows.push({ centre, verge });
+  }
+  return rows;
+}
 /** The mountain in the north-east: its ground, trails, brooks and lookouts. */
 export const mountainTerrain = createMountain((x, z) => digRiverMouth(x, z, naturalGround(x, z)), streamCenter, naturalRiverSurface, pathSamples, riverHalfWidth);
 
@@ -1361,28 +1409,23 @@ export class ForestWorld {
   private buildMountain(map: THREE.Texture, normalMap: THREE.Texture): void {
     const mainLength = trail.getLength(), across = [-1.22, -1, -0.78, 0.78, 1, 1.22];
     for (const route of mountainTerrain.trails) {
-      // Half-metre steps, so the ribbon follows the terrain mesh closely and never dips beneath it.
-      const dense: { x: number; z: number }[] = [], base = route.samples, pairs = route.closed ? base.length : base.length - 1;
-      for (let index = 0; index < pairs; index++) { const a = base[index], b = base[(index + 1) % base.length], steps = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.z - a.z) / 0.5)); for (let step = 0; step < steps; step++) dense.push({ x: a.x + (b.x - a.x) * step / steps, z: a.z + (b.z - a.z) * step / steps }); }
-      if (!route.closed) dense.push({ x: base[base.length - 1].x, z: base[base.length - 1].z });
-      const samples = dense, count = samples.length, last = route.closed ? count : count - 1;
+      const rows = trailRibbonRows(route.samples, route.closed, route.halfWidth, across), last = rows.length - 1;
       const positions: number[] = [], uv: number[] = [], colors: number[] = [], indices: number[] = [];
       let travelled = 0;
       for (let index = 0; index <= last; index++) {
-        const point = samples[index % count], before = samples[(index - 1 + count) % count], after = samples[(index + 1) % count];
-        const tangent = new THREE.Vector2(after.x - before.x, after.z - before.z).normalize();
-        if (index > 0) travelled += Math.hypot(point.x - samples[(index - 1) % count].x, point.z - samples[(index - 1) % count].z);
+        const { centre: point, verge } = rows[index];
+        if (index > 0) travelled += Math.hypot(point.x - rows[index - 1].centre.x, point.z - rows[index - 1].centre.z);
         const centre = groundHeight(point.x, point.z);
-        for (const side of across) {
-          const width = route.halfWidth * (1 + Math.sin(index * 0.7 + side * 3) * 0.07), x = point.x - tangent.y * side * width, z = point.z + tangent.x * side * width;
+        across.forEach((side, lane) => {
+          const { x, z } = verge[lane];
           // On a steep face the verge of the ribbon would climb or drop the wall beside the ledge: it stays within a hand of the ledge's own height.
           positions.push(x, Math.min(centre + 0.25, Math.max(centre - 0.25, groundHeight(x, z))) + 0.09, z);
           uv.push((side / 1.22 + 1) / 2, travelled / mainLength);
           colors.push(1, 1, 1, Math.abs(side) > 1.2 ? 0 : Math.abs(side) > 0.9 ? 0.55 : 1);
-        }
+        });
         if (index < last) {
           // Where a brook crosses, the bridge stands in for the trail.
-          const over = [point, samples[(index + 1) % count]].some(item => waterSurface(item.x, item.z) !== undefined || this.onBridge(item.x, item.z, 0.3, 1.2));
+          const over = [point, rows[index + 1].centre].some(item => waterSurface(item.x, item.z) !== undefined || this.onBridge(item.x, item.z, 0.3, 1.2));
           if (over) continue;
           for (let lane = 0; lane < across.length - 1; lane++) {
             const base = index * across.length + lane;
